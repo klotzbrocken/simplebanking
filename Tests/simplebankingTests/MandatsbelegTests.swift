@@ -207,4 +207,38 @@ final class MandatsbelegTests: XCTestCase {
         XCTAssertFalse(stufen(8, 8), "Amazon EU")
         XCTAssertFalse(stufen(4, 4), "Baumarkt, vier Einkäufe")
     }
+
+    // MARK: Dauerauftrag, wie die Banken ihn wirklich schreiben
+
+    /// Alle fünf Formen stammen aus echten Daten vom 19.11.2026.
+    ///
+    /// Der Dauerauftrag ist der stärkste Beleg, den die Erkennung kennt: Er allein
+    /// genügt, wo sonst zwei Buchungen nötig sind. Umso wichtiger, dass keine
+    /// Schreibweise durchfällt.
+    func test_dauerauftragJeBank() {
+        // Sparkasse über die Schnittstelle. Bis heute **nur** über das Wort erkannt:
+        // `SWIFT:` ist kein `ISO:`, und 117 stand nicht in der Liste.
+        XCTAssertTrue(BookingType.isStandingOrder(code: "SWIFT:STO;GVC:117"))
+        XCTAssertTrue(BookingType.isStandingOrder(text: "DAUERAUFTRAG"))
+
+        // Aus dem MoneyMoney-Import, alles in einem Wort. Trifft, weil Ziffern als
+        // Wortgrenze zählen.
+        XCTAssertTrue(BookingType.isStandingOrder(text: "RINPSTO117997DAUERAUFTRAG"))
+
+        // Commerzbank schreibt die Umsatzart aus.
+        XCTAssertTrue(BookingType.isStandingOrder(text: "Dauerauftrag"))
+
+        // Die internationalen Formen.
+        XCTAssertTrue(BookingType.isStandingOrder(code: "ISO:PMNT/ICDT/STDO"))
+        XCTAssertTrue(BookingType.isStandingOrder(code: "GVC:52"))
+    }
+
+    /// Was **kein** Dauerauftrag ist. `SWIFT:` trägt viele Typen, nur einer zählt.
+    func test_keinDauerauftrag() {
+        XCTAssertFalse(BookingType.isStandingOrder(code: "SWIFT:DDT;GVC:105"), "Lastschrift")
+        XCTAssertFalse(BookingType.isStandingOrder(code: "ISO:PMNT/RCDT/ESCT"), "Ueberweisung")
+        XCTAssertFalse(BookingType.isStandingOrder(code: "GVC:106"), "Kartenzahlung")
+        XCTAssertFalse(BookingType.isStandingOrder(text: "FOLGELASTSCHRIFT"))
+        XCTAssertFalse(BookingType.isStandingOrder(text: nil))
+    }
 }
