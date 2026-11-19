@@ -246,11 +246,22 @@ enum TransactionCategorizer {
         WordMatch.asWord(haystack, needle)
     }
 
+    /// Reihenfolge **ist** Vorrang: Die erste zutreffende Regel gewinnt.
+    ///
+    /// `gesundheit` und `gastronomie` stehen vor `essen_alltag`, weil dort der Rückfall
+    /// „kartenzahlung" liegt: Jede Sparkassen-Kartenzahlung trägt dieses Wort im
+    /// Buchungstext und landete damit in „Essen & Alltag", auch die Apotheke und das
+    /// Kino. Beide Kategorien gab es seit 2.1.0, nur erreichte sie keine Regel.
     private static let categoryOrder: [String] = [
         "versicherungen",
         "wohnen_kredit",
         "mobilitaet",
         "abos_digital",
+        // Vor `shopping`, weil dort „bestellung" liegt: Eine Versandapotheke schreibt
+        // „Bestellung 4711" in den Zweck und wurde damit zum Einkauf.
+        "gesundheit",
+        "gastronomie",
+        "freizeit",
         "shopping",
         "essen_alltag",
     ]
@@ -305,7 +316,10 @@ enum TransactionCategorizer {
             absender: absender,
             verwendungszweck: verwendungszweck,
             additionalInformation: additionalInformation,
-            effectiveMerchant: merchant
+            effectiveMerchant: merchant,
+            // Die Gegenseite nach Vorzeichen, nicht die eigene: Sonst hielte die App
+            // jede Ausgabe für eine Umbuchung auf das Konto, von dem sie abging.
+            gegenseiteIban: amount < 0 ? transaction.creditor?.iban : transaction.debtor?.iban
         )
     }
 
@@ -317,7 +331,8 @@ enum TransactionCategorizer {
         absender: String?,
         verwendungszweck: String?,
         additionalInformation: String?,
-        effectiveMerchant: String?
+        effectiveMerchant: String?,
+        gegenseiteIban: String? = nil
     ) -> TransactionCategory {
         // Slot-scoped Override-Lookup (Composite-Key seit v19) — sonst leakt
         // activeSlot-Override auf gleichfingerprint Tx in anderen Slots.
@@ -339,7 +354,8 @@ enum TransactionCategorizer {
             absender: absender,
             verwendungszweck: verwendungszweck,
             additionalInformation: additionalInformation,
-            effectiveMerchant: effectiveMerchant
+            effectiveMerchant: effectiveMerchant,
+            gegenseiteIban: gegenseiteIban
         )
     }
 
@@ -454,14 +470,40 @@ enum TransactionCategorizer {
         txID.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Geld, das zwischen zwei eigenen Konten wandert.
+    ///
+    /// **Steht vor allem anderen, auch vor „Eingang heißt Einkommen".** Sonst zählt der
+    /// Übertrag auf der einen Seite als Einnahme und auf der anderen als Ausgabe, und
+    /// beide Zahlen sind falsch.
+    ///
+    /// Die Prüfung läuft über `OwnPartyRegistry`, also über IBAN **und** Kontoinhaber.
+    /// Beide Wege werden gebraucht: Mal steht nur die eigene IBAN da (die Gegenseite
+    /// nennt oft keinen oder einen verkürzten Namen), mal nur der eigene Name (Konten
+    /// bei Banken, die gar nicht in der App stehen).
+    static func istUmbuchung(amount: Double,
+                             empfaenger: String?,
+                             absender: String?,
+                             gegenseiteIban: String?) -> Bool {
+        // Die Gegenseite hängt am Vorzeichen: Bei einer Ausgabe sind wir der Absender.
+        let gegenseite = amount < 0 ? empfaenger : absender
+        guard gegenseite != nil || gegenseiteIban != nil else { return false }
+        return OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: gegenseiteIban, slotId: "")
+    }
+
     private static func classify(
         amount: Double,
         empfaenger: String?,
         absender: String?,
         verwendungszweck: String?,
         additionalInformation: String?,
-        effectiveMerchant: String?
+        effectiveMerchant: String?,
+        gegenseiteIban: String? = nil
     ) -> TransactionCategory {
+        if istUmbuchung(amount: amount, empfaenger: empfaenger,
+                        absender: absender, gegenseiteIban: gegenseiteIban) {
+            return .umbuchung
+        }
+
         if amount > 0 {
             return .einkommen
         }
@@ -603,6 +645,7 @@ enum TransactionCategorizer {
         ]),
         Rule(category: .wohnenKredit, keywords: [
             "miete", "hausgeld", "nebenkosten", "stadtwerke", "strom", "gas", "rundfunkbeitrag", "kreditrate", "sofortkredit",
+            "darlehen", "darl-leist", "annuitaet", "annuität", "tilgung",
         ]),
         Rule(category: .mobilitaet, keywords: [
             "tankstelle", "tanken", "aral", "shell", "deutsche bahn", "db vertrieb", "park", "maut", "uber",
@@ -613,8 +656,18 @@ enum TransactionCategorizer {
         Rule(category: .shopping, keywords: [
             "amazon", "zalando", "ebay", "ikea", "mediamarkt", "saturn", "klarna",
         ]),
+        // Vor essenAlltag, aus demselben Grund wie in `categoryOrder`.
+        Rule(category: .gesundheit, keywords: [
+            "apotheke", "arztpraxis", "zahnarzt", "krankenhaus", "klinikum", "physiotherapie", "sanitätshaus",
+        ]),
+        Rule(category: .gastronomie, keywords: [
+            "restaurant", "gaststätte", "imbiss", "bistro", "pizzeria", "mcdonald", "burger king", "starbucks", "lieferando",
+        ]),
+        Rule(category: .freizeit, keywords: [
+            "kino", "cinestar", "cineplex", "cinemaxx", "museum", "theater", "eventim", "fitnessstudio", "therme",
+        ]),
         Rule(category: .essenAlltag, keywords: [
-            "rewe", "edeka", "aldi", "lidl", "dm", "rossmann", "mcdonald", "burger king", "restaurant", "lieferando", "apotheke",
+            "rewe", "edeka", "aldi", "lidl", "dm", "rossmann", "bäckerei", "metzgerei", "lebensmittel",
         ]),
     ]
 }
