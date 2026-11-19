@@ -70,6 +70,12 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
         self.iban = Self.clean(transaction.creditor?.iban) ?? Self.clean(transaction.debtor?.iban)
         self.verwendungszweck = Self.clean((transaction.remittanceInformation ?? []).joined(separator: " "))
         self.additionalInformation = Self.clean(transaction.additionalInformation)
+        // Den Kontoinhaber aus der eigenen Seite lernen, bevor irgendetwas aufgeloest
+        // wird: `BankSlot.ownerName` fuellt sich erst bei einem Kontenabruf, und bis
+        // dahin laeuft jede Pruefung auf den eigenen Namen leer.
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: transaction.parsedAmount,
+                                      debtorName: transaction.debtor?.fullName ?? transaction.debtor?.name,
+                                      debtorIban: transaction.debtor?.iban)
         let resolution = MerchantResolver.resolve(transaction: transaction)
         let slotIdForCategory = transaction.slotId ?? TransactionsDatabase.activeSlotId
         let category = TransactionCategorizer.category(
@@ -87,7 +93,10 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
             // Spalte hält `creditor ?? debtor`, bei fehlendem Creditor also die eigene.
             gegenseiteIban: transaction.parsedAmount < 0
                 ? transaction.creditor?.iban
-                : transaction.debtor?.iban
+                : transaction.debtor?.iban,
+            istLastschrift: TransactionCategorizer.istLastschrift(
+                bankTransactionCode: transaction.bankTransactionCode,
+                additionalInformation: self.additionalInformation)
         )
         self.kategorie = category.displayName
         self.effectiveMerchant = resolution.effectiveMerchant

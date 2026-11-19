@@ -476,6 +476,20 @@ enum TransactionsDatabase {
             try backfillMerchantColumns(db: db)
             try backfillCategoryColumn(db: db)
         }
+        migrator.registerMigration("v28_lastschrift_und_inhaber") { db in
+            // Zwei Nachtraege zu v27, gemeldet am 19.11.2026:
+            //
+            // 1. Der Kontoinhaber wird jetzt aus den Buchungen gelernt (`ownerName`
+            //    fuellt sich erst bei einem Kontenabruf). Damit greift die Erkennung
+            //    des eigenen Namens erstmals ueber die ganze Historie.
+            // 2. Eine **Lastschrift ist nie eine Umbuchung**: Bei einem Darlehen traegt
+            //    die Bank den Kontoinhaber als Glaeubiger ein, und ohne diese Regel
+            //    verschwaende die monatliche Rate aus Kategorie und Fixkosten.
+            //
+            // Erst Haendler, dann Kategorien: Der Haendler ist Teil des Heuhaufens.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
         return migrator
     }
 
@@ -1682,7 +1696,25 @@ enum TransactionsDatabase {
                        additional_information, iban, raw_json
                 FROM transactions
                 """
+        OwnPartyRegistry.sicherstellenGefuellt()
         let rows = try Row.fetchAll(db, sql: selectSQL)
+
+        // Erst den Kontoinhaber lernen, dann aufloesen.
+        //
+        // `lerneInhaber` haengt sonst am naechsten Bankabruf: Der Backfill laeuft durch
+        // `MerchantResolver` statt durch `TransactionRecord`, und dort lernt niemand.
+        // Die Folge waere eine Migration, die erst beim uebernaechsten Start wirkt —
+        // und bis dahin traegt eine Darlehensbuchung den Kontoinhaber als Haendler.
+        for row in rows {
+            guard let roh: String = row["raw_json"], let daten = roh.data(using: .utf8),
+                  let objekt = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
+                  let debtor = objekt["debtor"] as? [String: Any]
+            else { continue }
+            OwnPartyRegistry.lerneInhaber(
+                ausAusgabe: (row["betrag"] as Double?) ?? 0,
+                debtorName: (debtor["fullName"] as? String) ?? (debtor["name"] as? String),
+                debtorIban: debtor["iban"] as? String)
+        }
 
         for row in rows {
             let txID: String = row["tx_id"]
@@ -1823,6 +1855,7 @@ enum TransactionsDatabase {
                      additional_information, effective_merchant, raw_json
               FROM transactions
               """
+        OwnPartyRegistry.sicherstellenGefuellt()
         let rows = try Row.fetchAll(db, sql: selectSQL)
 
         for row in rows {
@@ -1844,6 +1877,14 @@ enum TransactionsDatabase {
                 let seite = amount < 0 ? "creditor" : "debtor"
                 return (objekt[seite] as? [String: Any])?["iban"] as? String
             }()
+            let lastschrift = TransactionCategorizer.istLastschrift(
+                bankTransactionCode: {
+                    guard let roh: String = row["raw_json"], let d = roh.data(using: .utf8),
+                          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+                    else { return nil }
+                    return o["bankTransactionCode"] as? String
+                }(),
+                additionalInformation: additionalInformation)
 
             let category = TransactionCategorizer.category(
                 txID: txID,
@@ -1854,7 +1895,8 @@ enum TransactionsDatabase {
                 verwendungszweck: verwendungszweck,
                 additionalInformation: additionalInformation,
                 effectiveMerchant: effectiveMerchant,
-                gegenseiteIban: gegenseiteIban
+                gegenseiteIban: gegenseiteIban,
+                istLastschrift: lastschrift
             )
 
             // UPDATE muss ebenfalls slot-scoped sein wenn slot_id existiert —

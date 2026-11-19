@@ -120,7 +120,10 @@ final class MultibankingStore: ObservableObject {
     /// die UserDefaults nicht. Dieselbe Begründung, dieselbe Erkennung: `XCTestCase`
     /// existiert genau dann, wenn das Test-Bundle geladen ist — vom Linker garantiert,
     /// keine Heuristik.
-    static let defaults: UserDefaults = {
+    /// `nonisolated(unsafe)`, weil auch Wege ohne Hauptactor die Slots lesen müssen
+    /// (Datenbank-Migration). `UserDefaults` ist selbst fadensicher, nur der Compiler
+    /// weiß das nicht — dasselbe Muster wie bei `TransactionCategorizer.defaults`.
+    nonisolated(unsafe) static let defaults: UserDefaults = {
         let sandboxName = "simplebanking.tests.multibanking"
         if NSClassFromString("XCTestCase") != nil,
            let sandbox = UserDefaults(suiteName: sandboxName) {
@@ -130,7 +133,11 @@ final class MultibankingStore: ObservableObject {
         return .standard
     }()
 
-    private let slotsKey        = "simplebanking.multibanking.slots"
+    /// Der Schlüssel als `static`, damit auch Wege ohne Hauptactor an die Slots
+    /// kommen: Die Datenbank-Migration läuft nonisolated und braucht die eigenen
+    /// Konten, bevor irgendjemand den Laden angefasst hat.
+    nonisolated static let slotsKey = "simplebanking.multibanking.slots"
+    private let slotsKey        = MultibankingStore.slotsKey
     private let activeIndexKey  = "simplebanking.multibanking.activeIndex"
 
     @Published private(set) var slots: [BankSlot] = [] {
@@ -356,6 +363,18 @@ final class MultibankingStore: ObservableObject {
 
     /// Die reine Entscheidung hinter `replaceFirstSlot` — ohne Singleton und ohne
     /// UserDefaults, damit sie prüfbar ist.
+    /// Die gespeicherten Slots, ohne den Hauptactor.
+    ///
+    /// Gebraucht von `OwnPartyRegistry`, wenn eine Migration vor dem ersten Zugriff auf
+    /// `shared` läuft. Die textuelle Reihenfolge in `BalanceBar` sagte das Gegenteil,
+    /// die Messung am 19.11.2026 sagte: Register leer, 54 Überträge nicht erkannt.
+    nonisolated static func gespeicherteSlots() -> [BankSlot] {
+        guard let daten = defaults.data(forKey: slotsKey),
+              let slots = try? JSONDecoder().decode([BankSlot].self, from: daten)
+        else { return [] }
+        return slots
+    }
+
     nonisolated static func applyingFirstSlot(
         _ slot: BankSlot,
         to existing: [BankSlot]

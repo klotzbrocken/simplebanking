@@ -319,7 +319,9 @@ enum TransactionCategorizer {
             effectiveMerchant: merchant,
             // Die Gegenseite nach Vorzeichen, nicht die eigene: Sonst hielte die App
             // jede Ausgabe für eine Umbuchung auf das Konto, von dem sie abging.
-            gegenseiteIban: amount < 0 ? transaction.creditor?.iban : transaction.debtor?.iban
+            gegenseiteIban: amount < 0 ? transaction.creditor?.iban : transaction.debtor?.iban,
+            istLastschrift: istLastschrift(bankTransactionCode: transaction.bankTransactionCode,
+                                           additionalInformation: additionalInformation)
         )
     }
 
@@ -332,7 +334,8 @@ enum TransactionCategorizer {
         verwendungszweck: String?,
         additionalInformation: String?,
         effectiveMerchant: String?,
-        gegenseiteIban: String? = nil
+        gegenseiteIban: String? = nil,
+        istLastschrift: Bool = false
     ) -> TransactionCategory {
         // Slot-scoped Override-Lookup (Composite-Key seit v19) — sonst leakt
         // activeSlot-Override auf gleichfingerprint Tx in anderen Slots.
@@ -355,7 +358,8 @@ enum TransactionCategorizer {
             verwendungszweck: verwendungszweck,
             additionalInformation: additionalInformation,
             effectiveMerchant: effectiveMerchant,
-            gegenseiteIban: gegenseiteIban
+            gegenseiteIban: gegenseiteIban,
+            istLastschrift: istLastschrift
         )
     }
 
@@ -484,11 +488,33 @@ enum TransactionCategorizer {
     static func istUmbuchung(amount: Double,
                              empfaenger: String?,
                              absender: String?,
-                             gegenseiteIban: String?) -> Bool {
+                             gegenseiteIban: String?,
+                             istLastschrift: Bool = false) -> Bool {
+        // Eine Lastschrift ist nie eine Umbuchung, auch wenn der Name passt.
+        //
+        // Bei einem Darlehen trägt die Bank den **Kontoinhaber** als Gläubiger ein:
+        // „Rechnung Darl-Leist. …", Empfänger „Maik Klotz", Gegen-IBAN das Darlehens-
+        // konto. Über die Namensgleichheit wäre das eine Umbuchung, und die monatliche
+        // Rate verschwände aus den Fixkosten. Geld zwischen eigenen Konten schiebt man
+        // per Überweisung oder Dauerauftrag, nicht per Einzug.
+        guard !istLastschrift else { return false }
+
         // Die Gegenseite hängt am Vorzeichen: Bei einer Ausgabe sind wir der Absender.
         let gegenseite = amount < 0 ? empfaenger : absender
         guard gegenseite != nil || gegenseiteIban != nil else { return false }
         return OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: gegenseiteIban, slotId: "")
+    }
+
+    /// Ist das ein Lastschrifteinzug? Die Banken sagen es verschieden.
+    ///
+    /// Sparkasse und ING schreiben es in den Buchungstext („FOLGELASTSCHRIFT"), C24
+    /// liefert gar keinen Buchungstext, dafür den ISO-Code (`RDDT`, `ESDD`). Geprüft
+    /// wird beides, weil keine Bank beides hat.
+    static func istLastschrift(bankTransactionCode: String?, additionalInformation: String?) -> Bool {
+        let code = (bankTransactionCode ?? "").uppercased()
+        if code.contains("RDDT") || code.contains("ESDD") || code.contains("DDT") { return true }
+        let text = (additionalInformation ?? "").uppercased()
+        return text.contains("LASTSCHRIFT") || text.contains("EINZUG")
     }
 
     private static func classify(
@@ -498,10 +524,11 @@ enum TransactionCategorizer {
         verwendungszweck: String?,
         additionalInformation: String?,
         effectiveMerchant: String?,
-        gegenseiteIban: String? = nil
+        gegenseiteIban: String? = nil,
+        istLastschrift: Bool = false
     ) -> TransactionCategory {
-        if istUmbuchung(amount: amount, empfaenger: empfaenger,
-                        absender: absender, gegenseiteIban: gegenseiteIban) {
+        if istUmbuchung(amount: amount, empfaenger: empfaenger, absender: absender,
+                        gegenseiteIban: gegenseiteIban, istLastschrift: istLastschrift) {
             return .umbuchung
         }
 

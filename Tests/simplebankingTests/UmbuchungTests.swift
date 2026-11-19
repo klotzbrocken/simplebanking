@@ -130,4 +130,83 @@ final class UmbuchungTests: XCTestCase {
         XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: uebertraege).isEmpty,
                       "der Dauerauftrag auf das eigene Konto wurde als Fixkosten gezaehlt")
     }
+
+    // MARK: Lastschrift ist nie eine Umbuchung
+
+    /// Gemeldet am 19.11.2026: Die monatliche Kreditrate fehlte in den Fixkosten.
+    ///
+    /// Bei einem Darlehen trägt die Bank den **Kontoinhaber** als Gläubiger ein, die
+    /// Gegen-IBAN ist das Darlehenskonto. Über die Namensgleichheit wäre das eine
+    /// Umbuchung, und die Rate verschwände aus Kategorie und Fixkosten.
+    func test_kreditrateIstKeineUmbuchung() {
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
+            amount: -687.42, empfaenger: "Maik Klotz", absender: nil,
+            gegenseiteIban: "DE63460500010641886767"),
+            "Vorbedingung: ohne die Lastschrift-Regel schlaegt die Namensgleichheit zu")
+
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
+            amount: -687.42, empfaenger: "Maik Klotz", absender: nil,
+            gegenseiteIban: "DE63460500010641886767", istLastschrift: true))
+    }
+
+    /// Jede Bank sagt es anders: Sparkasse und ING im Buchungstext, C24 im ISO-Code.
+    func test_lastschriftErkennungProBank() {
+        XCTAssertTrue(TransactionCategorizer.istLastschrift(
+            bankTransactionCode: "ISO:PMNT/RDDT/ESDD", additionalInformation: nil), "C24")
+        XCTAssertTrue(TransactionCategorizer.istLastschrift(
+            bankTransactionCode: "SWIFT:DDT;GVC:105", additionalInformation: "FOLGELASTSCHRIFT"), "Sparkasse")
+        XCTAssertTrue(TransactionCategorizer.istLastschrift(
+            bankTransactionCode: nil, additionalInformation: "EINZUG RATE/ANNUITAET"), "Sparkasse, Darlehen")
+        XCTAssertFalse(TransactionCategorizer.istLastschrift(
+            bankTransactionCode: "ISO:PMNT/RCDT/ESCT", additionalInformation: nil), "Ueberweisung")
+        XCTAssertFalse(TransactionCategorizer.istLastschrift(
+            bankTransactionCode: nil, additionalInformation: "DAUERAUFTRAG"))
+    }
+
+    /// Der Dauerauftrag aufs eigene Konto bleibt eine Umbuchung — er ist keine
+    /// Lastschrift.
+    func test_dauerauftragBleibtUmbuchung() {
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
+            amount: -1000, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban,
+            istLastschrift: TransactionCategorizer.istLastschrift(
+                bankTransactionCode: "ISO:PMNT/ICDT/STDO", additionalInformation: "DAUERAUFTRAG")))
+    }
+
+    // MARK: Inhaber aus den Buchungen lernen
+
+    /// `BankSlot.ownerName` fuellt sich erst bei einem Kontenabruf. Bis dahin steht der
+    /// Name trotzdem in jeder eigenen Ausgabe: Dort sind wir der Debtor.
+    func test_inhaberWirdAusEigenerAusgabeGelernt() {
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: eigeneIban, inhaber: nil)])
+        XCTAssertFalse(OwnPartyRegistry.istEigeneSeite(name: "Maik Klotz", iban: nil, slotId: "a"))
+
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -42, debtorName: "Maik Klotz", debtorIban: eigeneIban)
+        XCTAssertTrue(OwnPartyRegistry.istEigeneSeite(name: "Maik Klotz", iban: nil, slotId: "a"))
+    }
+
+    /// Nur aus Ausgaben und nur von eigenen IBANs — sonst wuerde ein fremder Zahler
+    /// zum Kontoinhaber erklaert.
+    func test_lernenNurAusEigenerAusgabe() {
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: eigeneIban, inhaber: nil)])
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: 500, debtorName: "Fremde GmbH", debtorIban: eigeneIban)
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -500, debtorName: "Fremde GmbH", debtorIban: "DE99999999999999999999")
+        XCTAssertFalse(OwnPartyRegistry.istEigeneSeite(name: "Fremde GmbH", iban: nil, slotId: "a"))
+    }
+
+    /// Bei einer Darlehens-Lastschrift trägt die Bank den Kontoinhaber als Gläubiger
+    /// ein. Der Name wird unterdrückt, „Unbekannt" hülfe aber niemandem: Die IBAN
+    /// verrät das Institut, und genau so steht es im Auszug der Gegenbank.
+    func test_eigenerNameMitFremderIbanWirdZurBank() {
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: zweiteIban, inhaber: "Maik Klotz")])
+        let aufloesung = MerchantResolver.resolve(
+            empfaenger: "Maik Klotz", absender: "MAIK KLOTZ",
+            verwendungszweck: "Rechnung Darl-Leist. 641886767 01.10.2026- 30.10.20 Saldo: 141.005,25",
+            additionalInformation: nil,
+            direction: .outgoing,
+            empfaengerIban: "DE63460500010641886767",
+            absenderIban: zweiteIban)
+        XCTAssertEqual(aufloesung.source, "bank_aus_iban")
+        XCTAssertFalse(aufloesung.effectiveMerchant.localizedCaseInsensitiveContains("klotz"),
+                       "der Kontoinhaber steht wieder als Haendler da: \(aufloesung.effectiveMerchant)")
+    }
 }

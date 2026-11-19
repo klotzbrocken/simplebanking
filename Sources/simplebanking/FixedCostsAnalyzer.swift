@@ -120,7 +120,10 @@ enum FixedCostsAnalyzer {
                 amount: amt($0),
                 empfaenger: $0.creditor?.name,
                 absender: $0.debtor?.name,
-                gegenseiteIban: $0.creditor?.iban)
+                gegenseiteIban: $0.creditor?.iban,
+                istLastschrift: TransactionCategorizer.istLastschrift(
+                    bankTransactionCode: $0.bankTransactionCode,
+                    additionalInformation: $0.additionalInformation))
         }
         
         // Group by effective merchant + IBAN (to separate same-name recipients with different accounts)

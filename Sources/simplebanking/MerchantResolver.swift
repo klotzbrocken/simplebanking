@@ -810,6 +810,19 @@ enum MerchantResolver {
                                   confidence: gegenseiteQuelle == "empfaenger" ? 0.9 : 0.75)
         }
 
+        // Die Gegenseite trägt den eigenen Namen, aber eine **fremde** IBAN.
+        //
+        // Das ist der Lastschrift-Fall eines Darlehens: Die Bank trägt den Kontoinhaber
+        // als Gläubiger ein, die IBAN gehört dem Darlehenskonto. Den Namen zu zeigen
+        // wäre falsch, „Unbekannt" wäre nutzlos — die IBAN verrät aber das Institut,
+        // und genau so steht es auch im Kontoauszug der Gegenbank.
+        if let gegenseite, !gegenseite.isEmpty,
+           let fremdeIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !fremdeIban.isEmpty,
+           !OwnPartyRegistry.istEigeneSeite(name: nil, iban: fremdeIban, slotId: slotId),
+           let marke = BankLogoAssets.resolve(displayName: nil, logoID: nil, iban: fremdeIban) {
+            return makeResolution(merchant: marke.displayName, source: "bank_aus_iban", confidence: 0.55)
+        }
+
         // Keine brauchbare Gegenseite → im Verwendungszweck nachsehen. Bei Kartenzahlungen
         // steht der Händler dort, und zwar zuverlässig: 40 von 40 Zeilen im Kundenexport.
         if let karte = extractKartenzahlungMerchant(from: purpose) ?? extractKartenzahlungMerchant(from: additional) {
@@ -880,9 +893,27 @@ enum MerchantResolver {
         // Bestandsregeln auf den Platzhalter aussortieren (siehe `saveRule`). Sie
         // können nichts anderes sein als ein Versehen, und sie verdecken die
         // richtige Regel zum selben Muster.
+        //
+        // Dasselbe gilt für eine Regel, die ein Muster auf sich selbst abbildet
+        // („Maik Klotz" → „Maik Klotz"): Sie ändert nichts, **setzt aber die
+        // Eigenerkennung außer Kraft**, weil Nutzerregeln vor ihr geprüft werden.
+        // Gemeldet am 19.11.2026: Eine Kreditrate trug dadurch den Kontoinhaber als
+        // Händler, teilte sich einen Eintrag mit zwei anderen Überweisungen und landete
+        // mit ihnen unter „Sparen". Entstanden ist sie beim Nachtippen der Regel, die
+        // vorher versehentlich auf „Unbekannt" zeigte.
         return decoded.filter {
             $0.merchant.caseInsensitiveCompare(unknownMerchant) != .orderedSame
+                && !istSelbstbezug($0)
         }
+    }
+
+    /// Zeigt die Regel auf genau das, was ohne sie auch dastünde?
+    static func istSelbstbezug(_ regel: MerchantUserRule) -> Bool {
+        guard regel.matchType != .regex else { return false }
+        let muster = regel.pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !muster.isEmpty else { return false }
+        return muster.caseInsensitiveCompare(
+            regel.merchant.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
     }
 
     private static func loadOverrides() -> [String: String] {
