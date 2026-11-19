@@ -108,6 +108,20 @@ struct TransactionsResponse: Codable, Sendable {
         var accountServicerReference: String? = nil
         var entryReference: String? = nil
         var transactionId: String? = nil
+        /// Mandatsreferenz und Gläubiger-ID einer SEPA-Lastschrift.
+        ///
+        /// Zusammen sind sie die **stabile Identität eines Abos**: Ändert sich der Preis,
+        /// sieht eine Erkennung über „gleicher Händler, gleicher Betrag" darin mehrere
+        /// verschiedene Abos und verliert den Verlauf. Die Gläubiger-ID überlebt außerdem
+        /// eine Umbenennung des Anbieters.
+        ///
+        /// **Ausnahme, die man kennen muss:** Zahlungsdienstleister führen alles über
+        /// ein Mandat. PayPal: 732 Buchungen, 263 verschiedene Beträge, ein Mandat.
+        /// Für die bleibt der Unterhändler im Verwendungszweck.
+        ///
+        /// `nil` bei Buchungen, die vor Einführung des Feldes gespeichert wurden.
+        var mandateId: String? = nil
+        var creditorId: String? = nil
         var category: String? = nil         // Local category label (e.g. "Essen & Alltag")
         var slotId: String? = nil           // Unified inbox: which bank slot this transaction belongs to
 
@@ -130,6 +144,7 @@ struct TransactionsResponse: Codable, Sendable {
             case bookingDate, valueDate, status, endToEndId, amount, creditor, debtor
             case remittanceInformation, additionalInformation, purposeCode
             case bankTransactionCode, accountServicerReference, entryReference, transactionId
+            case mandateId, creditorId
             case category, slotId
         }
     }

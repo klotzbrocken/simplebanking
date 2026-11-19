@@ -2659,7 +2659,10 @@ enum YaxiService {
                 bankTransactionCode: compactBankTransactionCode(tx.bankTransactionCodes),
                 accountServicerReference: tx.accountServicerReference,
                 entryReference: tx.entryReference,
-                transactionId: tx.transactionID
+                transactionId: tx.transactionID,
+                // Die Identität eines Abos, die eine Preiserhöhung überlebt.
+                mandateId: tx.mandateID,
+                creditorId: tx.creditorID
             )
         }
 
