@@ -8297,12 +8297,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         settingsPanel?.show()
     }
 
+    /// Die Buchungen für die Auswertungen, bewusst **tiefer** als die Umsatzliste.
+    ///
+    /// Die Liste liest das Fenster des Kontos (`displayDays`, ab Werk 60 Tage). Für eine
+    /// Liste ist das richtig, für jede Auswertung über Zeit ist es zu kurz: In 60 Tagen
+    /// kommt eine **monatliche** Zahlung höchstens zweimal vor, und drei Vorkommen
+    /// braucht jede Erkennung, die aus Abständen auf einen Rhythmus schließt.
+    ///
+    /// Gemeldet am 19.11.2026: Eine Kreditrate von 687,42 EUR, sechsmal in der
+    /// Datenbank, war in den Abos nicht zu finden. Gemessen am selben Konto: bei 60
+    /// Tagen zwei Vorkommen und kein Treffer, bei 90 Tagen drei und ein Treffer.
+    ///
+    /// Gelesen wird aus der **eigenen Datenbank**, nicht bei der Bank — die Buchungen
+    /// liegen längst da, nur das Lesefenster war eng. Schlägt es fehl, bleibt es beim
+    /// bisherigen Verhalten statt bei einer leeren Auswertung.
+    private var auswertungsBuchungen: [TransactionsResponse.Transaction] {
+        let tiefe = 400
+        do {
+            let tief = dashboardIsUnified
+                ? try TransactionsDatabase.loadUnifiedTransactions(slots: nil, days: tiefe)
+                : try TransactionsDatabase.loadTransactions(days: tiefe)
+            return tief.count > txVM.transactions.count ? tief : txVM.transactions
+        } catch {
+            AppLogger.log("Auswertungs-Buchungen: \(error.localizedDescription)",
+                          category: "Dashboard", level: "WARN")
+            return txVM.transactions
+        }
+    }
+
     /// Öffnet das einheitliche Dashboard am gewünschten Tab (löst die fünf Einzel-Sheets ab).
     private func openDashboard(tab: DashboardTab) {
         if dashboardPanel == nil { dashboardPanel = DashboardPanel() }
         let unified = dashboardIsUnified
         dashboardPanel?.show(tab: tab,
-                             transactions: txVM.transactions,
+                             transactions: auswertungsBuchungen,
                              balance: lastBalance ?? 0,
                              slot: unified ? nil : MultibankingStore.shared.activeSlot,
                              isUnified: unified)
@@ -8317,11 +8345,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private func refreshDashboardIfOpen() {
         let unified = dashboardIsUnified
         let slot = unified ? nil : MultibankingStore.shared.activeSlot
-        dashboardPanel?.refresh(transactions: txVM.transactions,
+        let tief = auswertungsBuchungen
+        dashboardPanel?.refresh(transactions: tief,
                                 balance: lastBalance ?? 0,
                                 slot: slot,
                                 isUnified: unified)
-        eingebetteteAuswertung.apply(transactions: txVM.transactions,
+        eingebetteteAuswertung.apply(transactions: tief,
                                      balance: lastBalance ?? 0,
                                      slot: slot,
                                      isUnified: unified)
