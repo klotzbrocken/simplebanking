@@ -30,9 +30,18 @@ enum BookingType {
     /// ISO-20022-SubFamily für Dauerauftrag — gilt für ausgehende (`ICDT`) wie
     /// eingehende (`RCDT`) Zahlungen.
     static let isoStandingOrderSubFamily = "STDO"
+    /// SWIFT-Transaktionstyp für den Dauerauftrag.
+    ///
+    /// Gemessen am 19.11.2026: Die Sparkasse liefert `SWIFT:STO;GVC:117`, und zwar in
+    /// allen neun abgerufenen Daueraufträgen zusammen mit dem Buchungstext
+    /// „DAUERAUFTRAG" — die beiden meinen dasselbe. Keine der bisherigen Prüfungen traf
+    /// das: `SWIFT:` ist kein `ISO:`, und 117 stand nicht in der Liste. Erkannt wurden
+    /// sie nur über das deutsche **Wort**, also über den Rückfall. Für eine Bank, die
+    /// den Code schickt und das Wort nicht, wäre der Dauerauftrag unsichtbar gewesen.
+    static let swiftStandingOrderType = "STO"
     /// Deutsche Geschäftsvorfallcodes für Daueraufträge: 52 (Belastung),
-    /// 152 (Gutschrift).
-    static let germanStandingOrderGVCs: Set<String> = ["52", "052", "152"]
+    /// 152 (Gutschrift), 117 (gemessen bei der Sparkasse, s. oben).
+    static let germanStandingOrderGVCs: Set<String> = ["52", "052", "152", "117"]
 
     /// Wertet den **Buchungstyp-Code** der Bank aus (`bankTransactionCodes`).
     ///
@@ -44,6 +53,10 @@ enum BookingType {
         for part in code.uppercased().split(separator: ";") {
             if part.hasPrefix("ISO:"),
                part.split(separator: "/").last.map(String.init) == isoStandingOrderSubFamily {
+                return true
+            }
+            if part.hasPrefix("SWIFT:"),
+               String(part.dropFirst(6)) == swiftStandingOrderType {
                 return true
             }
             if part.hasPrefix("GVC:"),
