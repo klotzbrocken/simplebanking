@@ -11,6 +11,7 @@ enum AttentionCardType {
     case possibleDuplicate
     case categorySpike
     case reminder
+    case unknownMerchants
 
     var iconName: String {
         switch self {
@@ -22,6 +23,7 @@ enum AttentionCardType {
         case .possibleDuplicate:         return "doc.on.doc.fill"
         case .categorySpike:             return "chart.line.uptrend.xyaxis"
         case .reminder:                  return "bell.fill"
+        case .unknownMerchants:          return "questionmark.circle.fill"
         }
     }
 
@@ -73,11 +75,12 @@ enum AttentionInboxDetector {
                                      toleranceBefore: salaryToleranceBefore,
                                      toleranceAfter: salaryToleranceAfter)
         cards += detectDuplicates(recent: recentExpenses7)
-        cards += detectSubscriptionIncrease(recent: recentExpenses14, history: historyExpenses)
+        cards += detectSubscriptionIncrease(history: history)
         cards += detectUnusualExpense(recent: recentExpenses7, history: historyExpenses)
         cards += detectNewDirectDebit(recent: recentExpenses14, history: historyExpenses)
         cards += detectNewMerchant(recent: recentExpenses14, knownMerchants: knownMerchants)
         cards += detectCategorySpike(recent: recent.filter { txDate($0) >= cutoff30 && txAmount($0) < 0 }, history: historyExpenses)
+        cards += detectUnknownMerchants(history: historyExpenses)
 
         // Priorisieren + auf 5 begrenzen
         return Array(cards.sorted { $0.priority < $1.priority }.prefix(5))
@@ -188,36 +191,89 @@ enum AttentionInboxDetector {
         return cards
     }
 
-    /// A: Abo / Fixkosten teurer geworden
-    private static func detectSubscriptionIncrease(
-        recent: [TransactionsResponse.Transaction],
+    /// A: Abo oder Vertrag ist teurer geworden.
+    ///
+    /// Gemeldet wird ein **Wechsel des Preisniveaus**, über das SEPA-Mandat belegt
+    /// (`SubscriptionDetector.preisaenderung`). Bis 2.3.0 verglich diese Stelle die
+    /// jüngste Buchung mit dem **Mittelwert** der Gruppe, und das hatte zwei Fehler, die
+    /// im Alltag auffallen: Eine einmalige Nachzahlung löste die Karte aus, obwohl sich
+    /// kein Preis geändert hatte. Und nach einer echten Erhöhung feuerte sie
+    /// **monatelang weiter**, weil der Mittelwert langsam nachzieht und damit jede
+    /// Folgebuchung über ihm liegt.
+    ///
+    /// Kein Zeitfenster nötig: `preisaenderung` verlangt zwei Buchungen auf dem neuen
+    /// Niveau und mindestens eine davor. In einer 90 Tage tiefen Historie liegt die
+    /// Stufe damit zwangsläufig innerhalb dieser 90 Tage.
+    internal static func detectSubscriptionIncrease(
         history: [TransactionsResponse.Transaction]
     ) -> [AttentionCard] {
-        let recurring = FixedCostsAnalyzer.analyze(transactions: history)
-        guard !recurring.isEmpty else { return [] }
-
         var cards: [AttentionCard] = []
-        let recentByMerchant = Dictionary(grouping: recent, by: { canonicalMerchant($0) })
-
-        for payment in recurring {
-            guard let latestTxs = recentByMerchant[payment.merchant], let latestTx = latestTxs.first else { continue }
-            let latestAmount = abs(txAmount(latestTx))
-            let avg          = payment.averageAmount
-            guard avg > 0 else { continue }
-            let diff = latestAmount - avg
-            // Trigger: mehr als 5% UND mehr als 1€ teurer
-            guard diff > max(1.0, avg * 0.05) else { continue }
+        for kandidat in SubscriptionDetector.detect(in: history) {
+            guard let stufe = kandidat.preisaenderung, stufe.istErhoehung else { continue }
+            let prozent = Int((stufe.anteil * 100).rounded())
             cards.append(AttentionCard(
                 type: .subscriptionPriceIncrease,
                 priority: 2,
-                title: "\(payment.merchant) kostet mehr als üblich",
-                body: "Die Abbuchung liegt \(formatAmount(diff)) über deinem üblichen Betrag.",
-                detail: "\(formatAmount(avg)) → \(formatAmount(latestAmount))",
-                relatedTxId: TransactionRecord.fingerprint(for: latestTx),
-                snoozeKey: "sub-increase:\(payment.merchant)"
+                title: "\(kandidat.displayName) ist teurer geworden",
+                body: "Seit \(monthName(stufe.seit)) werden \(formatAmount(stufe.neu)) abgebucht, vorher \(formatAmount(stufe.alt)). Das sind \(prozent) % mehr.",
+                detail: "\(formatAmount(stufe.alt)) → \(formatAmount(stufe.neu))",
+                relatedTxId: kandidat.matchedTransactions.first.map { TransactionRecord.fingerprint(for: $0) },
+                // Der Betrag gehört in den Schlüssel: Wer eine Stufe wegklickt, soll bei
+                // der naechsten Erhöhung wieder einen Hinweis bekommen.
+                snoozeKey: "sub-increase:\(kandidat.id):\(Int((stufe.neu * 100).rounded()))"
             ))
         }
-        return cards
+        return Array(cards.prefix(2))
+    }
+
+    /// H: Die wenigen Händler, die das Unbekannte erklären.
+    ///
+    /// Gemessen am 19.11.2026 an drei Monaten echter Buchungen: 80 % des nicht
+    /// zugeordneten Geldes steckten in **5 von 55** Händlern. Der Hinweis ist deshalb
+    /// keine Statistik, sondern eine Aufforderung mit kurzem Weg: fünf Regeln statt 55.
+    ///
+    /// Drei Schranken, damit der Satz stimmt, wenn er erscheint: unter 100 EUR lohnt die
+    /// Mühe nicht, unter acht Händlern ordnet man ohnehin alle zu, und tragen die
+    /// fünf Größten nicht mindestens die Hälfte, ist das Geld zu breit verteilt und das
+    /// Versprechen „zuordnen und fertig" wäre falsch.
+    internal static func detectUnknownMerchants(
+        history: [TransactionsResponse.Transaction]
+    ) -> [AttentionCard] {
+        var sums: [String: Double] = [:]
+        var newest: [String: TransactionsResponse.Transaction] = [:]
+        for tx in history where txAmount(tx) < 0 {
+            guard TransactionCategorizer.category(for: tx) == .sonstiges else { continue }
+            let name = canonicalMerchant(tx)
+            guard !name.isEmpty, name != "Unbekannt", name != "Bargeldabhebung" else { continue }
+            sums[name, default: 0] += abs(txAmount(tx))
+            if txDate(tx) >= newest[name].map(txDate) ?? .distantPast { newest[name] = tx }
+        }
+
+        let total = sums.values.reduce(0, +)
+        guard total >= 100, sums.count >= 8 else { return [] }
+
+        let ranked = sums.sorted { $0.value > $1.value }
+        var covered = 0.0
+        var leading: [String] = []
+        for (name, sum) in ranked.prefix(5) {
+            leading.append(name)
+            covered += sum
+            if covered >= total * 0.8 { break }
+        }
+        guard covered >= total * 0.5, let top = leading.first else { return [] }
+
+        let share = Int((covered / total * 100).rounded())
+        return [AttentionCard(
+            type: .unknownMerchants,
+            priority: 3,
+            title: leading.count == 1
+                ? "Ein Händler erklärt deine unbekannten Ausgaben"
+                : "\(leading.count) Händler erklären deine unbekannten Ausgaben",
+            body: "\(share) % von \(formatAmount(total)) ohne Kategorie gehen an \(leading.joined(separator: ", ")). Eine Regel je Händler ordnet sie dauerhaft zu.",
+            detail: formatAmount(covered) + " von \(formatAmount(total))",
+            relatedTxId: newest[top].map { TransactionRecord.fingerprint(for: $0) },
+            snoozeKey: "unknown-merchants:\(leading.joined(separator: "|"))"
+        )]
     }
 
     /// B: Ungewöhnlich hohe Einzelausgabe
@@ -415,6 +471,17 @@ enum AttentionInboxDetector {
     private static func effectiveCategory(_ tx: TransactionsResponse.Transaction) -> String {
         let cat = FixedCostsAnalyzer.categoryForMerchant(canonicalMerchant(tx))
         return cat == .other ? "Sonstiges" : cat.rawValue
+    }
+
+    private static let monthFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "MMMM yyyy"
+        return f
+    }()
+
+    private static func monthName(_ date: Date) -> String {
+        monthFmt.string(from: date)
     }
 
     private static func formatAmount(_ amount: Double) -> String {
