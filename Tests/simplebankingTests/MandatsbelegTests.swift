@@ -178,4 +178,33 @@ final class MandatsbelegTests: XCTestCase {
         XCTAssertEqual(p.alt, 21.48, accuracy: 0.001)
         XCTAssertEqual(p.seit, tag("2026-02-01"))
     }
+
+    // MARK: Gegenprobe an einer zweiten Bank
+
+    /// Dieselbe Regel gegen 9 Mandatsgruppen aus einem Commerzbank-Export
+    /// (11 Monate, 287 Lastschriften, 26 Mandate). Kalibriert war sie an fünf Gruppen
+    /// einer Sparkasse — hier trifft sie, ohne nachjustiert zu werden.
+    ///
+    /// Besonders die ersten beiden Zeilen: Ein einziges Mandat trägt bei PayPal 120
+    /// Buchungen mit 80 verschiedenen Beträgen, bei Amazon 85 mit 81. Ohne die
+    /// Stufenbedingung wäre daraus das größte „Abo" der Liste geworden.
+    func test_stufenRegelGegenZweiteBank() {
+        func stufen(_ anzahl: Int, _ verschieden: Int) -> Bool {
+            // Beträge mit der gemessenen Anzahl Stufen nachbilden.
+            let werte = (0..<anzahl).map { Double(10 + ($0 % verschieden)) }
+            return SubscriptionDetector.betraegeBildenStufen(werte)
+        }
+        // Abos: wenige Stufen, viele Buchungen.
+        XCTAssertTrue(stufen(11, 3), "Alarmanlage, 3 Preisstufen")
+        XCTAssertTrue(stufen(11, 2), "Künstlersozialkasse, 847,71 -> 957,32")
+        XCTAssertTrue(stufen(10, 2), "Strom, 70,00 -> 92,00")
+        XCTAssertTrue(stufen(10, 1), "Mobilfunk, unverändert")
+        XCTAssertTrue(stufen(7, 1), "Rentenversicherung")
+
+        // Sammelmandate und Einkäufe: so viele Beträge wie Buchungen.
+        XCTAssertFalse(stufen(120, 80), "PayPal: ein Mandat, 80 Beträge")
+        XCTAssertFalse(stufen(85, 81), "Amazon Payments")
+        XCTAssertFalse(stufen(8, 8), "Amazon EU")
+        XCTAssertFalse(stufen(4, 4), "Baumarkt, vier Einkäufe")
+    }
 }
