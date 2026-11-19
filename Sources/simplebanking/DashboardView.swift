@@ -53,6 +53,20 @@ final class DashboardModel: ObservableObject {
     /// damit MMI/Abos/Kalender bei Kontowechsel UND Refresh frisch rechnen.
     @Published var snapshotID: Int = 0
 
+    /// Die Buchungen, aus denen gerechnet wird: **ohne** Überträge zwischen eigenen
+    /// Konten.
+    ///
+    /// Eine Umbuchung ist keine Ausgabe und keine Einnahme, sie ist dasselbe Geld an
+    /// einem anderen Ort. Mitgezählt verschob sie an 2.293 echten Buchungen 42 % der
+    /// Monatsausgaben und erfand 48 Einnahmen.
+    ///
+    /// Einmal beim `apply` gerechnet und nicht als berechnete Eigenschaft: Die Prüfung
+    /// greift je Buchung auf `OwnPartyRegistry` zu (Lock), und SwiftUI wertet `body`
+    /// beliebig oft aus.
+    @Published private(set) var auswertbareTransaktionen: [TransactionsResponse.Transaction] = []
+    /// Wie viele Buchungen die Auswertung deshalb auslässt. 0 heißt: kein Hinweis nötig.
+    @Published private(set) var umbuchungenImSnapshot: Int = 0
+
     init(tab: DashboardTab = .overview,
          transactions: [TransactionsResponse.Transaction] = [],
          balance: Double = 0,
@@ -63,6 +77,7 @@ final class DashboardModel: ObservableObject {
         self.balance = balance
         self.slot = slot
         self.isUnified = isUnified
+        teileUmbuchungenAb()
     }
 
     /// Setzt Bank-Kontext + Daten ATOMAR (ein Objekt-Update). Nutzung beim Öffnen
@@ -73,7 +88,20 @@ final class DashboardModel: ObservableObject {
         self.balance = balance
         self.slot = slot
         self.isUnified = isUnified
+        teileUmbuchungenAb()
         self.snapshotID &+= 1
+    }
+
+    private func teileUmbuchungenAb() {
+        let gefiltert = transactions.filter {
+            !TransactionCategorizer.istUmbuchung(
+                amount: $0.parsedAmount,
+                empfaenger: $0.creditor?.name,
+                absender: $0.debtor?.name,
+                gegenseiteIban: $0.parsedAmount < 0 ? $0.creditor?.iban : $0.debtor?.iban)
+        }
+        auswertbareTransaktionen = gefiltert
+        umbuchungenImSnapshot = transactions.count - gefiltert.count
     }
 }
 
@@ -103,6 +131,29 @@ struct DashboardView: View {
                                            iban: slot.isReceiptSlot ? nil : slot.iban)
         BankLogoStore.shared.preload(brand: brand)
         return BankLogoStore.shared.image(for: brand)
+    }
+
+    /// Sagt, was die Auswertung weggelassen hat.
+    ///
+    /// Ohne diese Zeile sieht eine um 42 % kleinere Ausgabensumme wie ein Fehler aus.
+    /// Sie steht nur da, wenn es wirklich etwas zu erklären gibt, und nicht bei den
+    /// Regeln — die rechnen nichts.
+    @ViewBuilder
+    private var umbuchungshinweis: some View {
+        if model.umbuchungenImSnapshot > 0, model.tab != .rules {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 10))
+                Text(model.umbuchungenImSnapshot == 1
+                     ? "Ohne 1 Übertrag zwischen eigenen Konten"
+                     : "Ohne \(model.umbuchungenImSnapshot) Überträge zwischen eigenen Konten")
+                Spacer()
+            }
+            .font(ThemeFonts.body(size: 11))
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+        }
     }
 
     var body: some View {
@@ -168,22 +219,28 @@ struct DashboardView: View {
             Divider()
             }
 
+            umbuchungshinweis
+
             Group {
                 switch model.tab {
+                // Alles, was Geld summiert, rechnet ohne Überträge zwischen eigenen
+                // Konten. „Regeln" nicht: Dort ordnet man Buchungen zu, und eine
+                // Umbuchung, die man nicht sieht, kann man nicht zuordnen.
                 case .overview:
-                    FinancialHealthScoreView(transactions: model.transactions, balance: model.balance,
+                    FinancialHealthScoreView(transactions: model.auswertbareTransaktionen,
+                                             balance: model.balance,
                                              embedded: true, reloadToken: model.snapshotID)
                 case .subscriptions:
-                    SubscriptionsView(transactions: model.transactions, embedded: true,
+                    SubscriptionsView(transactions: model.auswertbareTransaktionen, embedded: true,
                                       reloadToken: model.snapshotID)
                 case .calendar:
                     // `reloadToken` (= snapshotID) deckt Slot-Wechsel UND Same-Slot-Refresh ab;
                     // ersetzt das frühere `.id(slot)`, das nur den Slot-Wechsel erfasste.
                     CalendarHeatmapView(mode: .spending, embedded: true,
-                                        injectedTransactions: model.transactions,
+                                        injectedTransactions: model.auswertbareTransaktionen,
                                         reloadToken: model.snapshotID)
                 case .moneyAge:
-                    MoneyAgeSheet(transactions: model.transactions, embedded: true)
+                    MoneyAgeSheet(transactions: model.auswertbareTransaktionen, embedded: true)
                 case .rules:
                     RulesManagerView(embedded: true, transactions: model.transactions)
                 }
