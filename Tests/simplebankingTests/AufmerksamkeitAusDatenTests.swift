@@ -172,3 +172,52 @@ final class AufmerksamkeitAusDatenTests: XCTestCase {
         XCTAssertTrue(AttentionInboxDetector.detectUnknownMerchants(history: einnahmen).isEmpty)
     }
 }
+
+// MARK: - „Gelesen" vergisst wieder
+//
+// Gemessen am 19.11.2026 an einem echten Konto: 15 weggeklickte Schlüssel, alle
+// dauerhaft, darunter `cat-spike:Mobilitaet`. Der Kommentar am Quelltext behauptete
+// schon „persists until midnight next day", der Code hielt sich nicht daran.
+
+final class AufmerksamkeitSnoozeTests: XCTestCase {
+
+    private func datum(_ s: String) -> Date {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        f.timeZone = TimeZone.current
+        return f.date(from: s)!
+    }
+
+    /// Weggeklickt am Donnerstagmittag, zurück am Samstag um null Uhr.
+    func test_verfallAmEndeDesFolgetages() {
+        let verfall = AttentionSnooze.verfall(ab: datum("2026-11-19 12:00"))
+        XCTAssertEqual(verfall, datum("2026-11-21 00:00"))
+    }
+
+    /// Nicht die nächste Mitternacht: Ein Klick um 23:50 soll nicht zehn Minuten
+    /// später dieselbe Karte wieder zeigen.
+    func test_spaeterKlickBleibtEinenGanzenTagStill() {
+        let verfall = AttentionSnooze.verfall(ab: datum("2026-11-19 23:50"))
+        XCTAssertGreaterThan(verfall.timeIntervalSince(datum("2026-11-19 23:50")), 86_400)
+    }
+
+    func test_gueltigeFallenMitDerZeitWeg() {
+        let jetzt = datum("2026-11-19 12:00")
+        let stand = AttentionSnooze.ergaenzt([:], um: ["cat-spike:Mobilitaet"], jetzt: jetzt)
+
+        XCTAssertEqual(AttentionSnooze.gueltige(stand, jetzt: jetzt), ["cat-spike:Mobilitaet"])
+        XCTAssertEqual(AttentionSnooze.gueltige(stand, jetzt: datum("2026-11-20 23:00")),
+                       ["cat-spike:Mobilitaet"], "am Folgetag noch still")
+        XCTAssertTrue(AttentionSnooze.gueltige(stand, jetzt: datum("2026-11-21 00:01")).isEmpty,
+                      "danach kommt die Karte zurueck")
+    }
+
+    /// Ein zweiter Klick verlängert nicht die alten Schlüssel, er räumt sie auf.
+    func test_ergaenzenRaeumtAbgelaufeneWeg() {
+        let alt = AttentionSnooze.ergaenzt([:], um: ["alt"], jetzt: datum("2026-11-01 12:00"))
+        let neu = AttentionSnooze.ergaenzt(alt, um: ["neu"], jetzt: datum("2026-11-19 12:00"))
+
+        XCTAssertEqual(Set(neu.keys), ["neu"])
+    }
+}

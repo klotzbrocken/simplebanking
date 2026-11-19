@@ -40,6 +40,46 @@ struct AttentionCard: Identifiable {
     let snoozeKey: String        // stabiler Key für Snooze-Persistenz (nicht der Titel)
 }
 
+// MARK: - „Gelesen" mit Verfall
+
+/// Eine weggeklickte Karte bleibt bis zum Ende des **folgenden** Tages still.
+///
+/// Bis 2.3.0 war die Liste der weggeklickten Schlüssel additiv und **permanent**,
+/// obwohl der Kommentar an ihr „persists until midnight next day" behauptete. Gemessen
+/// am 19.11.2026 an einem echten Konto: 15 Schlüssel, darunter `cat-spike:Mobilitaet`
+/// und, in anderen Fällen, `salary-missing`. Der erste schaltet jeden künftigen
+/// Ausschlag dieser Kategorie still, der zweite die einzige Karte mit Priorität 1, und
+/// zwar für immer und mit einem Klick. Ein Kategorie-Ausschlag im nächsten Juni ist
+/// eine neue Nachricht unter einem alten Schlüssel.
+enum AttentionSnooze {
+    static let storageKey = "attentionInbox.snoozedUntil"
+
+    /// Ende des Tages **nach** dem Klick, nicht die nächste Mitternacht: Ein Klick um
+    /// 23:50 soll nicht zehn Minuten später dieselbe Karte wieder zeigen.
+    static func verfall(ab jetzt: Date, kalender: Calendar = .current) -> Date {
+        guard let morgen = kalender.date(byAdding: .day, value: 1, to: kalender.startOfDay(for: jetzt)),
+              let danach = kalender.date(byAdding: .day, value: 1, to: morgen)
+        else { return jetzt.addingTimeInterval(2 * 86_400) }
+        return danach
+    }
+
+    /// Die noch gültigen Schlüssel. Abgelaufene fallen weg, die Karte kommt zurück.
+    static func gueltige(_ gespeichert: [String: Double], jetzt: Date = Date()) -> Set<String> {
+        let grenze = jetzt.timeIntervalSinceReferenceDate
+        return Set(gespeichert.filter { $0.value > grenze }.keys)
+    }
+
+    /// Neue Schlüssel dazu, abgelaufene gleich mit aufgeräumt.
+    static func ergaenzt(_ gespeichert: [String: Double],
+                         um schluessel: [String],
+                         jetzt: Date = Date()) -> [String: Double] {
+        var neu = gespeichert.filter { $0.value > jetzt.timeIntervalSinceReferenceDate }
+        let bis = verfall(ab: jetzt).timeIntervalSinceReferenceDate
+        for s in schluessel { neu[s] = bis }
+        return neu
+    }
+}
+
 // MARK: - Detector
 
 enum AttentionInboxDetector {

@@ -401,20 +401,19 @@ private struct TransactionsPanelView: View {
 
     // MARK: - Attention Inbox snooze (persists until midnight next day)
 
-    private static let snoozeKeysKey = "attentionInbox.snoozedKeys"
+    /// Der gespeicherte Stand: Schlüssel → Verfallszeitpunkt. Siehe `AttentionSnooze`.
+    private static func snoozeStand() -> [String: Double] {
+        (UserDefaults.standard.dictionary(forKey: AttentionSnooze.storageKey) as? [String: Double]) ?? [:]
+    }
 
     private func saveSnoozedCards(_ cards: [AttentionCard]) {
-        // Additive + permanent: merge new keys with whatever was already stored.
-        // Cards stay dismissed until the underlying detection key changes (e.g.
-        // amount/count in duplicate → new snoozeKey → new card).
-        let newKeys = cards.map(\.snoozeKey)
-        let existing = UserDefaults.standard.stringArray(forKey: Self.snoozeKeysKey) ?? []
-        let merged = Array(Set(existing).union(newKeys))
-        UserDefaults.standard.set(merged, forKey: Self.snoozeKeysKey)
+        UserDefaults.standard.set(
+            AttentionSnooze.ergaenzt(Self.snoozeStand(), um: cards.map(\.snoozeKey)),
+            forKey: AttentionSnooze.storageKey)
     }
 
     private func filterSnoozed(_ cards: [AttentionCard]) -> [AttentionCard] {
-        let keys = Set(UserDefaults.standard.stringArray(forKey: Self.snoozeKeysKey) ?? [])
+        let keys = AttentionSnooze.gueltige(Self.snoozeStand())
         guard !keys.isEmpty else { return cards }
         return cards.filter { !keys.contains($0.snoozeKey) }
     }
@@ -431,8 +430,14 @@ private struct TransactionsPanelView: View {
             ? ["demo-main", "demo-daily", "demo-bills"]
             : (isUnified ? MultibankingStore.shared.slots.map { $0.id } : [TransactionsDatabase.activeSlotId])
         let maxUpdated = (try? TransactionsDatabase.maxUpdatedAt(slots: slotIds, bankId: activeBankId)) ?? ""
-        let snoozeHash = (UserDefaults.standard.stringArray(forKey: Self.snoozeKeysKey) ?? []).sorted().joined(separator: "|")
-        return "\(slotIds.sorted().joined(separator: ",")):\(maxUpdated):\(snoozeHash):\(isDemoMode)"
+        let snoozeHash = AttentionSnooze.gueltige(Self.snoozeStand()).sorted().joined(separator: "|")
+        // Die Umsatzliste gehört in die Signatur, weil fünf der sieben Erkenner sie als
+        // `recent` bekommen. Ohne sie rechnete die Inbox **einmal** beim Erscheinen des
+        // Fensters, also bevor die Liste geladen war, und der zweite Lauf aus
+        // `onChange(of: vm.transactions.count)` kehrte am Schnellpfad wieder um: gleiche
+        // Signatur, nicht-leere Karten. Gemessen am 19.11.2026 an einem echten Konto:
+        // fünf Karten bei geladener Liste, zwei in der App.
+        return "\(slotIds.sorted().joined(separator: ",")):\(maxUpdated):\(snoozeHash):\(isDemoMode):\(vm.transactions.count)"
     }
 
     private func recomputeAttentionInbox() {
