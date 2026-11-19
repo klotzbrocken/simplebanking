@@ -79,6 +79,16 @@ struct SubscriptionsView: View {
     }
     static func fmtDate(_ d: Date) -> String { dateFormatter.string(from: d) }
 
+    /// Monat und Jahr. Der Tag einer Preisstufe ist der Buchungstag, und der sagt über
+    /// die Umstellung nichts: Entscheidend ist, ab welchem Monat es gilt.
+    private static let monatsFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "MM/yyyy"
+        return f
+    }()
+    static func fmtMonat(_ d: Date) -> String { monatsFormatter.string(from: d) }
+
     // MARK: Forecast/Stats source
 
     /// Mappt einen Candidate → `RecurringPayment`. Confidence 1.0, weil die Auswahl bereits durch
@@ -562,6 +572,29 @@ struct SubscriptionsView: View {
         var onConfirm: (() -> Void)? = nil
         var onExclude: (() -> Void)? = nil
 
+
+        /// „Seit 09/2026 um 2,10 € teurer (vorher 21,48 €)."
+        ///
+        /// Sichtbar nur, wo das SEPA-Mandat die Buchungen zusammenhält — sonst wäre es
+        /// geraten. Der Pfeil trägt die Richtung, die Farbe bleibt zurückhaltend: Eine
+        /// Erhöhung ist eine Tatsache, kein Alarm.
+        @ViewBuilder
+        private var preisaenderungsZeile: some View {
+            if let p = subscription.preisaenderung {
+                HStack(spacing: 4) {
+                    Image(systemName: p.istErhoehung ? "arrow.up.right" : "arrow.down.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(verbatim: "Seit \(SubscriptionsView.fmtMonat(p.seit)) um "
+                         + "\(SubscriptionsView.fmt(abs(p.neu - p.alt))) "
+                         + (p.istErhoehung ? "teurer" : "günstiger")
+                         + " (vorher \(SubscriptionsView.fmt(p.alt)))")
+                        .font(.system(size: 11))
+                }
+                .foregroundColor(.secondary)
+                .padding(.top, 1)
+            }
+        }
+
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 // ── Main info row ────────────────────────────────────
@@ -582,6 +615,7 @@ struct SubscriptionsView: View {
                                     .foregroundColor(.secondary)
                             }
                         }
+                        preisaenderungsZeile
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {

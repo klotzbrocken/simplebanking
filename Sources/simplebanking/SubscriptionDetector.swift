@@ -9,6 +9,22 @@ enum SubscriptionTab: String, CaseIterable {
     case verbindlichkeiten = "Verbindlichkeiten"
 }
 
+
+/// Eine Preisstufe, die ein Abo hinter sich hat.
+///
+/// Sichtbar wird das erst über Monate, und nur, weil das SEPA-Mandat die Buchungen
+/// zusammenhält: Ohne es zerfällt ein teurer gewordenes Abo in zwei Posten, und der
+/// Verlauf ist weg. Im 2-Jahres-Export der Sparkasse haben 17 von 28 wiederkehrenden
+/// Mandaten den Betrag geändert.
+struct Preisaenderung: Equatable {
+    let alt: Double
+    let neu: Double
+    let seit: Date
+
+    var anteil: Double { alt > 0 ? (neu - alt) / alt : 0 }
+    var istErhoehung: Bool { neu > alt }
+}
+
 // MARK: - Candidate
 
 struct SubscriptionCandidate: Identifiable {
@@ -24,6 +40,11 @@ struct SubscriptionCandidate: Identifiable {
     let cancellationEntry: CancellationLinks.Entry?
     let category: PaymentCategory
     let matchedTransactions: [TransactionsResponse.Transaction]
+
+    /// Die jüngste Preisstufe, falls es eine gibt. Vorgabe `nil`, damit die
+    /// Dauerauftrags-Fassung (`Dauerauftrag.alsKandidat`) unverändert bleibt: Dort
+    /// kommt der Betrag von der Bank, nicht aus einer Historie.
+    var preisaenderung: Preisaenderung? = nil
 
     /// Von der Bank abgerufener Dauerauftrag statt aus Buchungen erkannt.
     ///
@@ -170,6 +191,33 @@ enum SubscriptionDetector {
     }
 
 
+
+    /// Die jüngste Preisstufe einer Gruppe.
+    ///
+    /// Gesucht ist nicht jede Abweichung, sondern ein **Wechsel des Niveaus**: Der
+    /// aktuelle Betrag muss mindestens zweimal hintereinander dastehen, davor ein
+    /// anderer. Eine einzelne Abweichung ist eine Nachzahlung, keine Erhöhung, und als
+    /// „teurer geworden" gemeldet wäre sie ein Fehlalarm im Monatsrhythmus.
+    ///
+    /// Ebenfalls draußen: Änderungen unter einem Prozent. Die gibt es, sie sind
+    /// Rundung oder Gebührenanteil, und niemand will dafür einen Hinweis.
+    static func preisaenderung(_ buchungen: [(datum: Date, betrag: Double)]) -> Preisaenderung? {
+        let sortiert = buchungen.sorted { $0.datum < $1.datum }
+        guard sortiert.count >= 3 else { return nil }
+        func cent(_ w: Double) -> Int { Int((w * 100).rounded()) }
+
+        let neu = sortiert[sortiert.count - 1].betrag
+        var lauf = sortiert.count - 1
+        while lauf > 0, cent(sortiert[lauf - 1].betrag) == cent(neu) { lauf -= 1 }
+
+        // Mindestens zwei Buchungen auf dem neuen Niveau, mindestens eine davor.
+        guard sortiert.count - lauf >= 2, lauf >= 1 else { return nil }
+
+        let alt = sortiert[lauf - 1].betrag
+        guard cent(alt) != cent(neu), alt > 0, abs(neu - alt) / alt >= 0.01 else { return nil }
+        return Preisaenderung(alt: alt, neu: neu, seit: sortiert[lauf].datum)
+    }
+
     /// Der Mandatsschlüssel einer Buchung, falls die Bank ihn liefert.
     ///
     /// Gläubiger-ID **und** Mandatsreferenz: Die Mandatsreferenz allein ist nur
@@ -242,6 +290,14 @@ enum SubscriptionDetector {
             .sorted()
 
         guard !dates.isEmpty else { return nil }
+
+        // Datum und Betrag gehören paarweise zusammen. `dates` ist sortiert und
+        // `amounts` nicht — die beiden zu verzippen ergäbe erfundene Preisstufen.
+        let datumUndBetrag: [(datum: Date, betrag: Double)] = transactions.compactMap { tx in
+            guard let s = tx.bookingDate ?? tx.valueDate, let d = isoFormatter.date(from: s)
+            else { return nil }
+            return (d, abs(tx.parsedAmount))
+        }
 
         let avgAmount = amounts.reduce(0, +) / Double(amounts.count)
         let category = FixedCostsAnalyzer.categoryForMerchant(merchantName)
@@ -349,7 +405,10 @@ enum SubscriptionDetector {
             hasCancellationLink: cancellationEntry != nil,
             cancellationEntry: cancellationEntry,
             category: category,
-            matchedTransactions: transactions.sorted { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") }
+            matchedTransactions: transactions.sorted { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") },
+            // Nur über ein Mandat, sonst meldete jede Gruppe mit zwei Händlernamen eine
+            // Erhöhung, die es nie gab.
+            preisaenderung: ueberMandat ? preisaenderung(datumUndBetrag) : nil
         )
     }
 }

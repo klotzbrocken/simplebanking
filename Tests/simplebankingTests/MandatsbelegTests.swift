@@ -107,4 +107,75 @@ final class MandatsbelegTests: XCTestCase {
             lastschrift(14.71, mandat: "M-1"), lastschrift(23.99, mandat: "M-1"),
         ]))
     }
+
+    // MARK: Preisstufe
+
+    private func tag(_ s: String) -> Date {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = TimeZone(identifier: "Europe/Berlin")
+        return f.date(from: s)!
+    }
+
+    /// Der Fall aus dem 2-Jahres-Export: drei Niveaus über zwei Jahre, gemeldet wird
+    /// das jüngste.
+    func test_juengsteStufeWirdGemeldet() throws {
+        let buchungen: [(datum: Date, betrag: Double)] = [
+            (tag("2025-01-01"), 21.48), (tag("2025-02-01"), 21.48),
+            (tag("2025-03-01"), 25.90), (tag("2025-04-01"), 25.90),
+            (tag("2026-01-01"), 33.27), (tag("2026-02-01"), 33.27),
+        ]
+        let p = try XCTUnwrap(SubscriptionDetector.preisaenderung(buchungen))
+        XCTAssertEqual(p.alt, 25.90, accuracy: 0.001)
+        XCTAssertEqual(p.neu, 33.27, accuracy: 0.001)
+        XCTAssertEqual(p.seit, tag("2026-01-01"))
+        XCTAssertTrue(p.istErhoehung)
+    }
+
+    func test_senkungWirdAlsSolcheGemeldet() throws {
+        let p = try XCTUnwrap(SubscriptionDetector.preisaenderung([
+            (tag("2026-01-01"), 35.08), (tag("2026-02-01"), 29.99), (tag("2026-03-01"), 29.99),
+        ]))
+        XCTAssertFalse(p.istErhoehung)
+        XCTAssertEqual(p.alt, 35.08, accuracy: 0.001)
+    }
+
+    /// Eine einzelne Abweichung ist eine Nachzahlung, keine Erhöhung. Als „teurer
+    /// geworden" gemeldet wäre sie ein Fehlalarm im Monatsrhythmus.
+    func test_einzelneAbweichungIstKeineStufe() {
+        XCTAssertNil(SubscriptionDetector.preisaenderung([
+            (tag("2026-01-01"), 25.00), (tag("2026-02-01"), 25.00), (tag("2026-03-01"), 81.40),
+        ]))
+    }
+
+    func test_gleichbleibenderPreisMeldetNichts() {
+        XCTAssertNil(SubscriptionDetector.preisaenderung([
+            (tag("2026-01-01"), 25.00), (tag("2026-02-01"), 25.00), (tag("2026-03-01"), 25.00),
+        ]))
+    }
+
+    /// Unter drei Buchungen ist jede Aussage geraten.
+    func test_zweiBuchungenReichenNicht() {
+        XCTAssertNil(SubscriptionDetector.preisaenderung([
+            (tag("2026-01-01"), 21.48), (tag("2026-02-01"), 33.27),
+        ]))
+    }
+
+    /// Centbeträge sind Rundung oder Gebührenanteil, kein Hinweis wert.
+    func test_winzigeAenderungMeldetNichts() {
+        XCTAssertNil(SubscriptionDetector.preisaenderung([
+            (tag("2026-01-01"), 25.00), (tag("2026-02-01"), 25.10), (tag("2026-03-01"), 25.10),
+        ]))
+    }
+
+    /// Die Reihenfolge der Eingabe darf nichts ändern — die Buchungen kommen aus der
+    /// Datenbank absteigend.
+    func test_reihenfolgeEgal() throws {
+        let absteigend: [(datum: Date, betrag: Double)] = [
+            (tag("2026-03-01"), 33.27), (tag("2026-02-01"), 33.27), (tag("2026-01-01"), 21.48),
+        ]
+        let p = try XCTUnwrap(SubscriptionDetector.preisaenderung(absteigend))
+        XCTAssertEqual(p.alt, 21.48, accuracy: 0.001)
+        XCTAssertEqual(p.seit, tag("2026-02-01"))
+    }
 }
