@@ -80,7 +80,14 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
             absender: self.absender,
             verwendungszweck: self.verwendungszweck,
             additionalInformation: self.additionalInformation,
-            effectiveMerchant: resolution.effectiveMerchant
+            effectiveMerchant: resolution.effectiveMerchant,
+            // Die Gegen-IBAN muss mit, sonst erkennt der Schreibweg beim Abruf keine
+            // Umbuchung — und überschreibt beim nächsten Abruf still, was die
+            // Neuberechnung richtig gestellt hat. `self.iban` taugt dafür nicht: Die
+            // Spalte hält `creditor ?? debtor`, bei fehlendem Creditor also die eigene.
+            gegenseiteIban: transaction.parsedAmount < 0
+                ? transaction.creditor?.iban
+                : transaction.debtor?.iban
         )
         self.kategorie = category.displayName
         self.effectiveMerchant = resolution.effectiveMerchant

@@ -152,4 +152,26 @@ final class SeitenleisteTests: XCTestCase {
         XCTAssertEqual(Set(Sendeart.allCases.map(\.label)).count, Sendeart.allCases.count)
         XCTAssertEqual(Set(Sendeart.allCases.map(\.icon)).count, Sendeart.allCases.count)
     }
+
+    /// Der Streifen für Ampel und Knopf gehört der Bildlaufansicht, nicht ihrem Inhalt.
+    ///
+    /// Gemeldet am 19.11.2026: Im Ruhezustand sah der Abstand richtig aus, beim Scrollen
+    /// lief die erste Zeile hinter den Ampelknöpfen durch. Das Fenster hat
+    /// `.fullSizeContentView`, die Knöpfe schweben also über dem Inhalt. Liegt der
+    /// Abstand am Inhalt, wandert er mit ihm weg; liegt er an der Ansicht, endet der
+    /// scrollbare Bereich darunter.
+    func test_freiraumLiegtAnDerBildlaufansicht() throws {
+        XCTAssertGreaterThanOrEqual(Seitenleiste.titelleistenfreiraum, 28,
+                                    "zu wenig Luft für die Ampel")
+
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("Seitenleiste.swift"))
+        let scrollEnde = try XCTUnwrap(quelle.range(of: ".scrollIndicators"))
+        let abstand = try XCTUnwrap(
+            quelle.range(of: ".padding(.top, Seitenleiste.titelleistenfreiraum)"),
+            "Der Freiraum steht nicht mehr als benannte Konstante in Seitenleiste.swift.")
+        XCTAssertTrue(abstand.lowerBound > scrollEnde.lowerBound, """
+            Der Freiraum steht wieder innerhalb der ScrollView, also am Inhalt. \
+            Dann scrollt die erste Zeile erneut hinter die Ampel.
+            """)
+    }
 }

@@ -44,10 +44,11 @@ struct Seitenleistenansicht: View {
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 10)
-            // Oben bleibt der Streifen frei, in dem Ampel und Knopf sitzen.
-            .padding(.top, 36)
         }
         .scrollIndicators(.automatic)
+        // Der Freiraum für Ampel und Knopf liegt an der Bildlaufansicht, nicht an ihrem
+        // Inhalt: Sonst scrollt die erste Zeile hinter den Ampelknöpfen durch.
+        .padding(.top, Seitenleiste.titelleistenfreiraum)
         .frame(width: Seitenleiste.breite)
         .background(flaeche.ignoresSafeArea(.all, edges: .top))
     }

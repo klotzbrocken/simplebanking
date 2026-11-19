@@ -31,6 +31,16 @@ enum Seitenleiste {
     /// als Rückfall nimmt.
     static let ampelBreite: CGFloat = 78
 
+    /// Der Streifen oben, in dem Ampel und Seitenleisten-Knopf sitzen.
+    ///
+    /// Er gehört **der Leiste als Rahmen, nicht ihrem Inhalt**: Als Innenabstand des
+    /// Inhalts sah er im Ruhezustand richtig aus, beim Scrollen lief die erste Zeile
+    /// aber hinter den Ampelknöpfen durch. Das Fenster hat `.fullSizeContentView`, die
+    /// Knöpfe schweben also über dem Inhalt und verdecken ihn, statt ihn abzuschneiden.
+    /// Liegt der Abstand an der Bildlaufansicht selbst, endet der scrollbare Bereich
+    /// darunter und es kann nichts mehr dahinter geraten.
+    static let titelleistenfreiraum: CGFloat = 36
+
     /// Wo die Ampel sitzt, von AppKit erfragt statt geraten.
     ///
     /// Der Knopf soll auf einer Linie mit den drei Punkten liegen. Deren Lage hängt an
