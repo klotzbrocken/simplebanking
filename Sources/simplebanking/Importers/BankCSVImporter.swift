@@ -66,6 +66,48 @@ enum BankCSVImporter {
         let format: Format
         let transaktionen: [TransactionsResponse.Transaction]
         let warnungen: [String]
+        /// Das Konto, zu dem die Datei gehört — IBAN oder blanke Kontonummer.
+        ///
+        /// Vier der fünf Formate nennen es, C24 führt nur die Kontonummer. `nil` heißt
+        /// „steht nicht in der Datei", nicht „passt nicht".
+        let dateiKonto: String?
+    }
+
+    /// Gehört die Datei zu diesem Konto?
+    enum Kontopruefung: Equatable {
+        case passt
+        /// Die Datei nennt kein Konto, oder der Slot hat keine IBAN. Kein Einwand,
+        /// aber auch keine Bestätigung.
+        case nichtPruefbar
+        case anderesKonto(datei: String, slot: String)
+    }
+
+    /// Vergleicht das Konto aus der Datei mit dem des Slots.
+    ///
+    /// **Warum das sein muss:** Der Import schreibt in den Slot, der gerade gewählt ist,
+    /// und die Datei sagt von sich aus nichts dazu. Wer den Sparkassen-Export in das
+    /// C24-Konto lädt, bekommt 3.686 fremde Buchungen, und heraus kommen sie nur noch
+    /// über die Datenbank.
+    ///
+    /// C24 schreibt statt der IBAN die blanke Kontonummer („7929453801"). Die steckt in
+    /// der IBAN des Kontos, also zählt auch das Ende als Treffer — besser als die
+    /// Prüfung ganz aufzugeben.
+    static func pruefeKonto(dateiKonto: String?, slotIban: String?) -> Kontopruefung {
+        func sauber(_ w: String?) -> String? {
+            let x = (w ?? "").filter { !$0.isWhitespace }.uppercased()
+            return x.isEmpty ? nil : x
+        }
+        guard let datei = sauber(dateiKonto), let slot = sauber(slotIban) else {
+            return .nichtPruefbar
+        }
+        if datei == slot || slot.hasSuffix(datei) || datei.hasSuffix(slot) { return .passt }
+        return .anderesKonto(datei: datei, slot: slot)
+    }
+
+    /// IBAN gekürzt für Meldungen: Anfang und Ende, Mitte als Punkte.
+    static func gekuerzt(_ iban: String) -> String {
+        guard iban.count > 12 else { return iban }
+        return "\(iban.prefix(8))…\(iban.suffix(4))"
     }
 
     // MARK: - Lesen
@@ -93,6 +135,7 @@ enum BankCSVImporter {
         }
         var transaktionen: [TransactionsResponse.Transaction] = []
         var warnungen: [String] = []
+        var dateiKonto: String? = nil
 
         for (nummer, zeile) in zeilen.dropFirst().enumerated() {
             let werte = felder(zeile, trenner: format.trenner)
@@ -100,6 +143,11 @@ enum BankCSVImporter {
             var zeileMap: [String: String] = [:]
             for (i, name) in spalten.enumerated() where i < werte.count {
                 zeileMap[name] = werte[i].trimmingCharacters(in: .whitespaces)
+            }
+            if dateiKonto == nil {
+                for name in ["auftragskonto", "iban kontoinhaber", "account", "kontonummer"] {
+                    if let w = zeileMap[name], !w.isEmpty { dateiKonto = w; break }
+                }
             }
             do {
                 if let tx = try buchung(aus: zeileMap, format: format) {
@@ -112,7 +160,8 @@ enum BankCSVImporter {
                     "Line \(nummer + 2) skipped: \(error.localizedDescription)"))
             }
         }
-        return Gelesen(format: format, transaktionen: transaktionen, warnungen: warnungen)
+        return Gelesen(format: format, transaktionen: transaktionen,
+                       warnungen: warnungen, dateiKonto: dateiKonto)
     }
 
     // MARK: - Eine Zeile
@@ -389,11 +438,33 @@ enum BankCSVImporter {
         }
         let gelesen = try parse(text: roh)
 
+        // Vor dem ersten geschriebenen Byte: Gehört die Datei zu diesem Konto?
+        //
+        // Der Import schreibt in den Slot, der gerade gewählt ist, und die Datei sagt
+        // von sich aus nichts dazu. Rückgängig geht das nur über die Datenbank, also
+        // wird hier abgebrochen und nicht gewarnt.
+        let slotIban = MultibankingStore.shared.slots.first { $0.id == slotId }?.iban
+        var hinweise = gelesen.warnungen
+        switch pruefeKonto(dateiKonto: gelesen.dateiKonto, slotIban: slotIban) {
+        case .passt:
+            break
+        case .nichtPruefbar:
+            hinweise.append(localized(
+                "Die Datei nennt kein Konto. Ob sie zu diesem gehört, ließ sich nicht prüfen.",
+                "The file names no account. Could not verify it belongs to this one."))
+        case .anderesKonto(let datei, let slot):
+            throw ImportError.parseFailed(localized(
+                "Diese Datei gehört zu Konto \(gekuerzt(datei)), ausgewählt ist aber "
+                    + "\(gekuerzt(slot)). Wähle das passende Konto, dann noch einmal.",
+                "This file belongs to account \(gekuerzt(datei)), but \(gekuerzt(slot)) "
+                    + "is selected. Pick the matching account and try again."))
+        }
+
         guard !gelesen.transaktionen.isEmpty else {
             return ImportResult(inserted: 0, duplicates: 0, warnings: [localized(
                 "Keine Buchungen in der Datei gefunden (\(gelesen.format.anzeigename)).",
                 "No transactions found in the file (\(gelesen.format.anzeigename)).")]
-                + gelesen.warnungen)
+                + hinweise)
         }
 
         let vorher = TransactionsDatabase.activeSlotId
@@ -415,6 +486,6 @@ enum BankCSVImporter {
             category: "Import")
         return ImportResult(inserted: neu,
                             duplicates: max(0, gelesen.transaktionen.count - neu),
-                            warnings: gelesen.warnungen)
+                            warnings: hinweise)
     }
 }

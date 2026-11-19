@@ -235,4 +235,57 @@ final class BankCSVImporterTests: XCTestCase {
         let daten = try XCTUnwrap("\u{feff}Transaktionstyp,Betrag".data(using: .utf8))
         XCTAssertEqual(BankCSVImporter.text(aus: daten), "Transaktionstyp,Betrag")
     }
+
+    // MARK: Gehört die Datei zu diesem Konto?
+
+    /// Der Import schreibt in den Slot, der gerade gewählt ist, und die Datei sagt von
+    /// sich aus nichts dazu. Wer den Sparkassen-Export in das C24-Konto lädt, bekommt
+    /// 3.686 fremde Buchungen, und heraus kommen sie nur noch über die Datenbank.
+    func test_falschesKontoWirdErkannt() {
+        let p = BankCSVImporter.pruefeKonto(dateiKonto: "DE83460500010001808336",
+                                            slotIban: "DE08500240247929453801")
+        XCTAssertEqual(p, .anderesKonto(datei: "DE83460500010001808336",
+                                        slot: "DE08500240247929453801"))
+    }
+
+    func test_passendesKonto() {
+        XCTAssertEqual(BankCSVImporter.pruefeKonto(dateiKonto: "DE83460500010001808336",
+                                                   slotIban: "DE83460500010001808336"), .passt)
+        // Leerzeichen und Kleinschreibung dürfen nicht stören.
+        XCTAssertEqual(BankCSVImporter.pruefeKonto(dateiKonto: "de83 4605 0001 0001 8083 36",
+                                                   slotIban: "DE83460500010001808336"), .passt)
+    }
+
+    /// C24 schreibt statt der IBAN die blanke Kontonummer. Die steckt in der IBAN des
+    /// Kontos, also zählt auch das Ende als Treffer.
+    func test_blankeKontonummerZaehlt() {
+        XCTAssertEqual(BankCSVImporter.pruefeKonto(dateiKonto: "7929453801",
+                                                   slotIban: "DE08500240247929453801"), .passt)
+        XCTAssertEqual(BankCSVImporter.pruefeKonto(dateiKonto: "7929453801",
+                                                   slotIban: "DE83460500010001808336"),
+                       .anderesKonto(datei: "7929453801", slot: "DE83460500010001808336"))
+    }
+
+    /// Nennt die Datei kein Konto oder der Slot keine IBAN, wird nicht geraten.
+    func test_nichtPruefbar() {
+        XCTAssertEqual(BankCSVImporter.pruefeKonto(dateiKonto: nil,
+                                                   slotIban: "DE83460500010001808336"), .nichtPruefbar)
+        XCTAssertEqual(BankCSVImporter.pruefeKonto(dateiKonto: "DE83460500010001808336",
+                                                   slotIban: ""), .nichtPruefbar)
+    }
+
+    /// Das Konto der Datei muss beim Lesen herausfallen, sonst gibt es nichts zu prüfen.
+    func test_dateiKontoWirdGelesen() throws {
+        let g = try BankCSVImporter.parse(text:
+            kopfBunq + "\n\"2026-11-16\";\"2026-11-16\";\"-2,00\";"
+            + "\"NL20BUNQ2207070387\";\"\";\"Y\";\"\"")
+        XCTAssertEqual(g.dateiKonto, "NL20BUNQ2207070387")
+    }
+
+    /// In Meldungen steht die IBAN gekürzt — sie identifiziert ein Konto, und die
+    /// Meldung landet im Zweifel in einer Support-Mail.
+    func test_ibanWirdGekuerzt() {
+        XCTAssertEqual(BankCSVImporter.gekuerzt("DE83460500010001808336"), "DE834605…8336")
+        XCTAssertEqual(BankCSVImporter.gekuerzt("7929453801"), "7929453801", "kurz bleibt ganz")
+    }
 }
