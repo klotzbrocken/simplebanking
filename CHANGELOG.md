@@ -1,6 +1,6 @@
 # Changelog — simplebanking
 
-## [Unreleased]
+## [Unreleased] — wird 2.3.1
 
 ### Behoben
 
