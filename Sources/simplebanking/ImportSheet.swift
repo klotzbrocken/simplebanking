@@ -7,6 +7,7 @@ enum ImportSource: Hashable {
     case deepSync365
     case ofxFile
     case camtFile
+    case bankCsvFile
 }
 
 @MainActor
@@ -141,6 +142,13 @@ struct ImportSheet: View {
                   title: t("CAMT.053-Datei importieren", "Import CAMT.053 file"),
                   subtitle: t("SEPA-XML. Fast alle deutschen Banken exportieren dieses Format.",
                               "SEPA XML. Almost every German bank exports this format."))
+
+            radio(.bankCsvFile,
+                  title: t("CSV-Datei der Bank importieren", "Import bank CSV file"),
+                  subtitle: t("Sparkasse, Commerzbank, C24, bunq. Reicht Jahre zurück – "
+                              + "die Schnittstelle nur 90 Tage. Das Format wird selbst erkannt.",
+                              "Sparkasse, Commerzbank, C24, bunq. Goes back years – "
+                              + "the API only 90 days. The format is detected automatically."))
         }
     }
 
@@ -239,6 +247,8 @@ struct ImportSheet: View {
             await runOfxImport()
         case .camtFile:
             await runCamtImport()
+        case .bankCsvFile:
+            await runBankCsvImport()
         }
     }
 
@@ -267,6 +277,31 @@ struct ImportSheet: View {
         statusMessage = t("Lese CAMT.053-Datei…", "Reading CAMT.053 file…")
         do {
             let r = try Camt053Importer.importFile(url: url, slotId: slotId)
+            Anzeigetiefe.merken(slotId: slotId)
+            isRunning = false
+            result = r
+        } catch {
+            isRunning = false
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Liest den CSV-Export einer Bank.
+    ///
+    /// Bewusst **ein** Eintrag für vier Banken und fünf Formate: Wer exportiert, weiß
+    /// nicht, ob seine Datei „CAMT" oder „MT940" heißt, und muss es auch nicht wissen.
+    /// Erkannt wird an der Kopfzeile, nicht am Dateinamen — der sagt bei der Hälfte der
+    /// Formate gar nichts.
+    private func runBankCsvImport() async {
+        guard let url = pickFile(extensions: ["csv"],
+                                 prompt: t("CSV-Datei der Bank wählen", "Choose bank CSV file"))
+        else { return }
+        isRunning = true
+        statusMessage = t("Lese CSV-Datei…", "Reading CSV file…")
+        do {
+            let r = try BankCSVImporter.importFile(url: url, slotId: slotId)
+            // Ohne die Marke läge die importierte Historie jenseits des Lesefensters:
+            // in der Datenbank, aber nirgends zu sehen.
             Anzeigetiefe.merken(slotId: slotId)
             isRunning = false
             result = r
