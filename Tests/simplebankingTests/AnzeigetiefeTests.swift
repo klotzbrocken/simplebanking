@@ -101,8 +101,12 @@ final class AnzeigetiefeTests: XCTestCase {
     /// Prüft den **Quelltext**, weil kein Typ es erzwingt: Ein Importweg, der die
     /// Marke vergisst, schreibt trotzdem fehlerfrei — das Ergebnis ist nur
     /// unsichtbar. Genau so sind OFX und CAMT.053 bis 2.2.1 durchgerutscht.
+    ///
+    /// Die Zahl steigt mit jedem Importweg: Deep-Sync, OFX, CAMT.053 und seit 2.3.1 der
+    /// CSV-Export der Bank. Bricht der Test nach einem neuen Weg, fehlt dort der Aufruf
+    /// — und genau dann ist er gefragt, denn ein CSV-Export reicht Jahre zurück.
     func testJederImportwegZiehtDasLesefensterMit() throws {
-        for (datei, anzahl) in [("ImportSheet.swift", 3), ("MoneyMoneyUebernahme.swift", 1)] {
+        for (datei, anzahl) in [("ImportSheet.swift", 4), ("MoneyMoneyUebernahme.swift", 1)] {
             let quelle = Quelltext.ohneKommentare(try Quelltext.datei(datei))
             let treffer = quelle.components(separatedBy: "Anzeigetiefe.merken").count - 1
             XCTAssertEqual(treffer, anzahl,

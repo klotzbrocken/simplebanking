@@ -2,6 +2,14 @@
 
 ## [Unreleased] — wird 2.3.1
 
+### Neu
+
+- **CSV-Exporte der Banken importieren** — Einstellungen, Konto, „Umsätze importieren", dann „CSV-Datei der Bank importieren". Die Schnittstelle liefert rund 90 Tage, die Exporte reichen Jahre zurück: gemessen an echten Dateien Sparkasse 27 Monate, C24 29, bunq **97**, Commerzbank 11. Wer die App neu einrichtet, sieht sonst drei Monate und muss warten, bis eine Auswertung etwas taugt.
+
+  Erkannt werden fünf Formate von vier Banken, und zwar an der **Kopfzeile**, nicht am Dateinamen: Sparkasse (CSV-CAMT und CSV-MT940), Commerzbank, C24, bunq. Wer exportiert, muss also nicht wissen, ob seine Datei „CAMT" oder „MT940" heißt. Dieselbe Information steht je nach Bank als eigene Spalte oder in einen Fließtext gequetscht; gelesen werden beide Wege, samt Mandatsreferenz, Gläubiger-ID und dem Händler hinter dem Kartenabwickler (`ABWA+`). Gegen die fünf echten Dateien: 11.338 Buchungen, keine Warnung.
+
+  Nicht übernommen wird die **Kategorie der Bank**, obwohl zwei Formate sie mitliefern. Sie ist unzuverlässig (dieselbe wiederkehrende Buchung bekam bei einer Bank über sechs Monate drei verschiedene Kategorien), und sie kommt über die Schnittstelle nie: Eine importierte Historie trüge sie, alles Neue nicht.
+
 ### Behoben
 
 - **Jede dritte Buchung hieß „Kartenzahlung (Intermediär)" statt nach dem Laden** — bei Sparkassen-Kartenzahlungen steht als Empfänger der Kartenabwickler („Landesbank Hessen-Thüringen") und im Verwendungszweck nur Zeitstempel, Kartennummer und Zahlsystem. Der Händlername steht in einem eigenen Feld, dem `ultimateCreditor` der Schnittstelle, und das wurde beim Mapping verworfen. Nachgemessen an einem 2-Jahres-Export: in **1.055 von 1.055** Kartenzahlungen ist es gefüllt, und Karten- und Wallet-Zahlungen sind 36 % aller Umsätze. Das Feld wird jetzt durchgeleitet und greift **nach** den bewährten Textparsern für PayPal und Klarna und **vor** dem Rückfall auf den Abwicklernamen; wiederholt eine Bank darin nur den Abwickler, bleibt es beim bisherigen Verhalten. Daran hängt mehr als die Lesbarkeit: Suche, Händlerlogos, Regeln und Kategorie brauchen diesen Namen. *Gefunden beim Vergleich des Exports mit den Daten derselben Konten über die Schnittstelle.*
