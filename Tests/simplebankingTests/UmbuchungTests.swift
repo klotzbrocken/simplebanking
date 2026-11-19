@@ -1,0 +1,133 @@
+import XCTest
+@testable import simplebanking
+
+// MARK: - Überträge zwischen eigenen Konten
+//
+// Gemessen an 2.293 echten Buchungen: 130 Überträge, und sie verschoben die
+// ausgewiesenen Monatsausgaben um 42 % (12.262 statt 7.046 EUR). Auf der einen Seite
+// zählten sie als Einnahme, auf der anderen als Ausgabe, beide Zahlen falsch.
+//
+// Zwei Wege sind nötig, keiner reicht allein:
+// - 97 der 130 tragen **nur** die eigene IBAN. Die Gegenseite nennt oft keinen Namen
+//   („Haushaltsgeld", Empfänger leer) oder einen verkürzten.
+// - 17 tragen **nur** den eigenen Namen. Das sind Konten bei Banken, die gar nicht in
+//   der App stehen, deren IBAN die App also nicht kennen kann.
+//
+// Beides hat `OwnPartyRegistry` längst; hier wird es nur gefragt.
+
+final class UmbuchungTests: XCTestCase {
+
+    private let eigeneIban = "DE83460500010001808336"
+    private let zweiteIban = "DE08500240247929453801"
+
+    override func setUp() {
+        super.setUp()
+        OwnPartyRegistry.ersetzen([
+            (slotId: "a", iban: eigeneIban, inhaber: "Maik Klotz"),
+            (slotId: "b", iban: zweiteIban, inhaber: "Maik Klotz"),
+        ])
+    }
+
+    override func tearDown() {
+        OwnPartyRegistry.leeren()
+        super.tearDown()
+    }
+
+    // MARK: Erkennung
+
+    /// Ausgang auf ein eigenes Konto. Die Gegenseite ist der Empfänger.
+    func test_ausgangAufEigenesKonto() {
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
+            amount: -1200, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban))
+    }
+
+    /// Eingang vom eigenen Konto. Die Gegenseite ist der Absender.
+    func test_eingangVomEigenenKonto() {
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
+            amount: 1200, empfaenger: nil, absender: "Maik Klotz", gegenseiteIban: eigeneIban))
+    }
+
+    /// Der Fall, den die IBAN-Liste nicht fangen kann: ein Konto bei einer Bank, die
+    /// nicht in der App steht. Nur der Name verrät ihn.
+    func test_nurNamensgleichheit() {
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
+            amount: -500, empfaenger: "Maik Klotz", absender: nil,
+            gegenseiteIban: "DE99999999999999999999"))
+    }
+
+    /// Der Fall, den die Namensgleichheit nicht fangen kann: „Haushaltsgeld" ohne Namen.
+    func test_nurIban() {
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
+            amount: -1200, empfaenger: nil, absender: nil, gegenseiteIban: zweiteIban))
+    }
+
+    /// Die eigene Seite darf nicht zählen. Bei einer Ausgabe sind wir der Absender —
+    /// würde die geprüft, wäre **jede** Ausgabe eine Umbuchung.
+    func test_eigeneSeiteMachtKeineUmbuchung() {
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
+            amount: -42.00, empfaenger: "Rewe", absender: "Maik Klotz", gegenseiteIban: nil))
+    }
+
+    func test_fremdeZahlungBleibtFremd() {
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
+            amount: -42.00, empfaenger: "Rewe", absender: nil,
+            gegenseiteIban: "DE02120300000000202051"))
+    }
+
+    /// Ohne eingetragene Konten verhält sich alles wie vorher.
+    func test_ohneRegisterKeineUmbuchung() {
+        OwnPartyRegistry.leeren()
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
+            amount: -1200, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban))
+    }
+
+    // MARK: Kategorie
+
+    private func kategorie(_ betrag: Double, empfaenger: String?, absender: String?,
+                           iban: String?, zweck: String = "Haushaltsgeld") -> TransactionCategory {
+        TransactionCategorizer.category(
+            txID: "test-\(UUID().uuidString)", slotId: "a", amount: betrag,
+            empfaenger: empfaenger, absender: absender, verwendungszweck: zweck,
+            additionalInformation: nil, effectiveMerchant: empfaenger ?? absender,
+            gegenseiteIban: iban)
+    }
+
+    /// Der Eingang darf **nicht** mehr „Einkommen" heißen. Das ist die Zeile, die 31
+    /// Buchungen in der Einkommensstatistik erfunden hat.
+    func test_eingangIstUmbuchungUndNichtEinkommen() {
+        XCTAssertEqual(kategorie(1200, empfaenger: nil, absender: "Maik Klotz",
+                                 iban: eigeneIban), .umbuchung)
+    }
+
+    func test_ausgangIstUmbuchungUndNichtSonstiges() {
+        XCTAssertEqual(kategorie(-1200, empfaenger: "Maik Klotz", absender: nil,
+                                 iban: zweiteIban), .umbuchung)
+    }
+
+    /// Gehalt bleibt Einkommen.
+    func test_echterEingangBleibtEinkommen() {
+        XCTAssertEqual(kategorie(3200, empfaenger: nil, absender: "Arbeitgeber GmbH",
+                                 iban: "DE02120300000000202051", zweck: "Lohn/Gehalt"), .einkommen)
+    }
+
+    // MARK: Fixkosten
+
+    /// Ein monatlicher Dauerauftrag aufs eigene Tagesgeld sieht für jede Erkennung aus
+    /// wie ein Abo: gleicher Empfänger, gleicher Betrag, gleicher Abstand.
+    func test_fixkostenZaehlenUmbuchungenNichtMit() {
+        let uebertraege = (0..<6).map { monat in
+            TransactionsResponse.Transaction(
+                bookingDate: String(format: "2026-%02d-15", monat + 1),
+                valueDate: String(format: "2026-%02d-15", monat + 1),
+                status: "booked", endToEndId: nil,
+                amount: TransactionsResponse.Amount(currency: "EUR", amount: "-1000,00"),
+                creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                     iban: zweiteIban, bic: nil),
+                debtor: nil,
+                remittanceInformation: ["Sparen"], additionalInformation: "DAUERAUFTRAG",
+                purposeCode: nil)
+        }
+        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: uebertraege).isEmpty,
+                      "der Dauerauftrag auf das eigene Konto wurde als Fixkosten gezaehlt")
+    }
+}

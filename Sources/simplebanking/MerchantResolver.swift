@@ -703,7 +703,8 @@ enum MerchantResolver {
             endToEndId: transaction.endToEndId,
             direction: .from(amount: transaction.amount?.amount),
             empfaengerIban: transaction.creditor?.iban,
-            absenderIban: transaction.debtor?.iban
+            absenderIban: transaction.debtor?.iban,
+            empfaengerUltimate: transaction.creditor?.ultimate
         )
     }
 
@@ -717,13 +718,15 @@ enum MerchantResolver {
         endToEndId: String? = nil,
         direction: TransactionDirection = .unknown,
         empfaengerIban: String? = nil,
-        absenderIban: String? = nil
+        absenderIban: String? = nil,
+        empfaengerUltimate: String? = nil
     ) -> MerchantResolution {
         let payee = clean(empfaenger)
         let payer = clean(absender)
         let purpose = clean(verwendungszweck)
         let additional = clean(additionalInformation)
         let payeeLower = payee?.lowercased() ?? ""
+        let letztlich = ultimateAufloesung(empfaengerUltimate)
 
         if let txID,
            let overrideMerchant = overrideForTransaction(txID: txID, slotId: slotId) {
@@ -758,6 +761,7 @@ enum MerchantResolver {
             if let extracted = extractPayPalMerchant(from: purpose) ?? extractPayPalMerchant(from: additional) {
                 return makeResolution(merchant: extracted, source: "paypal_purpose", confidence: 0.95)
             }
+            if let letztlich { return letztlich }
             return makeResolution(merchant: "PayPal (Intermediaer)", source: "paypal_intermediary", confidence: 0.45)
         }
 
@@ -765,6 +769,7 @@ enum MerchantResolver {
             if let extracted = extractKlarnaMerchant(from: purpose) ?? extractKlarnaMerchant(from: additional) {
                 return makeResolution(merchant: extracted, source: "klarna_purpose", confidence: 0.95)
             }
+            if let letztlich { return letztlich }
             return makeResolution(merchant: "Klarna (Intermediaer)", source: "klarna_intermediary", confidence: 0.45)
         }
 
@@ -772,6 +777,7 @@ enum MerchantResolver {
             if let extracted = extractCardProcessorMerchant(from: purpose) ?? extractCardProcessorMerchant(from: additional) {
                 return makeResolution(merchant: extracted, source: "card_processor_purpose", confidence: 0.75)
             }
+            if let letztlich { return letztlich }
             return makeResolution(merchant: cardIntermediaryMerchant, source: "card_processor_intermediary", confidence: 0.35)
         }
 
@@ -981,6 +987,75 @@ enum MerchantResolver {
             return aufloesung.effectiveMerchant
         }
         return cleanMerchantName(vollerName) ?? aufloesung.effectiveMerchant
+    }
+
+    /// Der Laden hinter dem Mittler, falls die Bank ihn mitliefert.
+    ///
+    /// Greift **nach** den Textparsern (`paypal_purpose`, `klarna_purpose`,
+    /// `card_processor_purpose`) und **vor** dem Rückfall auf „(Intermediaer)": Die
+    /// Parser lesen seit Jahren verlässlich aus dem Verwendungszweck, das Feld ist neu
+    /// und bei manchen Banken leer. Ist es gefüllt, ist es aber die bessere Auskunft als
+    /// der Name des Abwicklers.
+    ///
+    /// Eigene Funktion und nicht drei Mal die gleichen zwei Zeilen, weil hier die
+    /// Reihenfolge die Aussage ist.
+    private static func ultimateAufloesung(_ ultimate: String?) -> MerchantResolution? {
+        guard let roh = clean(ultimate), !roh.isEmpty else { return nil }
+        let name = kartenHaendlerName(roh)
+        guard !name.isEmpty else { return nil }
+        // Manche Banken wiederholen im `ultimate` den Abwickler. Das ist keine Auskunft.
+        guard !cardProcessorTokens.contains(where: name.lowercased().contains) else { return nil }
+        return makeResolution(merchant: name, source: "ultimate_creditor", confidence: 0.92)
+    }
+
+    /// Den Laden aus dem strukturierten Namen einer Kartenzahlung schälen.
+    ///
+    /// Drei Formen, gezählt an 1.322 Kartenzahlungen aus zwei Jahren:
+    /// - `CRV.Grossbaeckerei Sch/Burgermeeter Rijnderslaan 554/Amsterdam/NL/1` (895)
+    /// - `TIERARZTPRAXIS DR. ULRIKE//SIEGEN/DE` (239)
+    /// - `DB Fernverkehr AG/Europa-Allee 78-84/Frankfurt/DE/0` (156)
+    ///
+    /// Also: alles vor dem ersten Schrägstrich, und davor ein `CRV.` weg. Die Adresse
+    /// dahinter gehört dem Acquirer in Amsterdam, nicht dem Laden.
+    ///
+    /// **Nur `CRV.` wird abgeschnitten**, kein beliebiges Präfix. Bei `LIME.FAHRT JPLK`
+    /// oder `BOLT.RIDE` ist das Präfix die Marke und der Rest die Fahrt — generisches
+    /// Abschneiden machte daraus „FAHRT JPLK". Und ein Laden namens „Dr. Meier/…"
+    /// verlöre seinen Titel.
+    static func kartenHaendlerName(_ roh: String) -> String {
+        var rest = roh
+        if rest.count > 4, rest.prefix(4).uppercased() == "CRV." {
+            rest = String(rest.dropFirst(4))
+        }
+        if let schraeg = rest.firstIndex(of: "/") {
+            rest = String(rest[rest.startIndex..<schraeg])
+        }
+        rest = ohneTerminalnummer(rest)
+        return rest.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Die Terminalnummer der Girocard hinten abschneiden.
+    ///
+    /// Manche Zahlungen tragen sie im Namen: „Baeckerei Hesse KG 9109 Gir 79997054".
+    /// Derselbe Laden heißt an anderen Tagen „Baeckerei Hesse KG", und damit zerfällt
+    /// er in zwei Händler — mit zwei Einträgen in der Liste, zwei Gruppen in den
+    /// Auswertungen, und eine Regel, die nur die eine Hälfte trifft.
+    ///
+    /// Geschnitten wird am Wort `GIR` mit folgender Ziffernfolge, mitsamt einer direkt
+    /// davorstehenden Filialnummer. Ein Laden, der wirklich „Gir" heißt, trägt danach
+    /// keine Ziffern.
+    private static func ohneTerminalnummer(_ name: String) -> String {
+        let teile = name.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard let girIndex = teile.firstIndex(where: { $0.caseInsensitiveCompare("gir") == .orderedSame }),
+              girIndex + 1 < teile.count,
+              teile[girIndex + 1].allSatisfy(\.isNumber)
+        else { return name }
+
+        var ende = girIndex
+        // Die Filialnummer unmittelbar davor gehört dazu, der Ladenname nicht.
+        if ende > 1, teile[ende - 1].allSatisfy(\.isNumber) { ende -= 1 }
+        guard ende > 0 else { return name }
+        return teile[0..<ende].joined(separator: " ")
     }
 
     private static func makeResolution(merchant: String, source: String, confidence: Double) -> MerchantResolution {

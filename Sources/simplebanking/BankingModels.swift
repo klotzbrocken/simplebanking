@@ -73,6 +73,16 @@ struct TransactionsResponse: Codable, Sendable {
         var fullName: String? = nil
         let iban: String?
         let bic: String?
+        /// Der **eigentliche** Zahlungsempfänger hinter einem Mittler
+        /// (`ultimateCreditor` der API, `ABWA+` im Kontoauszug).
+        ///
+        /// Bei Kartenzahlungen der Sparkassen steht in `name` der Acquirer
+        /// („Landesbank Hessen-Thüringen"), der Laden nur hier. Gemessen am
+        /// 2-Jahres-Export: in 1.055 von 1.055 Kartenzahlungen gefüllt, und genau diese
+        /// Buchungen sind 36 % aller Umsätze. Bis 2.3.0 wurde das Feld beim Mapping
+        /// verworfen, deshalb trugen sie alle den Namen des Kartenabwicklers.
+        /// `nil` bei Buchungen, die vor der Einführung gespeichert wurden.
+        var ultimate: String? = nil
     }
 
     struct Transaction: Codable, Hashable, Sendable {

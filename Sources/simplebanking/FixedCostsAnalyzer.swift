@@ -109,7 +109,19 @@ enum FixedCostsAnalyzer {
     static func analyze(transactions: [TransactionsResponse.Transaction],
                         bankname: String? = nil) -> [RecurringPayment] {
         // Only analyze expenses (negative amounts)
-        let expenses = transactions.filter { amt($0) < 0 }
+        //
+        // Überträge auf eigene Konten fliegen raus: Ein monatlicher Dauerauftrag von
+        // 1.000 EUR aufs eigene Tagesgeld sieht für jede Erkennung aus wie ein Abo —
+        // gleicher Empfänger, gleicher Betrag, gleicher Abstand. Er ist aber keine
+        // Fixkostenbuchung, sondern dasselbe Geld an einem anderen Ort, und er
+        // verdoppelte die ausgewiesenen Fixkosten.
+        let expenses = transactions.filter {
+            amt($0) < 0 && !TransactionCategorizer.istUmbuchung(
+                amount: amt($0),
+                empfaenger: $0.creditor?.name,
+                absender: $0.debtor?.name,
+                gegenseiteIban: $0.creditor?.iban)
+        }
         
         // Group by effective merchant + IBAN (to separate same-name recipients with different accounts)
         var grouped: [String: [TransactionsResponse.Transaction]] = [:]

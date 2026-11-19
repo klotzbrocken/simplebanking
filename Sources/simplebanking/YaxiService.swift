@@ -2643,13 +2643,15 @@ enum YaxiService {
                 status:      statusString(tx.status),
                 endToEndId:  tx.endToEndID,
                 amount: TransactionsResponse.Amount(currency: tx.amount.currency, amount: amountStr),
+                // `ultimate` ist der Laden hinter dem Kartenabwickler; ohne ihn heißt
+                // jede Sparkassen-Kartenzahlung „Landesbank Hessen-Thüringen".
                 creditor: tx.creditor.map {
                     TransactionsResponse.Party(name: truncateName($0.name), fullName: $0.name,
-                                               iban: $0.iban, bic: $0.bic)
+                                               iban: $0.iban, bic: $0.bic, ultimate: $0.ultimate)
                 },
                 debtor: tx.debtor.map {
                     TransactionsResponse.Party(name: truncateName($0.name), fullName: $0.name,
-                                               iban: $0.iban, bic: $0.bic)
+                                               iban: $0.iban, bic: $0.bic, ultimate: $0.ultimate)
                 },
                 remittanceInformation: tx.remittanceInformation.isEmpty ? nil : tx.remittanceInformation,
                 additionalInformation: tx.additionalInformation,

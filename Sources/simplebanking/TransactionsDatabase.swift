@@ -446,6 +446,36 @@ enum TransactionsDatabase {
             // CLI und MCP lesen die Spalte — dort stünde sonst weiter der Kundenname.
             try backfillMerchantColumns(db: db)
         }
+        migrator.registerMigration("v27_haendler_und_kategorien_neu") { db in
+            // Eine Migration für vier Befunde aus dem Datenvergleich vom 19.11.2026.
+            // Zusammengefasst, weil keiner der vier je ausgeliefert wurde und jeder für
+            // sich über alle Zeilen gelaufen wäre — viermal dieselbe Arbeit beim Start.
+            //
+            // 1. **Händler hinter dem Kartenabwickler.** `creditor.ultimate` wurde beim
+            //    Mapping verworfen; jede Sparkassen-Kartenzahlung hieß „Landesbank
+            //    Hessen-Thüringen". Der Wert steht jetzt in `raw_json`, also heilt der
+            //    Backfill alles, was seit der Umstellung einmal abgerufen wurde.
+            // 2. **Terminalnummer der Girocard** im Namen („… 9109 Gir 79997054")
+            //    spaltete denselben Laden in zwei Händler.
+            // 3. **Gesundheit, Gastronomie, Freizeit** gab es als Kategorie, aber keine
+            //    Regel vergab sie; dazu die Schreibweisen der Banken für Kreditraten.
+            // 4. **Umbuchungen** zwischen eigenen Konten galten als Einkommen
+            //    beziehungsweise als Ausgabe und verschoben die Monatssumme um 42 %.
+            //
+            // Reihenfolge zählt: Der Händler ist Teil des Heuhaufens der
+            // Kategorisierung, also zuerst die Namen, dann die Kategorien.
+            //
+            // Punkt 4 hängt an `OwnPartyRegistry`, und die füllt `MultibankingStore`
+            // beim Laden der Slots. In `BalanceBar` steht das vor dem `migrate()`;
+            // `UmbuchungsreihenfolgeTests` hält das am Quelltext fest. Ist das Register
+            // leer, bleibt es bei der bisherigen Zuordnung — falsch wird nichts.
+            //
+            // Overrides und Zuordnungsregeln des Nutzers gewinnen weiterhin: Beide
+            // Backfills laufen durch die üblichen Einstiegspunkte, und die fragen sie
+            // zuerst.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
         return migrator
     }
 
@@ -1636,15 +1666,20 @@ enum TransactionsDatabase {
         // `betrag` MUSS mit: Ohne ihn kennt der Resolver die Richtung der Buchung nicht
         // und fällt bei Ausgaben auf die eigene Seite zurück — dann schriebe der
         // Backfill genau den Fehler zurück, den er beheben soll.
+        // `raw_json` MUSS mit, seit der Händler hinter einem Kartenabwickler aus
+        // `creditor.ultimate` kommt: Die Spalten der Tabelle führen das Feld nicht, und
+        // ein Backfill ohne es schriebe jede aufgelöste Kartenzahlung wieder auf
+        // „Kartenzahlung (Intermediaer)" zurück — lautlos, und erst beim nächsten
+        // Hinsehen bemerkt.
         let selectSQL: String = hasSlotId
             ? """
                 SELECT tx_id, slot_id, betrag, empfaenger, absender, verwendungszweck,
-                       additional_information, iban
+                       additional_information, iban, raw_json
                 FROM transactions
                 """
             : """
                 SELECT tx_id, betrag, empfaenger, absender, verwendungszweck,
-                       additional_information, iban
+                       additional_information, iban, raw_json
                 FROM transactions
                 """
         let rows = try Row.fetchAll(db, sql: selectSQL)
@@ -1658,6 +1693,14 @@ enum TransactionsDatabase {
             let additionalInformation: String? = row["additional_information"]
             let iban: String? = row["iban"]
             let betrag: Double? = row["betrag"]
+            let ultimate: String? = {
+                guard let roh: String = row["raw_json"],
+                      let daten = roh.data(using: .utf8),
+                      let objekt = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
+                      let creditor = objekt["creditor"] as? [String: Any]
+                else { return nil }
+                return creditor["ultimate"] as? String
+            }()
 
             let resolverSlotId = slotId ?? TransactionsDatabase.activeSlotId
             // Die Tabelle führt nur EINE IBAN-Spalte (`creditor?.iban ?? debtor?.iban`).
@@ -1673,7 +1716,8 @@ enum TransactionsDatabase {
                 additionalInformation: additionalInformation,
                 direction: betrag.map { $0 < 0 ? .outgoing : ($0 > 0 ? .incoming : .unknown) } ?? .unknown,
                 empfaengerIban: iban,
-                absenderIban: iban
+                absenderIban: iban,
+                empfaengerUltimate: ultimate
             )
             if let slotId {
                 try db.execute(
@@ -1765,15 +1809,18 @@ enum TransactionsDatabase {
             let info = (try? Row.fetchAll(db, sql: "PRAGMA table_info(transactions)")) ?? []
             return info.contains { ($0["name"] as String?) == "slot_id" }
         }()
+        // `raw_json` für die IBAN der **Gegenseite**: Die Tabelle führt nur eine
+        // IBAN-Spalte, und die ist bei fehlendem Creditor die eigene. Sie blind zu
+        // nehmen hieße, jede solche Ausgabe zur Umbuchung zu erklären.
         let selectSQL = hasSlotId
             ? """
               SELECT tx_id, slot_id, betrag, empfaenger, absender, verwendungszweck,
-                     additional_information, effective_merchant
+                     additional_information, effective_merchant, raw_json
               FROM transactions
               """
             : """
               SELECT tx_id, 'legacy' AS slot_id, betrag, empfaenger, absender, verwendungszweck,
-                     additional_information, effective_merchant
+                     additional_information, effective_merchant, raw_json
               FROM transactions
               """
         let rows = try Row.fetchAll(db, sql: selectSQL)
@@ -1789,6 +1836,14 @@ enum TransactionsDatabase {
             let verwendungszweck: String? = row["verwendungszweck"]
             let additionalInformation: String? = row["additional_information"]
             let effectiveMerchant: String? = row["effective_merchant"]
+            let gegenseiteIban: String? = {
+                guard let roh: String = row["raw_json"],
+                      let daten = roh.data(using: .utf8),
+                      let objekt = try? JSONSerialization.jsonObject(with: daten) as? [String: Any]
+                else { return nil }
+                let seite = amount < 0 ? "creditor" : "debtor"
+                return (objekt[seite] as? [String: Any])?["iban"] as? String
+            }()
 
             let category = TransactionCategorizer.category(
                 txID: txID,
@@ -1798,7 +1853,8 @@ enum TransactionsDatabase {
                 absender: absender,
                 verwendungszweck: verwendungszweck,
                 additionalInformation: additionalInformation,
-                effectiveMerchant: effectiveMerchant
+                effectiveMerchant: effectiveMerchant,
+                gegenseiteIban: gegenseiteIban
             )
 
             // UPDATE muss ebenfalls slot-scoped sein wenn slot_id existiert —

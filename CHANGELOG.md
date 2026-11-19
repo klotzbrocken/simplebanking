@@ -1,5 +1,29 @@
 # Changelog — simplebanking
 
+## [Unreleased]
+
+### Behoben
+
+- **Jede dritte Buchung hieß „Kartenzahlung (Intermediär)" statt nach dem Laden** — bei Sparkassen-Kartenzahlungen steht als Empfänger der Kartenabwickler („Landesbank Hessen-Thüringen") und im Verwendungszweck nur Zeitstempel, Kartennummer und Zahlsystem. Der Händlername steht in einem eigenen Feld, dem `ultimateCreditor` der Schnittstelle, und das wurde beim Mapping verworfen. Nachgemessen an einem 2-Jahres-Export: in **1.055 von 1.055** Kartenzahlungen ist es gefüllt, und Karten- und Wallet-Zahlungen sind 36 % aller Umsätze. Das Feld wird jetzt durchgeleitet und greift **nach** den bewährten Textparsern für PayPal und Klarna und **vor** dem Rückfall auf den Abwicklernamen; wiederholt eine Bank darin nur den Abwickler, bleibt es beim bisherigen Verhalten. Daran hängt mehr als die Lesbarkeit: Suche, Händlerlogos, Regeln und Kategorie brauchen diesen Namen. *Gefunden beim Vergleich des Exports mit den Daten derselben Konten über die Schnittstelle.*
+
+  Ob die Schnittstelle das Feld bei jeder Bank füllt, zeigt erst ein Abruf. Fehlt es, bleibt alles wie bisher.
+
+- **Zwei Kategorien gab es, aber keine Regel vergab sie** — „Gesundheit" und „Gastronomie" existieren seit 2.1.0 mit Symbol, Farbe und Mosaikstil, standen aber nicht in der Vorrangliste des Kategorisierers. In 2.293 echten Buchungen kamen sie deshalb **nie** vor: Die Apotheke lief unter „Essen & Alltag", das Restaurant ebenso. Beide sind jetzt angeschlossen und stehen vor „Shopping" (eine Versandapotheke schreibt „Bestellung" in den Zweck) und vor „Essen & Alltag" (dort liegt der Rückfall „kartenzahlung", der sonst alles abfängt). Bäcker, Metzger und Supermarkt bleiben „Essen & Alltag" — herausgezogen wird das Essengehen, nicht der Einkauf.
+
+- **Kreditraten liefen unter „Sonstiges"** — 687,42 EUR im Monat, sechs Belege, jedes Mal „Sonstiges", während die Bank derselben Buchung „Kreditrate" sagt. Die Regeln kannten „kreditrate" und „hypothek", aber nicht die Schreibweisen der Banken: „Darl-Leist.", „Annuität", „EINZUG RATE/ANNUITAET", „FINANZIERUNGSNR.", „Ihre Rate fuer Monat". Die stehen jetzt drin. Bewusst **nicht** aufgenommen ist das Wort „rate" allein: Es steckt in „Sparrate" (ein Sparplan ist kein Kredit) und, nach dem Falten der Umlaute, in „Hörgeräte".
+
+- **Dieselbe Bäckerei war zwei Händler** — manche Kartenzahlungen tragen die Terminalnummer der Girocard im Namen: „Baeckerei Hesse KG 9109 Gir 79997054" neben „Baeckerei Hesse KG". Das sind zwei Zeilen in der Liste, zwei Gruppen in jeder Auswertung, und eine Regel trifft nur die eine Hälfte. Die Nummer fällt jetzt weg; ein Laden, der wirklich „Gir" heißt, behält seinen Namen, weil nur geschnitten wird, wenn Ziffern folgen.
+
+- **„Freizeit" war die dritte Kategorie ohne Regel** — Kino, Museum, Therme und Fitnessstudio liefen unter „Essen & Alltag", weil der Buchungstext „KARTENZAHLUNG" dort als Rückfall liegt. Und beim Parken kannten die Regeln nur „parkhaus" und „parkschein", nicht die Betreiber: „Q Park Operations" traf nichts. Das Wort „park" allein bleibt bewusst draußen, sonst wird jedes Park Hotel zur Mobilität.
+
+- **Überträge zwischen eigenen Konten galten als Einkommen und als Ausgabe** — dasselbe Geld, zweimal gezählt, einmal auf jeder Seite. An 2.293 echten Buchungen hingen daran **42 % der ausgewiesenen Monatsausgaben** (12.262 statt 7.046 EUR) und 48 erfundene Einnahmen. Sie tragen jetzt die Kategorie „Umbuchungen", die es seit 2.1.0 gibt und die nie jemand bekam. Erkannt wird über `OwnPartyRegistry`, also über IBAN **und** Kontoinhaber: Beide Wege sind nötig, von 130 Überträgen trugen 97 nur die eigene IBAN (die Gegenseite nennt oft keinen Namen) und 17 nur den eigenen Namen (Konten bei Banken, die gar nicht in der App stehen).
+
+  Die Prüfung steht **vor** „Eingang heißt Einkommen", sonst greift sie bei der Hälfte nicht. **Fixkosten und Abos zählen Umbuchungen nicht mehr mit**: Ein Dauerauftrag aufs eigene Tagesgeld sieht für jede Erkennung aus wie ein Abo, gleicher Empfänger, gleicher Betrag, gleicher Abstand. Saldo und Umsatzliste zeigen sie weiterhin, das Geld ist ja geflossen.
+
+- **Die Historie zieht mit** — `kategorie` und `effective_merchant` werden beim Import gespeichert und gewinnen gegen die automatische Zuordnung. Ohne Neuberechnung behielten alte Buchungen ihren alten Stand und nur neue bekämen den richtigen; derselbe Händler stünde je nach Datum in zwei Kategorien. Eine Migration rechnet beide Spalten einmalig neu (v27), erst die Namen, dann die Kategorien. Eigene Zuordnungen und Regeln gewinnen dabei weiterhin, die Neuberechnung fragt sie zuerst.
+
+  Gemessen an 2.293 Buchungen aus 24 Monaten: „Sonstiges" fällt von 504 auf 408, „Einkommen" von 202 auf 154, und 113 Buchungen stehen erstmals unter „Umbuchungen". Was **nicht** rückwirkend geht, ist der Händlername hinter dem Kartenabwickler: Das Feld wurde früher verworfen und ist in alten Buchungen nicht gespeichert. Es kommt mit dem nächsten Abruf zurück, und der reicht bei PSD2 rund 90 Tage weit.
+
 ## [2.3.0] — 2026-11-18
 
 ### Behoben
