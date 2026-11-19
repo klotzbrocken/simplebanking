@@ -98,7 +98,10 @@ final class DashboardModel: ObservableObject {
                 amount: $0.parsedAmount,
                 empfaenger: $0.creditor?.name,
                 absender: $0.debtor?.name,
-                gegenseiteIban: $0.parsedAmount < 0 ? $0.creditor?.iban : $0.debtor?.iban)
+                gegenseiteIban: $0.parsedAmount < 0 ? $0.creditor?.iban : $0.debtor?.iban,
+                istLastschrift: TransactionCategorizer.istLastschrift(
+                    bankTransactionCode: $0.bankTransactionCode,
+                    additionalInformation: $0.additionalInformation))
         }
         auswertbareTransaktionen = gefiltert
         umbuchungenImSnapshot = transactions.count - gefiltert.count

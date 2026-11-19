@@ -38,13 +38,13 @@ final class UmbuchungTests: XCTestCase {
     /// Ausgang auf ein eigenes Konto. Die Gegenseite ist der Empfänger.
     func test_ausgangAufEigenesKonto() {
         XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -1200, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban))
+            amount: -1200, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban, istLastschrift: false))
     }
 
     /// Eingang vom eigenen Konto. Die Gegenseite ist der Absender.
     func test_eingangVomEigenenKonto() {
         XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: 1200, empfaenger: nil, absender: "Maik Klotz", gegenseiteIban: eigeneIban))
+            amount: 1200, empfaenger: nil, absender: "Maik Klotz", gegenseiteIban: eigeneIban, istLastschrift: false))
     }
 
     /// Der Fall, den die IBAN-Liste nicht fangen kann: ein Konto bei einer Bank, die
@@ -52,33 +52,33 @@ final class UmbuchungTests: XCTestCase {
     func test_nurNamensgleichheit() {
         XCTAssertTrue(TransactionCategorizer.istUmbuchung(
             amount: -500, empfaenger: "Maik Klotz", absender: nil,
-            gegenseiteIban: "DE99999999999999999999"))
+            gegenseiteIban: "DE99999999999999999999", istLastschrift: false))
     }
 
     /// Der Fall, den die Namensgleichheit nicht fangen kann: „Haushaltsgeld" ohne Namen.
     func test_nurIban() {
         XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -1200, empfaenger: nil, absender: nil, gegenseiteIban: zweiteIban))
+            amount: -1200, empfaenger: nil, absender: nil, gegenseiteIban: zweiteIban, istLastschrift: false))
     }
 
     /// Die eigene Seite darf nicht zählen. Bei einer Ausgabe sind wir der Absender —
     /// würde die geprüft, wäre **jede** Ausgabe eine Umbuchung.
     func test_eigeneSeiteMachtKeineUmbuchung() {
         XCTAssertFalse(TransactionCategorizer.istUmbuchung(
-            amount: -42.00, empfaenger: "Rewe", absender: "Maik Klotz", gegenseiteIban: nil))
+            amount: -42.00, empfaenger: "Rewe", absender: "Maik Klotz", gegenseiteIban: nil, istLastschrift: false))
     }
 
     func test_fremdeZahlungBleibtFremd() {
         XCTAssertFalse(TransactionCategorizer.istUmbuchung(
             amount: -42.00, empfaenger: "Rewe", absender: nil,
-            gegenseiteIban: "DE02120300000000202051"))
+            gegenseiteIban: "DE02120300000000202051", istLastschrift: false))
     }
 
     /// Ohne eingetragene Konten verhält sich alles wie vorher.
     func test_ohneRegisterKeineUmbuchung() {
         OwnPartyRegistry.leeren()
         XCTAssertFalse(TransactionCategorizer.istUmbuchung(
-            amount: -1200, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban))
+            amount: -1200, empfaenger: "Maik Klotz", absender: nil, gegenseiteIban: zweiteIban, istLastschrift: false))
     }
 
     // MARK: Kategorie
@@ -141,7 +141,7 @@ final class UmbuchungTests: XCTestCase {
     func test_kreditrateIstKeineUmbuchung() {
         XCTAssertTrue(TransactionCategorizer.istUmbuchung(
             amount: -687.42, empfaenger: "Maik Klotz", absender: nil,
-            gegenseiteIban: "DE63460500010641886767"),
+            gegenseiteIban: "DE63460500010641886767", istLastschrift: false),
             "Vorbedingung: ohne die Lastschrift-Regel schlaegt die Namensgleichheit zu")
 
         XCTAssertFalse(TransactionCategorizer.istUmbuchung(

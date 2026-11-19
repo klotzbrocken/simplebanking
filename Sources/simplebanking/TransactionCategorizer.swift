@@ -489,7 +489,12 @@ enum TransactionCategorizer {
                              empfaenger: String?,
                              absender: String?,
                              gegenseiteIban: String?,
-                             istLastschrift: Bool = false) -> Bool {
+                             // **Kein Vorgabewert.** Genau der hat am 19.11.2026 den
+                             // Dashboard-Filter still falsch gelassen: Er rief ohne das
+                             // Merkmal auf, der Compiler schwieg, und die Kreditrate
+                             // verschwand aus den Auswertungen, ohne dass irgendwo ein
+                             // Fehler auftauchte.
+                             istLastschrift: Bool) -> Bool {
         // Eine Lastschrift ist nie eine Umbuchung, auch wenn der Name passt.
         //
         // Bei einem Darlehen trägt die Bank den **Kontoinhaber** als Gläubiger ein:

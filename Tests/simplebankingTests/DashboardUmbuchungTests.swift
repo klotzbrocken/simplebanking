@@ -86,4 +86,30 @@ final class DashboardUmbuchungTests: XCTestCase {
         XCTAssertEqual(model.auswertbareTransaktionen.count, 1)
         XCTAssertEqual(model.umbuchungenImSnapshot, 1)
     }
+
+    /// Gemeldet am 19.11.2026: Die Kreditrate stand in keinem Reiter.
+    ///
+    /// Der Dashboard-Filter rief `istUmbuchung` ohne das Lastschrift-Merkmal auf. Mit
+    /// dem gelernten Kontoinhaber wurde die Darlehens-Lastschrift damit zur Umbuchung
+    /// und flog aus dem Schnappschuss, **bevor** die Abo-Erkennung sie zu sehen bekam.
+    /// Der Vorgabewert des Parameters hat das verdeckt; er ist jetzt weg.
+    func test_kreditrateBleibtImSchnappschuss() {
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: eigeneIban, inhaber: "Maik Klotz")])
+
+        let rate = TransactionsResponse.Transaction(
+            bookingDate: "2026-10-30", valueDate: "2026-10-30", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-687,42"),
+            creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                 iban: "DE63460500010641886767", bic: nil),
+            debtor: TransactionsResponse.Party(name: "MAIK KLOTZ", fullName: "MAIK KLOTZ",
+                                               iban: eigeneIban, bic: nil),
+            remittanceInformation: ["Rechnung Darl-Leist. 641886767"],
+            additionalInformation: nil, purposeCode: nil,
+            bankTransactionCode: "ISO:PMNT/RDDT/ESDD")
+
+        let model = DashboardModel(transactions: [rate])
+        XCTAssertEqual(model.umbuchungenImSnapshot, 0,
+                       "die Lastschrift wurde als Uebertrag aussortiert")
+        XCTAssertEqual(model.auswertbareTransaktionen.count, 1)
+    }
 }
