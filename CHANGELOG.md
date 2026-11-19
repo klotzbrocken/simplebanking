@@ -8,6 +8,8 @@
 
   Erkannt werden fünf Formate von vier Banken, und zwar an der **Kopfzeile**, nicht am Dateinamen: Sparkasse (CSV-CAMT und CSV-MT940), Commerzbank, C24, bunq. Wer exportiert, muss also nicht wissen, ob seine Datei „CAMT" oder „MT940" heißt. Dieselbe Information steht je nach Bank als eigene Spalte oder in einen Fließtext gequetscht; gelesen werden beide Wege, samt Mandatsreferenz, Gläubiger-ID und dem Händler hinter dem Kartenabwickler (`ABWA+`). Gegen die fünf echten Dateien: 11.338 Buchungen, keine Warnung.
 
+  **Vor dem ersten geschriebenen Byte wird geprüft, ob die Datei zu dem gewählten Konto gehört.** Der Import schreibt in den Slot, der gerade offen ist, und die Datei sagt von sich aus nichts dazu; wer den Sparkassen-Export in das C24-Konto lädt, bekommt 3.686 fremde Buchungen, und heraus kommen sie nur noch über die Datenbank. Passt die Kontonummer nicht, bricht der Import ab und nennt beide Konten gekürzt. Nennt die Datei kein Konto, steht das als Hinweis im Ergebnis, statt es stillschweigend durchzuwinken.
+
   Nicht übernommen wird die **Kategorie der Bank**, obwohl zwei Formate sie mitliefern. Sie ist unzuverlässig (dieselbe wiederkehrende Buchung bekam bei einer Bank über sechs Monate drei verschiedene Kategorien), und sie kommt über die Schnittstelle nie: Eine importierte Historie trüge sie, alles Neue nicht.
 
 ### Behoben
