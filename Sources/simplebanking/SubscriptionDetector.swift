@@ -169,6 +169,54 @@ enum SubscriptionDetector {
             .sorted { $0.averageAmount > $1.averageAmount }
     }
 
+
+    /// Der Mandatsschlüssel einer Buchung, falls die Bank ihn liefert.
+    ///
+    /// Gläubiger-ID **und** Mandatsreferenz: Die Mandatsreferenz allein ist nur
+    /// innerhalb eines Gläubigers eindeutig, zwei Anbieter dürfen dieselbe vergeben.
+    static func mandatsschluessel(_ tx: TransactionsResponse.Transaction) -> String? {
+        guard let mandat = tx.mandateId?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !mandat.isEmpty else { return nil }
+        let glaeubiger = tx.creditorId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "m:\(glaeubiger):\(mandat)"
+    }
+
+    /// Steht hinter dieser Gruppe **ein** SEPA-Mandat?
+    ///
+    /// Bewusst keine Gruppierung über das Mandat, sondern nur ein Beleg für eine
+    /// bestehende Gruppe. Eine Umstellung des Schlüssels zerrisse nach dem Update
+    /// jeden Posten in zwei: Vor der Umstellung gespeicherte Buchungen tragen kein
+    /// Mandat, frisch abgerufene schon, und das Feld kommt nur über einen neuen
+    /// Abruf, also rund 90 Tage tief. Gemessen am 19.11.2026: vier doppelte Posten
+    /// bei einem Konto, und ein Sammeleintrag aus 23 fremden Buchungen, sobald
+    /// mandatlose Zeilen ein Mandat erben durften.
+    ///
+    /// Verlangt wird **Einigkeit**, nicht Vollständigkeit: Mindestens eine Buchung
+    /// mit Mandat, und keine zweite mit einem anderen. Zwei Verträge beim selben
+    /// Anbieter belegen damit nichts — richtig so, sie sind ja auch nicht ein Abo.
+    static func istMandatsgruppe(_ transactions: [TransactionsResponse.Transaction]) -> Bool {
+        let mandate = Set(transactions.compactMap(mandatsschluessel))
+        guard mandate.count == 1 else { return false }
+        return betraegeBildenStufen(transactions.map { abs($0.parsedAmount) })
+    }
+
+    /// Bilden die Beträge **Stufen** statt beliebiger Werte?
+    ///
+    /// Ein Mandat belegt die Identität, nicht den Charakter: PayPal, Amazon und die
+    /// Bahn ziehen jeden Einkauf über dasselbe Mandat ein. Ein Abo erkennt man daran,
+    /// dass sich wenige Beträge **wiederholen** — eine Versicherung aus dem
+    /// 2-Jahres-Export: 27 Buchungen, drei Beträge, also jährliche Anpassungen. Eine
+    /// BahnCard-Gruppe: fünf Buchungen, fünf Beträge.
+    ///
+    /// Ohne diese Schranke holte das Mandat genau die Sammelposten herein, die es
+    /// draußen halten soll — gemessen am 19.11.2026 an PayPal (4 Buchungen, 4 Beträge)
+    /// und der Bahn (5 und 5).
+    static func betraegeBildenStufen(_ betraege: [Double]) -> Bool {
+        let stufen = Set(betraege.map { ($0 * 100).rounded() }).count
+        guard betraege.count >= 4 else { return stufen <= 2 }
+        return stufen * 2 <= betraege.count
+    }
+
     private static func scoreGroup(merchantKey: String, transactions: [TransactionsResponse.Transaction]) -> SubscriptionCandidate? {
         // Dauerauftrag: die Bank bestätigt die Wiederkehr. Nur dann genügt EINE
         // Buchung — die Zwei-Buchungen-Regel ist sonst das einzige, was einen
@@ -226,7 +274,13 @@ enum SubscriptionDetector {
         }()
         // Starke Belege: von der Bank als Dauerauftrag gebucht ODER mindestens drei
         // Buchungen mit nahezu identischem Betrag (≤ 5 % Abweichung).
-        let strongEvidence = isStandingOrder || (transactions.count >= 3 && relVar <= 0.05)
+        // Eine Mandatsgruppe belegt ihre Wiederkehr über die Identität, nicht über den
+        // Betrag: Dieselbe Lastschrift beim selben Gläubiger, und zwar genau die, die
+        // die Bank selbst zusammenführt. Eine Preiserhöhung darf sie deshalb nicht
+        // entwerten — das ist der ganze Punkt daran.
+        let ueberMandat = istMandatsgruppe(transactions)
+        let strongEvidence = isStandingOrder || ueberMandat
+            || (transactions.count >= 3 && relVar <= 0.05)
         let amountLimit = strongEvidence ? max(baseLimit, 5000.0) : baseLimit
         guard avgAmount <= amountLimit else { return nil }
 
@@ -237,7 +291,10 @@ enum SubscriptionDetector {
             default: return 0.15
             }
         }()
-        let amountOK = relVar <= varianceTol || maxDev <= 2.0
+        // Über ein Mandat gruppiert zählt der Betrag nicht mehr als Beleg: Die
+        // Identität steht fest, und eine Preiserhöhung ist genau das, was man sehen
+        // will — nicht ein Grund, den Posten fallen zu lassen.
+        let amountOK = ueberMandat || relVar <= varianceTol || maxDev <= 2.0
 
         var intervals: [Int] = []
         for i in 1..<dates.count {

@@ -1,0 +1,110 @@
+import XCTest
+@testable import simplebanking
+
+// MARK: - Das SEPA-Mandat als Beleg einer Wiederkehr
+//
+// Gemessen am 19.11.2026: Von 110 frisch abgerufenen SEPA-Lastschriften der Sparkasse
+// tragen **110** eine Mandatsreferenz und eine Gläubiger-ID, bei C24 4 von 4.
+// Kartenzahlungen laufen über denselben Buchungsschlüssel (`GVC:106`), haben aber
+// keines — richtig so.
+//
+// **Das Mandat gruppiert nicht, es belegt.** Eine Umstellung des Gruppenschlüssels
+// zerrisse nach dem Update jeden Posten in zwei: Vor der Umstellung gespeicherte
+// Buchungen tragen kein Mandat, frisch abgerufene schon, und das Feld kommt nur über
+// einen neuen Abruf, also rund 90 Tage tief. Gemessen: vier doppelte Posten an einem
+// Konto, und ein Sammeleintrag aus 23 fremden Buchungen, sobald mandatlose Zeilen ein
+// Mandat erben durften.
+//
+// Wozu es dann gut ist: Es macht eine **Preiserhöhung** unschädlich. Ohne das Mandat
+// entwertet die Betragsabweichung die Gruppe, und genau die will man sehen. Im
+// 2-Jahres-Export haben 17 von 28 wiederkehrenden Mandaten den Betrag geändert, zwei
+// Krankenversicherungen um 55 % und 64 %.
+
+final class MandatsbelegTests: XCTestCase {
+
+    private func lastschrift(_ betrag: Double, mandat: String?, glaeubiger: String = "DE98ZZZ09999999999")
+    -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: "2026-11-01", valueDate: "2026-11-01", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR",
+                                                amount: String(format: "%.2f", -betrag).replacingOccurrences(of: ".", with: ",")),
+            creditor: TransactionsResponse.Party(name: "Versicherung AG", fullName: "Versicherung AG",
+                                                 iban: "DE02120300000000202051", bic: nil),
+            debtor: nil, remittanceInformation: ["Beitrag"], additionalInformation: "FOLGELASTSCHRIFT",
+            purposeCode: nil, bankTransactionCode: "SWIFT:DDT;GVC:105",
+            mandateId: mandat, creditorId: mandat == nil ? nil : glaeubiger)
+    }
+
+    // MARK: Mandatsschlüssel
+
+    func test_schluesselBrauchtBeideTeile() {
+        XCTAssertNotNil(SubscriptionDetector.mandatsschluessel(lastschrift(10, mandat: "M-1")))
+        XCTAssertNil(SubscriptionDetector.mandatsschluessel(lastschrift(10, mandat: nil)))
+        XCTAssertNil(SubscriptionDetector.mandatsschluessel(lastschrift(10, mandat: "   ")))
+    }
+
+    /// Die Mandatsreferenz ist nur **innerhalb** eines Gläubigers eindeutig: Zwei
+    /// Anbieter dürfen dieselbe vergeben.
+    func test_glaeubigerGehoertZumSchluessel() {
+        let a = SubscriptionDetector.mandatsschluessel(lastschrift(10, mandat: "M-1", glaeubiger: "DE11ZZZ1"))
+        let b = SubscriptionDetector.mandatsschluessel(lastschrift(10, mandat: "M-1", glaeubiger: "DE22ZZZ2"))
+        XCTAssertNotEqual(a, b)
+    }
+
+    // MARK: Einigkeit in der Gruppe
+
+    func test_einMandatBelegt() {
+        XCTAssertTrue(SubscriptionDetector.istMandatsgruppe([
+            lastschrift(21.48, mandat: "M-1"), lastschrift(21.48, mandat: "M-1"),
+            lastschrift(33.27, mandat: "M-1"), lastschrift(33.27, mandat: "M-1"),
+        ]))
+    }
+
+    /// Zwei Verträge beim selben Anbieter sind nicht ein Abo.
+    func test_zweiMandateBelegenNichts() {
+        XCTAssertFalse(SubscriptionDetector.istMandatsgruppe([
+            lastschrift(6.99, mandat: "M-1"), lastschrift(6.99, mandat: "M-2"),
+        ]))
+    }
+
+    func test_ohneMandatKeinBeleg() {
+        XCTAssertFalse(SubscriptionDetector.istMandatsgruppe([
+            lastschrift(25, mandat: nil), lastschrift(25, mandat: nil),
+        ]))
+    }
+
+    // MARK: Stufen statt beliebiger Beträge
+
+    /// Die Zahlen stammen aus echten Gruppen vom 19.11.2026.
+    func test_stufenErkennung() {
+        // Versicherung über zwei Jahre: 27 Buchungen, drei Beträge.
+        let versicherung = Array(repeating: 21.48, count: 12)
+            + Array(repeating: 25.90, count: 9) + Array(repeating: 33.27, count: 6)
+        XCTAssertTrue(SubscriptionDetector.betraegeBildenStufen(versicherung))
+
+        // Mobilfunk, eine Erhöhung in vier Buchungen.
+        XCTAssertTrue(SubscriptionDetector.betraegeBildenStufen([6.99, 6.99, 9.99, 9.99]))
+
+        // Die Sammelposten, die das Mandat sonst hereinholte.
+        XCTAssertFalse(SubscriptionDetector.betraegeBildenStufen([4.90, 17.30, 61.20, 44.73, 9.00]),
+                       "BahnCard: fuenf Buchungen, fuenf Betraege")
+        XCTAssertFalse(SubscriptionDetector.betraegeBildenStufen([195.72, 4.99, 14.71, 23.99]),
+                       "PayPal: vier Buchungen, vier Betraege")
+    }
+
+    /// Unter vier Buchungen taugt die Quote nicht, dort zählt die reine Anzahl.
+    func test_kurzeGruppen() {
+        XCTAssertTrue(SubscriptionDetector.betraegeBildenStufen([25.00, 25.00]))
+        XCTAssertTrue(SubscriptionDetector.betraegeBildenStufen([21.48, 33.27]))
+        XCTAssertFalse(SubscriptionDetector.betraegeBildenStufen([12.90, 48.10, 7.00]))
+    }
+
+    /// Ein Mandat mit beliebigen Beträgen belegt nichts — sonst holt es genau die
+    /// Sammelposten herein, die es draußen halten soll.
+    func test_mandatMitBeliebigenBetraegenBelegtNichts() {
+        XCTAssertFalse(SubscriptionDetector.istMandatsgruppe([
+            lastschrift(195.72, mandat: "M-1"), lastschrift(4.99, mandat: "M-1"),
+            lastschrift(14.71, mandat: "M-1"), lastschrift(23.99, mandat: "M-1"),
+        ]))
+    }
+}
