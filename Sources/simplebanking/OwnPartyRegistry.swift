@@ -23,6 +23,18 @@ enum OwnPartyRegistry {
 
     private static let sperre = NSLock()
     nonisolated(unsafe) private static var eintraege: [String: Eintrag] = [:]
+    /// Inhabernamen, die aus den Buchungen gelernt wurden.
+    ///
+    /// `BankSlot.ownerName` füllt sich erst bei einem **Kontenabruf**, und den macht
+    /// niemand freiwillig. Bis dahin kannte das Register nur IBANs, und alles, was auf
+    /// den Namen angewiesen ist, lief leer: die Unterdrückung des Kontoinhabers als
+    /// Händler, und Überträge auf eigene Konten bei Banken, die gar nicht in der App
+    /// stehen.
+    ///
+    /// Dabei steht der Name in **jeder eigenen Ausgabe**: Dort sind wir der Debtor.
+    /// Getrennt von `eintraege` gehalten, damit `ersetzen` (Slot-Liste als Wahrheit)
+    /// das Gelernte nicht bei jedem Slot-Wechsel wegwirft.
+    nonisolated(unsafe) private static var gelernteInhaber: Set<String> = []
 
     /// Trägt ein Konto ein. Mehrfachaufruf überschreibt — die Slot-Liste ist die Wahrheit.
     static func registrieren(slotId: String, iban: String?, inhaber: String?) {
@@ -41,6 +53,35 @@ enum OwnPartyRegistry {
     static func leeren() {
         sperre.lock(); defer { sperre.unlock() }
         eintraege = [:]
+        gelernteInhaber = []
+    }
+
+    /// Lernt den Kontoinhaber aus einer eigenen **Ausgabe**: Dort sind wir der Debtor.
+    ///
+    /// Nur bei Ausgaben, und nur wenn die Debtor-IBAN zu einem eingetragenen Konto
+    /// gehört. Beides zusammen schließt aus, dass ein fremder Zahler zum Kontoinhaber
+    /// erklärt wird — der stünde bei einer Ausgabe nie auf dieser Seite.
+    static func lerneInhaber(ausAusgabe betrag: Double, debtorName: String?, debtorIban: String?) {
+        guard betrag < 0, let name = normalisierterName(debtorName), !name.isEmpty,
+              let iban = normalisierteIban(debtorIban)
+        else { return }
+        sperre.lock(); defer { sperre.unlock() }
+        guard eintraege.values.contains(where: { $0.iban == iban }) else { return }
+        gelernteInhaber.insert(name)
+    }
+
+    /// Füllt das Register notfalls selbst aus den gespeicherten Slots.
+    ///
+    /// `MultibankingStore` spiegelt sie beim Laden hierher, aber eine
+    /// Datenbank-Migration kann davor laufen — gemessen am 19.11.2026, trotz
+    /// gegenteiliger Reihenfolge im Quelltext. Ein leeres Register beantwortet jede
+    /// Frage mit „nein", und das fällt nirgends auf: Überträge blieben „Einkommen".
+    static func sicherstellenGefuellt() {
+        sperre.lock()
+        let leer = eintraege.isEmpty
+        sperre.unlock()
+        guard leer else { return }
+        ersetzen(MultibankingStore.gespeicherteSlots().map { ($0.id, $0.iban, $0.ownerName) })
     }
 
     /// Ist diese Partei in Wahrheit der Kontoinhaber selbst?
@@ -61,7 +102,7 @@ enum OwnPartyRegistry {
         // Name nur als zweite Instanz. `truncateName` kürzt eingehende Namen auf zwei
         // Wörter (YaxiService), deshalb wird auf beiden Seiten gleich gekürzt verglichen.
         guard let name = normalisierterName(name), !name.isEmpty else { return false }
-        return eintraege.values.contains { $0.inhaber == name }
+        return eintraege.values.contains { $0.inhaber == name } || gelernteInhaber.contains(name)
     }
 
     // MARK: - Normalisierung
