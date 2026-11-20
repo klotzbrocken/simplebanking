@@ -42,6 +42,8 @@
 
 ### Behoben
 
+- **Mehrere laufende Zahlungen an denselben Empfänger verdeckten einander** — die Trennung in einzelne Verträge gab es nur für Zahlungen über PayPal und Klarna. Dadurch fehlten etwa zwei gleich hohe Gebühren am selben Tag, ein Dauerauftrag zwischen Einzelüberweisungen an dieselbe Person oder ein Abo neben einer einmaligen zweiten Bestellung. Die Trennung gilt jetzt für jeden Empfänger, nach Betragsreihe, Buchungsart (Dauerauftrag oder Einzelüberweisung) und wiederkehrender Auftragsnummer. Eine Reihe, die zuletzt monatlich läuft, gilt als monatlich, auch wenn sie unregelmäßig begann. Nicht getrennt werden Zahlungen unter einem einzigen SEPA-Mandat, denn das Mandat belegt einen Vertrag, und Buchungen, bei denen nur ein Teil eine Nummer trägt, weil dann meist bloß das Format gewechselt hat.
+
 - **Die Abo-Statistik rechnete mit anderen Posten als die Kopfzeile** — Jahreshochrechnung, „Ø pro Monat" und Kategorienring zählten alle sichtbaren Posten, auch mögliche und die unter „Sparen", die Kopfzeile „Monatl. Fixkosten" nur bestätigte Kosten. Die beiden Zahlen liefen auseinander. Beide nehmen jetzt dieselbe Auswahl und kommen auf denselben Betrag. Der Abo-Kalender zeigt die bestätigten Posten aller Reiter, Überträge eingeschlossen, und vergleicht seine Monate mit dem Schnitt genau dieser Posten.
 
 - **Ein schon gebuchter Dauerauftrag zählte noch einmal als offen** — ein Auftrag zum 15., wegen des Sonntags am 16. gebucht, stand mit dem nächsten Termin am 15. des Folgemonats erneut in der Rechnung, weil der genau auf das Zyklusende fiel. Für erkannte Posten galt längst „in diesem Zyklus gebucht heißt erledigt"; für abgerufene Daueraufträge gilt es jetzt auch, mit fünf Tagen Vorlauf für vorgezogene Termine. Das drückte „Verfügbar" zu tief.
