@@ -143,7 +143,9 @@ struct DashboardView: View {
     /// Regeln — die rechnen nichts.
     @ViewBuilder
     private var umbuchungshinweis: some View {
-        if model.umbuchungenImSnapshot > 0, model.tab != .rules {
+        // Nicht bei den Abos: Dort stehen die Überträge seit 2.3.1 drin, der Satz
+        // wäre schlicht falsch.
+        if model.umbuchungenImSnapshot > 0, model.tab != .rules, model.tab != .subscriptions {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 10))
@@ -234,7 +236,11 @@ struct DashboardView: View {
                                              balance: model.balance,
                                              embedded: true, reloadToken: model.snapshotID)
                 case .subscriptions:
-                    SubscriptionsView(transactions: model.auswertbareTransaktionen, embedded: true,
+                    // Überträge auf eigene Konten gehören hierher, anders als in
+                    // jede Summe: 1.000 EUR im Monat aufs Haushaltsgeld sind eine
+                    // Verpflichtung, auch wenn sie keine Ausgabe sind. Sie landen
+                    // über `istUmbuchung` im Reiter „Sparen".
+                    SubscriptionsView(transactions: model.transactions, embedded: true,
                                       reloadToken: model.snapshotID)
                 case .calendar:
                     // `reloadToken` (= snapshotID) deckt Slot-Wechsel UND Same-Slot-Refresh ab;

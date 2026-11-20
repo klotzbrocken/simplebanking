@@ -46,6 +46,16 @@ struct SubscriptionCandidate: Identifiable {
     /// kommt der Betrag von der Bank, nicht aus einer Historie.
     var preisaenderung: Preisaenderung? = nil
 
+    /// Übertrag auf ein eigenes Konto.
+    ///
+    /// Er gehört in die Ansicht, weil er eine echte monatliche Verpflichtung ist
+    /// (1.000 EUR aufs Haushaltsgeld sind jeden Monat weg von diesem Konto), aber in
+    /// keine Ausgabensumme: Das Geld liegt danach auf dem anderen Konto und wird dort
+    /// als Eingang gezählt. Deshalb `.sparen` und nicht `.verbindlichkeiten`. Wer es
+    /// anders sieht, schiebt den Posten über das Kontextmenü, das kann die Ansicht
+    /// längst (`subscriptions.tabOverrides`).
+    var istUmbuchung = false
+
     /// Von der Bank abgerufener Dauerauftrag statt aus Buchungen erkannt.
     ///
     /// Ändert zwei Dinge in der Zeile: `lastDate` trägt dann die **nächste**
@@ -53,6 +63,7 @@ struct SubscriptionCandidate: Identifiable {
     var vonDerBank = false
 
     var defaultTab: SubscriptionTab {
+        if istUmbuchung { return .sparen }
         switch category {
         case .finance:
             return .sparen
@@ -436,7 +447,17 @@ enum SubscriptionDetector {
             matchedTransactions: transactions.sorted { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") },
             // Nur über ein Mandat, sonst meldete jede Gruppe mit zwei Händlernamen eine
             // Erhöhung, die es nie gab.
-            preisaenderung: ueberMandat ? preisaenderung(datumUndBetrag) : nil
+            preisaenderung: ueberMandat ? preisaenderung(datumUndBetrag) : nil,
+            istUmbuchung: transactions.allSatisfy { tx in
+                TransactionCategorizer.istUmbuchung(
+                    amount: tx.parsedAmount,
+                    empfaenger: tx.creditor?.name,
+                    absender: tx.debtor?.name,
+                    gegenseiteIban: tx.creditor?.iban,
+                    istLastschrift: TransactionCategorizer.istLastschrift(
+                        bankTransactionCode: tx.bankTransactionCode,
+                        additionalInformation: tx.additionalInformation))
+            }
         )
     }
 }

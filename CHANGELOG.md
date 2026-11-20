@@ -4,6 +4,8 @@
 
 ### Neu
 
+- **Der monatliche Übertrag aufs eigene Konto steht jetzt in „Abos & Verträge"** — unter „Sparen", und in keiner Ausgabensumme. 1.000 EUR im Monat aufs Haushaltsgeld sind eine Verpflichtung wie jede andere: Das Geld ist jeden Monat weg von diesem Konto. Eine Ausgabe sind sie trotzdem nicht, denn auf der anderen Seite kommen sie als Eingang wieder an, und genau diese Doppelzählung hat 42 % der ausgewiesenen Monatsausgaben erfunden. Beides zugleich geht nur so: sichtbar als Posten, unsichtbar in der Summe. Wer das anders sieht, schiebt den Eintrag über das Kontextmenü in einen anderen Reiter, das kann die Ansicht längst.
+
 - **CSV-Exporte der Banken importieren** — Einstellungen, Konto, „Umsätze importieren", dann „CSV-Datei der Bank importieren". Die Schnittstelle liefert rund 90 Tage, die Exporte reichen Jahre zurück: gemessen an echten Dateien Sparkasse 27 Monate, C24 29, bunq **97**, Commerzbank 11. Wer die App neu einrichtet, sieht sonst drei Monate und muss warten, bis eine Auswertung etwas taugt.
 
   Erkannt werden fünf Formate von vier Banken, und zwar an der **Kopfzeile**, nicht am Dateinamen: Sparkasse (CSV-CAMT und CSV-MT940), Commerzbank, C24, bunq. Wer exportiert, muss also nicht wissen, ob seine Datei „CAMT" oder „MT940" heißt. Dieselbe Information steht je nach Bank als eigene Spalte oder in einen Fließtext gequetscht; gelesen werden beide Wege, samt Mandatsreferenz, Gläubiger-ID und dem Händler hinter dem Kartenabwickler (`ABWA+`). Gegen die fünf echten Dateien: 11.338 Buchungen, keine Warnung.

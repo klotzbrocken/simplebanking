@@ -75,3 +75,71 @@ final class BeendeteAbosTests: XCTestCase {
         XCTAssertTrue(treffer.isEmpty)
     }
 }
+
+// MARK: - Der monatliche Übertrag aufs eigene Konto
+//
+// Gemeldet am 19.11.2026: „Ich buche jeden Monat 1000 auf Haushaltsgeld, das ist auch
+// ein Fixkost." Beide Konten stehen in der App, also ist es ein Übertrag und zählt in
+// keiner Ausgabensumme mit — sonst kehrten die 42 % erfundener Monatsausgaben zurück,
+// die 2.3.1 gerade beseitigt hat. Sichtbar sein muss er trotzdem: 1.000 EUR sind jeden
+// Monat weg von diesem Konto. Deshalb der Reiter „Sparen", und wer es anders sieht,
+// schiebt ihn über das Kontextmenü.
+
+final class UebertragAlsPostenTests: XCTestCase {
+
+    private let eigeneIban = "DE83460500010001808336"
+
+    override func setUp() {
+        super.setUp()
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: eigeneIban, inhaber: "Maik Klotz")])
+    }
+
+    override func tearDown() {
+        OwnPartyRegistry.leeren()
+        super.tearDown()
+    }
+
+    private func uebertrag(_ datum: String) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-1000,00"),
+            creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                 iban: eigeneIban, bic: nil),
+            debtor: nil, remittanceInformation: ["Haushaltsgeld"],
+            additionalInformation: nil, purposeCode: nil)
+    }
+
+    func test_uebertragStehtUnterSparen() throws {
+        let treffer = SubscriptionDetector.detect(
+            in: [uebertrag("2026-09-15"), uebertrag("2026-10-15"), uebertrag("2026-11-15")],
+            jetzt: stichtag("2026-11-19"))
+
+        let posten = try XCTUnwrap(treffer.first, "der Uebertrag fehlt in der Ansicht")
+        XCTAssertTrue(posten.istUmbuchung)
+        XCTAssertEqual(posten.defaultTab, .sparen)
+    }
+
+    /// Die Gegenprobe: In den Fixkosten hat er nichts verloren, dort wird gerechnet.
+    func test_uebertragZaehltNichtAlsFixkosten() {
+        let ergebnis = FixedCostsAnalyzer.analyze(
+            transactions: [uebertrag("2026-09-15"), uebertrag("2026-10-15"), uebertrag("2026-11-15")],
+            jetzt: stichtag("2026-11-19"))
+        XCTAssertTrue(ergebnis.isEmpty)
+    }
+
+    /// Ein echter Empfänger bleibt, was er war.
+    func test_fremderEmpfaengerIstKeinUebertrag() throws {
+        let miete = ["2026-09-01", "2026-10-01", "2026-11-01"].map { datum in
+            TransactionsResponse.Transaction(
+                bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+                amount: TransactionsResponse.Amount(currency: "EUR", amount: "-1000,00"),
+                creditor: TransactionsResponse.Party(name: "Erika Beispiel", fullName: "Erika Beispiel",
+                                                     iban: "DE02120300000000202051", bic: nil),
+                debtor: nil, remittanceInformation: ["Miete"],
+                additionalInformation: nil, purposeCode: nil)
+        }
+        let posten = try XCTUnwrap(SubscriptionDetector.detect(in: miete, jetzt: stichtag("2026-11-19")).first)
+        XCTAssertFalse(posten.istUmbuchung)
+        XCTAssertNotEqual(posten.defaultTab, .sparen)
+    }
+}
