@@ -1,0 +1,120 @@
+import Foundation
+
+/// Die wiederkehrenden Zahlungen eines Kontos, so wie „Abos & Verträge" sie zeigt.
+///
+/// **Eine** Quelle für jede Zahl über wiederkehrende Zahlungen. Bis 2.3.1 rechneten die
+/// Abo-Ansicht und die Fixkosten-Zahlen (Flyout „Fixkosten offen", `auswertung.json`,
+/// `sb fixed`, MCP) mit zwei verschiedenen Erkennern und kamen an denselben Buchungen zu
+/// verschiedenen Ergebnissen. Gemessen am 20.11.2026: Zwei Provinzial-Verträge zählten
+/// im Flyout einmal, das Anthropic-Abo fehlte dort ganz, abgerufene Daueraufträge kamen
+/// außerhalb der Abo-Ansicht nirgends vor.
+enum Verpflichtungen {
+
+    /// Erkennen, mit den Daueraufträgen der Bank zusammenführen, Ausgeblendete entfernen.
+    static func liste(
+        buchungen: [TransactionsResponse.Transaction],
+        dauerauftraege: [Dauerauftrag],
+        zuordnung: RecurringAssignments,
+        bankname: String? = nil,
+        jetzt: Date = Date()
+    ) -> [SubscriptionCandidate] {
+        zusammenfuehren(erkannt: SubscriptionDetector.detect(in: buchungen, bankname: bankname, jetzt: jetzt),
+                        dauerauftraege: dauerauftraege, zuordnung: zuordnung, jetzt: jetzt)
+    }
+
+    /// Wie `liste`, für Aufrufer, die die Erkennung schon im Hintergrund gerechnet haben.
+    ///
+    /// Bei einem Treffer gewinnt die Bank: Sie kennt den vereinbarten Betrag und den
+    /// nächsten Termin. Die Historie kommt vom erkannten Zwilling. Bis 2.3.1 ersetzte der
+    /// Bankeintrag ihn samt Buchungen, und im Abo-Kalender verschwand die Vergangenheit
+    /// (bunq stand mit „1×" da, bei 13 Buchungen).
+    static func zusammenfuehren(
+        erkannt: [SubscriptionCandidate],
+        dauerauftraege: [Dauerauftrag],
+        zuordnung: RecurringAssignments,
+        jetzt: Date = Date()
+    ) -> [SubscriptionCandidate] {
+        var uebrig = erkannt
+        var vonDerBank: [SubscriptionCandidate] = []
+        for auftrag in dauerauftraege where laeuftNoch(auftrag, jetzt: jetzt) {
+            let zwillinge = uebrig.filter { auftrag.passtZu(kandidat: $0) }
+            uebrig.removeAll { auftrag.passtZu(kandidat: $0) }
+            vonDerBank.append(mitHistorie(auftrag.alsKandidat(), von: zwillinge))
+        }
+        return (vonDerBank + uebrig).filter { !zuordnung.isExcluded($0.id) }
+    }
+
+    /// Ein Auftrag mit Enddatum in der Vergangenheit ist vorbei, auch wenn die Bank ihn
+    /// noch listet. Ohne Enddatum läuft er; ein fehlender nächster Termin heißt nur, dass
+    /// die Bank keinen Takt mitgeschickt hat.
+    static func laeuftNoch(_ auftrag: Dauerauftrag, jetzt: Date) -> Bool {
+        guard let ende = auftrag.ende else { return true }
+        return ende >= Calendar(identifier: .gregorian).startOfDay(for: jetzt)
+    }
+
+    private static func mitHistorie(_ bank: SubscriptionCandidate,
+                                    von zwillinge: [SubscriptionCandidate]) -> SubscriptionCandidate {
+        guard !zwillinge.isEmpty else { return bank }
+        let buchungen = zwillinge.flatMap(\.matchedTransactions)
+            .sorted { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") }
+        let ersterZwilling = zwillinge[0]
+        return SubscriptionCandidate(
+            id: bank.id,
+            displayName: bank.displayName,
+            averageAmount: bank.averageAmount,
+            lastAmount: bank.lastAmount,
+            lastDate: bank.lastDate,
+            cadence: bank.cadence,
+            occurrences: max(buchungen.count, 1),
+            confidence: bank.confidence,
+            hasCancellationLink: ersterZwilling.hasCancellationLink,
+            cancellationEntry: ersterZwilling.cancellationEntry,
+            category: bank.category == .other ? ersterZwilling.category : bank.category,
+            matchedTransactions: buchungen,
+            preisaenderung: ersterZwilling.preisaenderung,
+            istUmbuchung: bank.istUmbuchung || ersterZwilling.istUmbuchung,
+            vonDerBank: true
+        )
+    }
+
+    /// Der Reiter eines Postens: die Zuordnung des Nutzers, sonst der Vorschlag.
+    static func reiter(_ posten: SubscriptionCandidate, zuordnung: RecurringAssignments) -> SubscriptionTab {
+        zuordnung.assignment(for: posten.id).tab.flatMap(SubscriptionTab.init(rawValue:)) ?? posten.defaultTab
+    }
+
+    /// Bestätigt: sicher erkannt oder vom Nutzer bestätigt. Alles andere ist „möglich".
+    static func istBestaetigt(_ posten: SubscriptionCandidate, zuordnung: RecurringAssignments) -> Bool {
+        posten.confidence >= 10 || zuordnung.isConfirmed(posten.id)
+    }
+
+    /// Die Reiter, die als Fixkosten zählen. „Sparen" hat eine eigene Summe.
+    static let fixkostenReiter: Set<SubscriptionTab> = [.abos, .vertraege, .verbindlichkeiten]
+
+    /// Was ein Posten im Monat ausmacht.
+    ///
+    /// Der Betrag ist `lastAmount`, also der Wert, den die Zeile zeigt; mit dem
+    /// Mittelwert ergaben die Zeilen zusammen nicht die Summe darüber. Unregelmäßiges
+    /// zählt 0: Ohne Takt gibt es keine Monatsrücklage, die sich belegen ließe.
+    static func monatsbetrag(_ posten: SubscriptionCandidate) -> Double {
+        let betrag = abs(posten.lastAmount)
+        switch posten.cadence {
+        case .monthly:   return betrag
+        case .quarterly: return betrag / 3
+        case .yearly:    return betrag / 12
+        case .irregular: return 0
+        }
+    }
+
+    /// Die abgerufenen Daueraufträge eines Kontos, ohne den Haupt-Actor.
+    ///
+    /// `DauerauftragStore` lädt nur das aktive Konto. „Fixkosten offen" rechnet im
+    /// Modus „Alle Konten" aber jedes Konto für sich und braucht deren Aufträge.
+    static func gespeicherteDauerauftraege(slotId: String) -> [Dauerauftrag] {
+        guard let roh = UserDefaults.standard.data(forKey: speicherschluessel(slotId)),
+              let liste = try? JSONDecoder().decode([Dauerauftrag].self, from: roh)
+        else { return [] }
+        return liste
+    }
+
+    static func speicherschluessel(_ slotId: String) -> String { "dauerauftraege.\(slotId)" }
+}

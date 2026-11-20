@@ -129,13 +129,14 @@ final class MMIViewModel: ObservableObject {
     private nonisolated static func savingsTaggedKeys(
         in transactions: [TransactionsResponse.Transaction]
     ) -> Set<String> {
-        let candidates = SubscriptionDetector.detect(in: transactions)
+        // Über `Verpflichtungen.liste`: Ausgeblendete Posten zählen nicht mehr als
+        // geparkt (Audit vom 20.11.2026), und der Reiter kommt aus derselben Regel wie in
+        // „Abos & Verträge".
         let assignments = RecurringAssignments.current()
+        let candidates = Verpflichtungen.liste(buchungen: transactions, dauerauftraege: [], zuordnung: assignments)
         var set = Set<String>()
         for c in candidates {
-            let tab = assignments.assignment(for: c.id).tab
-                .flatMap { SubscriptionTab(rawValue: $0) } ?? c.defaultTab
-            guard tab == .sparen else { continue }
+            guard Verpflichtungen.reiter(c, zuordnung: assignments) == .sparen else { continue }
             for tx in c.matchedTransactions {
                 set.insert(savingsKey(for: tx))
             }

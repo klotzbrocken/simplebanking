@@ -599,7 +599,8 @@ enum FixedCostsAnalyzer {
         )
     }
     
-    private static func determineFrequency(dates: [Date], cal: Calendar) -> PaymentFrequency {
+    /// Auch von `SubscriptionDetector` genutzt, damit beide Erkenner denselben Takt sehen.
+    static func determineFrequency(dates: [Date], cal: Calendar) -> PaymentFrequency {
         guard dates.count >= 2 else { return .irregular }
         
         let sorted = dates.sorted()

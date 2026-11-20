@@ -63,6 +63,12 @@ struct RecurringAssignments: Codable, Equatable {
         let basis = (teile.first.map(String.init) ?? groupOrMerchantKey)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
+        // Dritte Ausnahme: eine Serie innerhalb eines Anbieters („Vodafone|agg#699-1",
+        // siehe `SubscriptionDetector.aboAusSammelposten`). Sie behält ihre Kennung, sonst
+        // träfe „ausblenden" jeden Vertrag des Anbieters.
+        if teile.count > 1, let raute = teile[1].firstIndex(of: "#") {
+            return basis + String(teile[1][raute...]).lowercased()
+        }
         // Zweite Ausnahme: Überträge aufs eigene Konto. „C24 Bank" heißt dann das
         // Zielkonto **und** die Bank, deren Abbuchungen daneben stehen. Ohne den Zusatz
         // träfe „ausblenden" beide. Siehe `MerchantResolver.eigenesKontoZusatz`.
@@ -100,8 +106,16 @@ struct RecurringAssignments: Codable, Equatable {
 
     // MARK: Queries
 
+    /// Die Zuordnung eines Postens. Eine Serie („vodafone gmbh#15338…") ohne eigene
+    /// Zuordnung erbt die ihres Anbieters: Bis 2.3.1 gab es diese Serien nicht, und
+    /// gespeicherte Zuordnungen stehen unter dem Anbieter. Neue landen bei der Serie.
     func assignment(for key: String) -> RecurringAssignment {
-        byKey[Self.canonicalKey(key)] ?? RecurringAssignment()
+        let kanonisch = Self.canonicalKey(key)
+        if let eigen = byKey[kanonisch] { return eigen }
+        if let raute = kanonisch.firstIndex(of: "#"), let anbieter = byKey[String(kanonisch[..<raute])] {
+            return anbieter
+        }
+        return RecurringAssignment()
     }
 
     func isExcluded(_ key: String) -> Bool { assignment(for: key).state == .excluded }

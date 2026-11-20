@@ -1,0 +1,153 @@
+import XCTest
+@testable import simplebanking
+
+// MARK: - Eine Liste für alle Fixkosten-Zahlen
+//
+// Bis 2.3.1 rechneten „Abos & Verträge" und „Fixkosten offen" mit zwei Erkennern. Die
+// Fälle hier stammen aus der Messung an echten Daten vom 20.11.2026 und aus dem Audit
+// `docs/bewertung-auswertungen.md`.
+
+final class VerpflichtungenTests: XCTestCase {
+
+    private func buchung(_ datum: String, _ betrag: Double, an name: String = "Klarna Bank",
+                         zweck: String = "Purchase", iban: String? = nil) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(
+                currency: "EUR", amount: String(format: "%.2f", -betrag).replacingOccurrences(of: ".", with: ",")),
+            creditor: TransactionsResponse.Party(name: name, fullName: name, iban: iban, bic: nil),
+            debtor: nil, remittanceInformation: [zweck], additionalInformation: nil, purposeCode: nil)
+    }
+
+    private func posten(_ id: String, betrag: Double, takt: PaymentFrequency,
+                        konfidenz: Int = 12) -> SubscriptionCandidate {
+        SubscriptionCandidate(id: id, displayName: id, averageAmount: betrag, lastAmount: betrag,
+                              lastDate: Date(), cadence: takt, occurrences: 6, confidence: konfidenz,
+                              hasCancellationLink: false, cancellationEntry: nil, category: .other,
+                              matchedTransactions: [])
+    }
+
+    // MARK: Monatsbetrag
+
+    /// Audit: Der Rundfunkbeitrag, 55,08 je Quartal, ist eine Monatsrücklage von 18,36.
+    func test_monatsbetragJeTakt() {
+        XCTAssertEqual(Verpflichtungen.monatsbetrag(posten("a", betrag: 55.08, takt: .quarterly)), 18.36, accuracy: 0.001)
+        XCTAssertEqual(Verpflichtungen.monatsbetrag(posten("b", betrag: 120, takt: .yearly)), 10, accuracy: 0.001)
+        XCTAssertEqual(Verpflichtungen.monatsbetrag(posten("c", betrag: 9.99, takt: .monthly)), 9.99, accuracy: 0.001)
+        XCTAssertEqual(Verpflichtungen.monatsbetrag(posten("d", betrag: 40, takt: .irregular)), 0)
+    }
+
+    func test_sparenIstKeinFixkostenReiter() {
+        XCTAssertFalse(Verpflichtungen.fixkostenReiter.contains(.sparen))
+        XCTAssertEqual(Verpflichtungen.fixkostenReiter, [.abos, .vertraege, .verbindlichkeiten])
+    }
+
+    // MARK: Takt
+
+    func test_quartalsbeitragWirdVierteljaehrlich() throws {
+        let rundfunk = ["2025-11-15", "2026-02-15", "2026-05-15", "2026-08-15", "2026-11-15"]
+            .map { buchung($0, 55.08, an: "Rundfunk ARD ZDF", zweck: "Rundfunkbeitrag", iban: "DE02120300000000202051") }
+        let k = try XCTUnwrap(SubscriptionDetector.detect(in: rundfunk, jetzt: stichtag("2026-11-20")).first)
+        XCTAssertEqual(k.cadence, .quarterly)
+        XCTAssertEqual(Verpflichtungen.monatsbetrag(k), 18.36, accuracy: 0.001)
+    }
+
+    /// Ein ausgefallener Monat darf ein Abo nicht unregelmäßig machen (Samsung), unregelmäßige
+    /// Käufe zum selben Preis dürfen keins werden (Porto bei der Deutschen Post).
+    func test_monatstakt() {
+        XCTAssertTrue(SubscriptionDetector.imMonatstakt([29, 30, 32, 30, 63, 28, 92, 33, 59]))
+        XCTAssertFalse(SubscriptionDetector.imMonatstakt([32, 20, 36, 57, 21, 8, 159]))
+        XCTAssertFalse(SubscriptionDetector.imMonatstakt([92, 89, 92, 92]), "ein Quartal ist kein Monat mit Luecken")
+    }
+
+    // MARK: Sammelposten
+
+    /// Zwei Verträge zum selben Preis, am selben Tag eingezogen, sind zwei Serien.
+    func test_gleichtaegigeVertraegeSindZweiSerien() {
+        let tage = ["2026-08-16", "2026-09-16", "2026-10-14", "2026-11-16"]
+        let txs = tage.flatMap { [buchung($0, 6.99), buchung($0, 6.99)] } + [buchung("2026-09-14", 40.98)]
+        let serien = SubscriptionDetector.serienAusSammelposten(txs)
+        XCTAssertEqual(serien.filter { $0.kennung.hasPrefix("699") }.count, 2)
+        XCTAssertTrue(serien.filter { $0.kennung.hasPrefix("699") }.allSatisfy { $0.buchungen.count == 4 })
+    }
+
+    /// Ein Einzelkauf im Fenster nach dem letzten Termin ist keine Preisänderung. Erst wenn
+    /// der neue Preis wiederkommt, gehört er dazu (Gamma 10,00 → 7,00).
+    func test_neuerPreisNurMitWiederholung() {
+        let abo = ["2026-06-03", "2026-07-03", "2026-08-04", "2026-09-03"].map { buchung($0, 9.99) }
+        let einzeln = SubscriptionDetector.serienAusSammelposten(abo + [buchung("2026-10-02", 11.01)])
+        XCTAssertEqual(einzeln.first?.buchungen.count, 4, "der Einzelkauf haengt nicht dran")
+
+        let wiederholt = SubscriptionDetector.serienAusSammelposten(
+            abo + [buchung("2026-10-03", 7.00), buchung("2026-11-03", 7.00)])
+        XCTAssertEqual(wiederholt.first?.buchungen.count, 6, "der wiederkehrende neue Preis gehoert dazu")
+    }
+
+    /// Fremde Beträge in der Nähe dürfen den Rhythmus einer Serie nicht zerstören (Ionos).
+    func test_hoechstensEineBuchungJeFenster() {
+        let vertrag = ["2026-03-31", "2026-04-29", "2026-06-30", "2026-07-29", "2026-09-23"].map { buchung($0, 22.62) }
+        let fremd = [buchung("2026-03-11", 21.60), buchung("2026-06-11", 18.60)]
+        let serie = SubscriptionDetector.serienAusSammelposten(vertrag + fremd)
+        XCTAssertEqual(serie.first?.buchungen.count, 5)
+    }
+
+    // MARK: Kundennummer
+
+    /// Vodafone schreibt „Kd.Nr." mit Punkt in der Mitte. Zwei Verträge, zwei Posten, und
+    /// ausblenden trifft nur einen.
+    func test_kundennummerMitPunktTrenntVertraege() {
+        let a = ["2026-09-16", "2026-10-14", "2026-11-16"].map {
+            buchung($0, 6.99, an: "Vodafone GmbH", zweck: "Rg.Nr. R669711416, Kd.Nr. 1534026619", iban: "DE11500105170000000999") }
+        let b = ["2026-09-16", "2026-10-14", "2026-11-16"].map {
+            buchung($0, 6.99, an: "Vodafone GmbH", zweck: "Rg.Nr. R669554187, Kd.Nr. 1533806725", iban: "DE11500105170000000999") }
+        let posten = SubscriptionDetector.detect(in: a + b, jetzt: stichtag("2026-11-20"))
+        XCTAssertEqual(posten.count, 2)
+        XCTAssertEqual(Set(posten.map { RecurringAssignments.canonicalKey($0.id) }).count, 2)
+    }
+
+    // MARK: Zuordnungen
+
+    /// Eine Serie ohne eigene Zuordnung erbt die ihres Anbieters; eine eigene gewinnt.
+    func test_serieErbtZuordnungDesAnbieters() {
+        var z = RecurringAssignments.decode("")
+        z = z.setting("Provinzial") { $0.tab = SubscriptionTab.sparen.rawValue; $0.state = .confirmed }
+        XCTAssertEqual(z.assignment(for: "Provinzial#L111505184").tab, SubscriptionTab.sparen.rawValue)
+
+        z = z.setting("Provinzial#L111505184") { $0.tab = SubscriptionTab.vertraege.rawValue }
+        XCTAssertEqual(z.assignment(for: "Provinzial#L111505184").tab, SubscriptionTab.vertraege.rawValue)
+        XCTAssertEqual(z.assignment(for: "Provinzial#L111505192").tab, SubscriptionTab.sparen.rawValue)
+    }
+
+    // MARK: Daueraufträge
+
+    private func auftrag(ende: Date? = nil) -> Dauerauftrag {
+        Dauerauftrag(id: "x", empfaenger: "Carola Klotz-Verhulst", empfaengerIban: "DE86460500010048629794",
+                     betrag: 970, waehrung: "EUR", takt: .monthly,
+                     naechsteFaelligkeit: stichtag("2026-12-01"), start: stichtag("2025-01-01"),
+                     ende: ende, zweck: "Miete")
+    }
+
+    /// Bis 2.3.1 ersetzte der Bankeintrag den erkannten Zwilling samt Historie (bunq „1×").
+    func test_dauerauftragBehaeltDieHistorie() {
+        let zwilling = SubscriptionCandidate(
+            id: "Carola Klotz-Verhulst|48629794", displayName: "Carola Klotz-Verhulst",
+            averageAmount: 907, lastAmount: 970, lastDate: stichtag("2026-11-01"), cadence: .monthly,
+            occurrences: 14, confidence: 12, hasCancellationLink: false, cancellationEntry: nil,
+            category: .other,
+            matchedTransactions: ["2026-10-01", "2026-11-01"].map { buchung($0, 970, an: "Carola Klotz-Verhulst") })
+        let liste = Verpflichtungen.zusammenfuehren(erkannt: [zwilling], dauerauftraege: [auftrag()],
+                                                    zuordnung: RecurringAssignments.decode(""),
+                                                    jetzt: stichtag("2026-11-20"))
+        XCTAssertEqual(liste.count, 1)
+        XCTAssertTrue(liste[0].vonDerBank)
+        XCTAssertEqual(liste[0].matchedTransactions.count, 2)
+        XCTAssertEqual(liste[0].lastAmount, 970)
+    }
+
+    func test_abgelaufenerDauerauftragFliegtRaus() {
+        let liste = Verpflichtungen.zusammenfuehren(erkannt: [], dauerauftraege: [auftrag(ende: stichtag("2026-06-30"))],
+                                                    zuordnung: RecurringAssignments.decode(""),
+                                                    jetzt: stichtag("2026-11-20"))
+        XCTAssertTrue(liste.isEmpty)
+    }
+}

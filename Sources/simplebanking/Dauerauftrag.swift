@@ -340,18 +340,11 @@ final class DauerauftragStore: ObservableObject {
 
     private init() { laden() }
 
-    private func schluessel(_ slotId: String) -> String { "dauerauftraege.\(slotId)" }
+    private func schluessel(_ slotId: String) -> String { Verpflichtungen.speicherschluessel(slotId) }
 
     /// Lädt die Liste des aktiven Zugangs. Beim Zugangswechsel erneut rufen.
     func laden() {
-        let slot = YaxiService.activeSlotId
-        guard let roh = UserDefaults.standard.data(forKey: schluessel(slot)),
-              let liste = try? JSONDecoder().decode([Dauerauftrag].self, from: roh)
-        else {
-            auftraege = []
-            return
-        }
-        auftraege = liste
+        auftraege = Verpflichtungen.gespeicherteDauerauftraege(slotId: YaxiService.activeSlotId)
     }
 
     func uebernehmen(_ liste: [Dauerauftrag], slotId: String) {

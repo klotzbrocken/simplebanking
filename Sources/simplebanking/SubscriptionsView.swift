@@ -97,7 +97,8 @@ struct SubscriptionsView: View {
         RecurringPayment(
             merchant: c.displayName,
             groupKey: c.id,
-            averageAmount: abs(c.averageAmount),
+            // Der Betrag, den die Zeile zeigt, wie in `Verpflichtungen.monatsbetrag`.
+            averageAmount: abs(c.lastAmount),
             occurrences: c.occurrences,
             months: c.occurrences,
             frequency: c.cadence,
@@ -114,7 +115,7 @@ struct SubscriptionsView: View {
     }
 
     private var subscriptionAvgMonthly: Double {
-        SubscriptionStatsCalc.compute(payments: subscriptionPayments).avgMonthly
+        SubscriptionStatsCalc.compute(payments: fixkostenPosten.map(recurringPayment(from:))).avgMonthly
     }
 
     /// Abo-Buchungen für den Kalender: echte vergangene (aus `matchedTransactions`, deckungsgleich
@@ -141,11 +142,6 @@ struct SubscriptionsView: View {
 
     private var assignments: RecurringAssignments { RecurringAssignments.decode(assignmentsRaw) }
 
-    private func isExcluded(_ id: String) -> Bool { assignments.isExcluded(id) }
-    private func isConfirmed(_ id: String) -> Bool { assignments.isConfirmed(id) }
-    private func tabOverride(_ id: String) -> SubscriptionTab? {
-        assignments.assignment(for: id).tab.flatMap(SubscriptionTab.init)
-    }
 
     private func confirm(_ key: String) {
         assignmentsRaw = assignments.setting(key) { a in
@@ -172,15 +168,13 @@ struct SubscriptionsView: View {
     /// Bei einem Treffer gewinnt die Bank: Ihre Fassung kennt den vereinbarten Betrag
     /// und den nächsten Termin, die Erkennung nur den Mittelwert der Vergangenheit.
     private var allCandidates: [SubscriptionCandidate] {
-        let vonDerBank = dauerauftraege.auftraege.map { $0.alsKandidat() }
-        let erkannt = detectedCandidates.filter { c in
-            !dauerauftraege.auftraege.contains { $0.passtZu(kandidat: c) }
-        }
-        return (vonDerBank + erkannt).filter { !isExcluded($0.id) }
+        Verpflichtungen.zusammenfuehren(erkannt: detectedCandidates,
+                                        dauerauftraege: dauerauftraege.auftraege,
+                                        zuordnung: assignments)
     }
 
     private func effectiveTab(_ c: SubscriptionCandidate) -> SubscriptionTab {
-        tabOverride(c.id) ?? c.defaultTab
+        Verpflichtungen.reiter(c, zuordnung: assignments)
     }
 
     private func candidates(for tab: SubscriptionTab) -> [SubscriptionCandidate] {
@@ -189,7 +183,7 @@ struct SubscriptionsView: View {
 
     private func confirmed(for tab: SubscriptionTab) -> [SubscriptionCandidate] {
         candidates(for: tab)
-            .filter { $0.confidence >= 10 || isConfirmed($0.id) }
+            .filter { Verpflichtungen.istBestaetigt($0, zuordnung: assignments) }
             .sorted { a, b in
                 if tab == .abos && a.isClassicAbo != b.isClassicAbo { return a.isClassicAbo }
                 return a.averageAmount > b.averageAmount  // highest amount first for all tabs
@@ -198,7 +192,7 @@ struct SubscriptionsView: View {
 
     private func possible(for tab: SubscriptionTab) -> [SubscriptionCandidate] {
         candidates(for: tab)
-            .filter { $0.confidence < 10 && !isConfirmed($0.id) }
+            .filter { !Verpflichtungen.istBestaetigt($0, zuordnung: assignments) }
             .sorted { $0.averageAmount > $1.averageAmount }
     }
 
@@ -308,6 +302,11 @@ struct SubscriptionsView: View {
                         Text(Self.fmt(grandTotal))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.primary)
+                        if moeglichTotal > 0 {
+                            Text("+ \(Self.fmt(moeglichTotal)) möglich")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
@@ -428,7 +427,7 @@ struct SubscriptionsView: View {
     private var subtitleText: String {
         let total = allCandidates.count
         guard total > 0 else { return isLoading ? "Lädt…" : "Keine erkannt" }
-        let conf = allCandidates.filter { $0.confidence >= 10 || isConfirmed($0.id) }.count
+        let conf = allCandidates.filter { Verpflichtungen.istBestaetigt($0, zuordnung: assignments) }.count
         let poss = total - conf
         var parts: [String] = []
         if conf > 0 { parts.append("\(conf) erkannt") }
@@ -470,12 +469,26 @@ struct SubscriptionsView: View {
         }
     }
 
+    /// Bestätigte Posten eines Reiters, als Monatsbetrag. Mögliche zählen nicht mit,
+    /// sie stehen als „+ X möglich" daneben.
     private func tabTotal(for tab: SubscriptionTab) -> Double {
-        (confirmed(for: tab) + possible(for: tab)).reduce(0) { $0 + $1.averageAmount }
+        confirmed(for: tab).reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }
+    }
+
+    /// Bestätigte Posten aus Abos, Verträgen und Verbindlichkeiten. „Sparen" zählt nicht:
+    /// Überträge aufs eigene Konto sind keine Kosten. Bis 2.3.1 stand hier die Summe aller
+    /// vier Reiter, und die Überträge hoben „Monatl. Fixkosten" um rund 3.000 EUR.
+    private var fixkostenPosten: [SubscriptionCandidate] {
+        Verpflichtungen.fixkostenReiter.flatMap { confirmed(for: $0) }
     }
 
     private var grandTotal: Double {
-        SubscriptionTab.allCases.reduce(0.0) { $0 + tabTotal(for: $1) }
+        fixkostenPosten.reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }
+    }
+
+    private var moeglichTotal: Double {
+        Verpflichtungen.fixkostenReiter.flatMap { possible(for: $0) }
+            .reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }
     }
 
     // MARK: - Stats (Jahres-Forecast · Ø · Kategorie-Ring)
