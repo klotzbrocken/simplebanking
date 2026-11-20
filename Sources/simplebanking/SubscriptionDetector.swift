@@ -151,7 +151,14 @@ enum SubscriptionDetector {
     ) -> [String: [TransactionsResponse.Transaction]] {
         var ergebnis: [String: [TransactionsResponse.Transaction]] = [:]
         for (schluessel, buchungen) in gruppen {
-            guard schluessel.hasSuffix("|agg") else { ergebnis[schluessel] = buchungen; continue }
+            // Seit dem Audit-Gegencheck b11c407 nicht mehr nur Sammelposten: Mehrere
+            // Verträge beim selben direkten Empfänger verdeckten einander genauso
+            // (bunq-Gebühren 2 × 9,99 am selben Tag, zwei Steuerberatungsrechnungen,
+            // ein Dauerauftrag zwischen Einzelüberweisungen an dieselbe Person).
+            // Ausnahme: genau ein SEPA-Mandat. Es belegt **einen** Vertrag, seine
+            // Preisstufen gehören zusammen, und die Preisänderungs-Zeile braucht sie.
+            let einMandat = Set(buchungen.compactMap(mandatsschluessel)).count == 1
+            guard schluessel.hasSuffix("|agg") || !einMandat else { ergebnis[schluessel] = buchungen; continue }
             let serien = serienAusSammelposten(buchungen)
             switch serien.count {
             case 0: ergebnis[schluessel] = buchungen
@@ -190,7 +197,7 @@ enum SubscriptionDetector {
         func imMonatsrhythmus(_ daten: [Date]) -> Bool {
             let einzeln = Set(daten).sorted()
             guard einzeln.count >= 3 else { return false }
-            return imMonatstakt(zip(einzeln, einzeln.dropFirst()).map { $1.timeIntervalSince($0) / 86_400 })
+            return imMonatstaktOderZuletzt(zip(einzeln, einzeln.dropFirst()).map { $1.timeIntervalSince($0) / 86_400 })
         }
 
         var kerne: [(cent: Int, vielfach: Int)] = []
@@ -271,12 +278,46 @@ enum SubscriptionDetector {
     /// Mindestens die Hälfte der Abstände muss **ein** Monat sein. Sonst wäre jeder
     /// Quartalsbeitrag „monatlich mit zwei fehlenden Monaten" (gefunden am Test für den
     /// Rundfunkbeitrag, 55,08 alle drei Monate).
+    /// Ganze Reihe im Monatstakt, **oder** die letzten vier Abstände.
+    ///
+    /// Ein Vertrag, der zuletzt monatlich läuft, ist ein laufender Vertrag, auch wenn er
+    /// unregelmäßig begann. Audit-Gegencheck b11c407: zwei Steuerberatungsrechnungen,
+    /// Januar bis April unregelmäßig überwiesen (21, 70, 21 Tage), seit Mai monatlich
+    /// (28, 30, 33, 30, 29). Über die ganze Reihe 56 %, kein Monatstakt. Die Abstände
+    /// müssen in zeitlicher Reihenfolge kommen.
+    static func imMonatstaktOderZuletzt(_ abstaende: [Double]) -> Bool {
+        imMonatstakt(abstaende) || (abstaende.count >= 4 && imMonatstakt(Array(abstaende.suffix(4))))
+    }
+
     static func imMonatstakt(_ abstaende: [Double]) -> Bool {
         guard abstaende.count >= 2 else { return false }
         func nahe(_ tage: Double, _ k: Int) -> Bool { abs(tage - Double(k) * 30.44) <= 5 }
         let treffer = abstaende.filter { tage in (1...3).contains { nahe(tage, $0) } }.count
         let einMonat = abstaende.filter { nahe($0, 1) }.count
         return Double(treffer) >= Double(abstaende.count) * 0.75 && einMonat * 2 >= abstaende.count
+    }
+
+    /// Ein Dauerauftrag zwischen Einzelüberweisungen an denselben Empfänger.
+    ///
+    /// Audit-Gegencheck b11c407: 11 Buchungen über 1.500 EUR per Dauerauftrag, dazu drei
+    /// einzelne Überweisungen über denselben Betrag an denselben Namen. Zusammen lagen
+    /// 62 % der Abstände im Monatstakt, und der Dauerauftrag verschwand in der Gruppe;
+    /// für sich allein sind es 100 %. Die Buchungsart trennt sie: Der Dauerauftrag wird
+    /// „#da", der Rest behält den Schlüssel.
+    static func nachBuchungsartGeteilt(
+        _ gruppen: [String: [TransactionsResponse.Transaction]]
+    ) -> [String: [TransactionsResponse.Transaction]] {
+        var ergebnis: [String: [TransactionsResponse.Transaction]] = [:]
+        for (schluessel, buchungen) in gruppen {
+            let auftrag = buchungen.filter(BookingType.isStandingOrder)
+            guard auftrag.count >= 2, auftrag.count < buchungen.count else {
+                ergebnis[schluessel] = buchungen
+                continue
+            }
+            ergebnis["\(schluessel)#da"] = auftrag
+            ergebnis[schluessel] = buchungen.filter { !BookingType.isStandingOrder($0) }
+        }
+        return ergebnis
     }
 
     /// Zwei Verträge beim selben Anbieter auseinanderhalten.
@@ -292,27 +333,37 @@ enum SubscriptionDetector {
     /// älteren nicht, weil das Feld erst seit 2.3.1 über den Abruf kommt. Eine Trennung
     /// danach zerrisse jede Gruppe in „neu" und „alt".
     ///
-    /// **Geteilt wird nur, wenn jede Seite für sich wiederkehrend bliebe**, also
-    /// mindestens zwei Buchungen behält. Eine Rechnungsnummer, die sich jeden Monat
-    /// ändert, zerlegte eine Gruppe sonst in lauter Einzelstücke, und die fallen aus
-    /// der Erkennung heraus: Aus einem halb erkannten Posten würde gar keiner.
+    /// Getrennt wird nach Nummern, die mindestens zweimal vorkommen. Eine Rechnungsnummer,
+    /// die sich jeden Monat ändert, zerlegt die Gruppe deshalb nicht in Einzelstücke; ihre
+    /// Buchungen bleiben zusammen unter dem alten Schlüssel. Trägt eine Buchung gar keine
+    /// Nummer, wird nicht getrennt.
     static func nachVertragsnummerGeteilt(
         _ gruppen: [String: [TransactionsResponse.Transaction]]
     ) -> [String: [TransactionsResponse.Transaction]] {
         var ergebnis: [String: [TransactionsResponse.Transaction]] = [:]
         for (schluessel, buchungen) in gruppen {
             guard buchungen.count >= 4 else { ergebnis[schluessel] = buchungen; continue }
-            var nachNummer: [String: [TransactionsResponse.Transaction]] = [:]
-            for tx in buchungen {
-                guard let nr = vertragsnummer((tx.remittanceInformation ?? []).joined(separator: " "))
-                else { nachNummer = [:]; break }
-                nachNummer[nr, default: []].append(tx)
+            let nummern = buchungen.map { vertragsnummer(($0.remittanceInformation ?? []).joined(separator: " ")) }
+            // Fehlt einer Buchung die Nummer ganz, hat meist nur das Format gewechselt
+            // (ältere Buchungen aus einem anderen Abruf oder Import). Dann nicht trennen:
+            // Gemessen am 20.11.2026 an quirion trugen nur die zwei jüngsten Buchungen
+            // die Kontonummer am Stück, und die elf älteren wären als „beendet" verschwunden.
+            guard !nummern.contains(nil) else { ergebnis[schluessel] = buchungen; continue }
+            let haeufigkeit = Dictionary(grouping: nummern.compactMap { $0 }, by: { $0 }).mapValues(\.count)
+            // Eine Nummer, die mindestens zweimal vorkommt, ist eine Vertragsnummer. Einmalige
+            // Nummern (Rechnungsnummern, die jeden Monat wechseln) bleiben als Rest unter dem
+            // alten Schlüssel. Bis b11c407 verhinderte schon eine einzige solche Buchung die
+            // Trennung: HD+ mit Auftragsnummer …045561 dreimal und …049173 einmal blieb
+            // eine Gruppe und verlor ihren Rhythmus (Audit-Gegencheck).
+            let stabil = Set(haeufigkeit.filter { $0.value >= 2 }.keys)
+            var teile: [String: [TransactionsResponse.Transaction]] = [:]
+            for (tx, nr) in zip(buchungen, nummern) {
+                teile[nr.flatMap { stabil.contains($0) ? "\(schluessel)#\($0)" : nil } ?? schluessel, default: []].append(tx)
             }
-            guard nachNummer.count >= 2, nachNummer.values.allSatisfy({ $0.count >= 2 }) else {
-                ergebnis[schluessel] = buchungen
-                continue
-            }
-            for (nr, teil) in nachNummer { ergebnis["\(schluessel)#\(nr)"] = teil }
+            // Nur trennen, wenn wirklich zwei Teile entstehen; eine Nummer, die in jeder
+            // Buchung steht (etwa die IBAN des Empfängers im Text), trennt nichts.
+            guard teile.count >= 2 else { ergebnis[schluessel] = buchungen; continue }
+            ergebnis.merge(teile) { $0 + $1 }
         }
         return ergebnis
     }
@@ -416,6 +467,7 @@ enum SubscriptionDetector {
             grouped[key, default: []].append(tx)
         }
 
+        grouped = nachBuchungsartGeteilt(grouped)
         grouped = nachVertragsnummerGeteilt(grouped)
         grouped = aboAusSammelposten(grouped)
 
@@ -627,7 +679,7 @@ enum SubscriptionDetector {
         // Durchschnitt oder Monatstakt: Ein ausgefallener Monat verdoppelt einen Abstand
         // und schiebt den Durchschnitt über 35 Tage (Samsung, 4,99 zehnmal in 13 Monaten:
         // Durchschnitt 44 Tage). Siehe `imMonatstakt`.
-        let isMonthly = (25...35).contains(avgInterval) || imMonatstakt(intervals.map(Double.init))
+        let isMonthly = (25...35).contains(avgInterval) || imMonatstaktOderZuletzt(intervals.map(Double.init))
 
         // Beendet heißt raus, und zwar bevor irgendeine Summe ihn mitzählt.
         if let letzte = dates.last,
