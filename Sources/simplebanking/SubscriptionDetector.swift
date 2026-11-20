@@ -134,64 +134,144 @@ enum SubscriptionDetector {
     }()
 
     /// Extracts a stable customer/contract reference from remittance info.
-    /// Ein Abo über einen Zahlungsdienst, zwischen Einzelkäufen beim selben Anbieter.
+    /// Abos über einen Zahlungsdienst, zwischen Einzelkäufen beim selben Anbieter.
     ///
-    /// Über einen Zahlungsdienst laufen ein monatliches Abo und Käufe beim selben
-    /// Anbieter unter einem Namen; als eine Gruppe ergeben sie einen Mittelwert, den
-    /// niemand zahlt.
+    /// Über einen Zahlungsdienst laufen ein monatliches Abo und Käufe beim selben Anbieter
+    /// unter einem Namen; als eine Gruppe ergeben sie einen Mittelwert, den niemand zahlt.
+    /// Oder mehrere Mobilfunkverträge beim selben Anbieter, am selben Tag gebucht.
     ///
-    /// Kern sind die Beträge, die mindestens dreimal im Monatsrhythmus wiederkehren
-    /// (Median der Abstände 25 bis 35 Tage). Dazu kommen:
-    ///
-    /// - **davor** Buchungen, die höchstens 20 % von einem Kernbetrag abweichen. Eine
-    ///   frühere Preisstufe (20 vor 23) gehört zum Abo, ein viel kleinerer Kauf nicht.
-    /// - **danach** die Fortsetzung im Rhythmus, egal zu welchem Betrag: je Schritt die
-    ///   Buchung 20 bis 40 Tage später, deren Betrag dem letzten am nächsten liegt.
-    ///   Ein Betragsfenster wäre hier falsch. Wird ein Abo deutlich
-    ///   billiger, schnitt ein 20-%-Fenster die beiden neuen Buchungen
-    ///   ab, das Abo sah zwei Monate alt aus und galt als beendet.
-    ///
-    /// Gibt es keinen Kern, bleibt die Gruppe unverändert. Nur Sammelposten (`|agg`):
-    /// Lastschriften trennt schon die IBAN oder die Vertragsnummer.
-    ///
-    /// shortcut: endet das Abo und gehen Einzelkäufe im Monatsabstand weiter, hält die
-    /// Fortsetzung sie für das Abo. Erst ändern, wenn das in echten Daten auftaucht.
+    /// Jede Serie wird ein eigener Posten. Eine Gruppe mit nur einer Serie behält ihren
+    /// Schlüssel, damit gespeicherte Zuordnungen weiter greifen; mehrere bekommen
+    /// „#Betrag" angehängt, den `canonicalKey` erhält. Ohne Serie bleibt die Gruppe,
+    /// wie sie ist. Nur Sammelposten (`|agg`): Lastschriften trennt schon die IBAN oder
+    /// die Vertragsnummer.
     static func aboAusSammelposten(
         _ gruppen: [String: [TransactionsResponse.Transaction]]
     ) -> [String: [TransactionsResponse.Transaction]] {
-        var ergebnis = gruppen
-        for (schluessel, buchungen) in gruppen where schluessel.hasSuffix("|agg") {
-            let nachBetrag = Dictionary(grouping: buchungen) { Int((abs($0.parsedAmount) * 100).rounded()) }
-            let kern = nachBetrag.filter { _, teil in
-                guard teil.count >= 3 else { return false }
-                let daten = teil.compactMap { isoFormatter.date(from: $0.bookingDate ?? $0.valueDate ?? "") }.sorted()
-                let abstaende = zip(daten, daten.dropFirst()).map { $1.timeIntervalSince($0) / 86_400 }.sorted()
-                guard !abstaende.isEmpty else { return false }
-                return (25...35).contains(abstaende[abstaende.count / 2])
-            }.keys.map { Double($0) / 100 }
-            guard !kern.isEmpty else { continue }
-            func datum(_ tx: TransactionsResponse.Transaction) -> Date? {
-                isoFormatter.date(from: tx.bookingDate ?? tx.valueDate ?? "")
+        var ergebnis: [String: [TransactionsResponse.Transaction]] = [:]
+        for (schluessel, buchungen) in gruppen {
+            guard schluessel.hasSuffix("|agg") else { ergebnis[schluessel] = buchungen; continue }
+            let serien = serienAusSammelposten(buchungen)
+            switch serien.count {
+            case 0: ergebnis[schluessel] = buchungen
+            case 1: ergebnis[schluessel] = serien[0].buchungen
+            default: for s in serien { ergebnis["\(schluessel)#\(s.kennung)"] = s.buchungen }
             }
-            var abo = buchungen.filter { tx in
-                let betrag = abs(tx.parsedAmount)
-                // Echt kleiner: 15,00 neben 12,50 liegt genau bei 20 % und ist ein Kauf.
-                return kern.contains { abs(betrag - $0) < $0 * 0.2 }
-            }
-            // Fortsetzung im Rhythmus, unabhängig vom Betrag.
-            while let letzte = abo.compactMap({ tx in datum(tx).map { (tx, $0) } }).max(by: { $0.1 < $1.1 }) {
-                let naechste = buchungen.compactMap { tx -> (TransactionsResponse.Transaction, Double)? in
-                    guard let d = datum(tx) else { return nil }
-                    let tage = d.timeIntervalSince(letzte.1) / 86_400
-                    return (20...40).contains(tage) ? (tx, tage) : nil
-                }.min { abs(abs($0.0.parsedAmount) - abs(letzte.0.parsedAmount))
-                      < abs(abs($1.0.parsedAmount) - abs(letzte.0.parsedAmount)) }
-                guard let naechste else { break }
-                abo.append(naechste.0)
-            }
-            if abo.count < buchungen.count { ergebnis[schluessel] = abo }
         }
         return ergebnis
+    }
+
+    /// Die Serien in einem Sammelposten.
+    ///
+    /// Kern einer Serie ist ein Betrag, dessen **Buchungstage** mindestens dreimal im
+    /// Monatsrhythmus liegen (Median der Abstände 25 bis 35 Tage). Gezählt werden Tage,
+    /// nicht Buchungen: Zwei Verträge zum selben Preis, am selben Tag eingezogen, ergaben
+    /// sonst Abstände von null Tagen und keinen Rhythmus. Bucht ein Betrag regelmäßig
+    /// mehrfach am Tag, sind das so viele Serien.
+    ///
+    /// Erst bekommt jede Serie ihre Kernbuchungen, dann die Ränder, und zwar höchstens
+    /// eine Buchung je Fälligkeitsfenster (Audit vom 20.11.2026). Zurück frühere
+    /// Preisstufen, vor die Fortsetzung zu einem neuen Preis. Liegen zwischen mehreren
+    /// Verträgen Einzelbeträge, zog ein Betragsfenster „irgendwann" fremde Buchungen in
+    /// einen Vertrag und zerstörte seinen Rhythmus.
+    ///
+    /// shortcut: Zwei Abos zum selben Preis an verschiedenen Tagen im Monat (etwa am 5. und
+    /// 20.) und Abos, deren Betrag auch als Einzelkauf vorkommt, ergeben keinen sauberen
+    /// Kern und erscheinen nicht. Erst angehen, wenn
+    /// ein Termin-Muster je Monatstag statt je Betrag gebraucht wird.
+    static func serienAusSammelposten(
+        _ buchungen: [TransactionsResponse.Transaction]
+    ) -> [(kennung: String, buchungen: [TransactionsResponse.Transaction])] {
+        let tage = buchungen.map { isoFormatter.date(from: $0.bookingDate ?? $0.valueDate ?? "") }
+        let cents = buchungen.map { Int((abs($0.parsedAmount) * 100).rounded()) }
+
+        func imMonatsrhythmus(_ daten: [Date]) -> Bool {
+            let einzeln = Set(daten).sorted()
+            guard einzeln.count >= 3 else { return false }
+            return imMonatstakt(zip(einzeln, einzeln.dropFirst()).map { $1.timeIntervalSince($0) / 86_400 })
+        }
+
+        var kerne: [(cent: Int, vielfach: Int)] = []
+        for betrag in Set(cents) {
+            let daten = buchungen.indices.filter { cents[$0] == betrag }.compactMap { tage[$0] }
+            guard imMonatsrhythmus(daten) else { continue }
+            let jeTag = Dictionary(grouping: daten, by: { $0 }).values.map(\.count)
+            let vielfach = Dictionary(grouping: jeTag, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? 1
+            kerne.append((betrag, vielfach))
+        }
+        guard !kerne.isEmpty else { return [] }
+
+        // Erster Durchgang: nur die Kernbuchungen. So kann die Fortsetzung einer
+        // beendeten Serie keiner anderen ihre Buchungen wegnehmen.
+        var frei = Set(buchungen.indices)
+        var serien: [(kennung: String, cent: Int, nr: Int, idx: [Int])] = []
+        for kern in kerne.sorted(by: { $0.cent > $1.cent }) {
+            for nr in 1...kern.vielfach {
+                var anTag: [Date: Int] = [:]
+                var idx: [Int] = []
+                for i in buchungen.indices where cents[i] == kern.cent {
+                    guard let d = tage[i] else { continue }
+                    anTag[d, default: 0] += 1
+                    if anTag[d] == nr { idx.append(i) }
+                }
+                guard !idx.isEmpty else { continue }
+                frei.subtract(idx)
+                serien.append((kern.vielfach > 1 ? "\(kern.cent)-\(nr)" : "\(kern.cent)", kern.cent, nr, idx))
+            }
+        }
+
+        // Zweiter Durchgang: Ränder, je Fälligkeitsfenster höchstens eine Buchung.
+        // Ein Fenster ist ein Monat (30,44 Tage) ± 7 Tage vom Nachbarn aus.
+        func imFenster(_ i: Int, vonTag d: Date, richtung: Double) -> Bool {
+            guard let t = tage[i] else { return false }
+            return abs(t.timeIntervalSince(d) / 86_400 - richtung * 30.44) <= 7
+        }
+        for s in serien.indices {
+            // Zurück: frühere Preisstufen, je Schritt höchstens 20 % Unterschied zum
+            // Nachbarn (etwa 20 → 23 → 27).
+            while let erster = serien[s].idx.compactMap({ i in tage[i].map { (i, $0) } }).min(by: { $0.1 < $1.1 }) {
+                let davor = frei.filter { i in
+                    imFenster(i, vonTag: erster.1, richtung: -1)
+                        && abs(Double(cents[i] - cents[erster.0])) < Double(cents[erster.0]) * 0.2
+                }.min { abs(cents[$0] - cents[erster.0]) < abs(cents[$1] - cents[erster.0]) }
+                guard let davor else { break }
+                serien[s].idx.append(davor)
+                frei.remove(davor)
+            }
+            // Vor: dieselbe Höhe weiter, oder ein neuer Preis, höchstens halbiert oder
+            // verdoppelt, **der im Fenster danach wiederkommt**. Ohne Wiederholung hängte
+            // die Fortsetzung Einzelkäufe an, auch an beendete Verträge.
+            while let letzte = serien[s].idx.compactMap({ i in tage[i].map { (i, $0) } }).max(by: { $0.1 < $1.1 }) {
+                let basis = Double(cents[letzte.0])
+                let imNaechsten = frei.filter { imFenster($0, vonTag: letzte.1, richtung: 1) }
+                let gleich = imNaechsten.first { cents[$0] == cents[letzte.0] }
+                let neuerPreis = imNaechsten.filter { i in
+                    guard (0.5...2.0).contains(Double(cents[i]) / basis), let d = tage[i] else { return false }
+                    return frei.contains { j in j != i && cents[j] == cents[i] && imFenster(j, vonTag: d, richtung: 1) }
+                }.min { abs(cents[$0] - cents[letzte.0]) < abs(cents[$1] - cents[letzte.0]) }
+                guard let naechste = gleich ?? neuerPreis else { break }
+                serien[s].idx.append(naechste)
+                frei.remove(naechste)
+            }
+        }
+        return serien.map { ($0.kennung, $0.idx.sorted().map { buchungen[$0] }) }
+    }
+
+    /// Liegen diese Abstände im Monatstakt, auch wenn einzelne Monate fehlen?
+    ///
+    /// Gezählt wird, wie viele Abstände nahe an einem, zwei oder drei Monaten liegen
+    /// (±5 Tage um 30,44 Tage mal k); drei Viertel müssen es sein. Der Median allein
+    /// reichte nicht: Unregelmäßig gekauftes Porto kann zufällig einen Median um 30 Tage
+    /// haben. Ein Abo mit ausgefallenen Monaten trifft dagegen jedes Fenster.
+    ///
+    /// Mindestens die Hälfte der Abstände muss **ein** Monat sein. Sonst wäre jeder
+    /// Quartalsbeitrag „monatlich mit zwei fehlenden Monaten".
+    static func imMonatstakt(_ abstaende: [Double]) -> Bool {
+        guard abstaende.count >= 2 else { return false }
+        func nahe(_ tage: Double, _ k: Int) -> Bool { abs(tage - Double(k) * 30.44) <= 5 }
+        let treffer = abstaende.filter { tage in (1...3).contains { nahe(tage, $0) } }.count
+        let einMonat = abstaende.filter { nahe($0, 1) }.count
+        return Double(treffer) >= Double(abstaende.count) * 0.75 && einMonat * 2 >= abstaende.count
     }
 
     /// Zwei Verträge beim selben Anbieter auseinanderhalten.
@@ -258,6 +338,9 @@ enum SubscriptionDetector {
     private static func customerKey(from remittance: String) -> String? {
         let patterns = [
             #"Kd\.(\d{6,12})"#,
+            // Vodafone schreibt „Kd.Nr. 15338…" mit Punkt in der Mitte. Ohne dieses Muster
+            // fielen zwei Verträge zu je 6,99 in eine Gruppe (Audit vom 20.11.2026).
+            #"Kd\.\s*Nr\.?\s*(\d{6,12})"#,
             #"KdNr\.?\s*(\d{6,12})"#,
             #"Kundennr\.?\s*(\d{6,12})"#,
             #"Vertragsnr\.?\s*(\d{6,12})"#,
@@ -313,7 +396,9 @@ enum SubscriptionDetector {
             } else {
                 let category = FixedCostsAnalyzer.categoryForMerchant(merchant)
                 if category == .telecom, let custId = customerKey(from: remittance) {
-                    key = "\(merchant)|\(custId)"
+                    // „#" vor der Kundennummer: `canonicalKey` erhält sie dann, und
+                    // „ausblenden" trifft nur diesen Vertrag, nicht jeden des Anbieters.
+                    key = "\(merchant)|#\(custId)"
                 } else {
                     let isKnown = category != .other && !istUebertrag
                     let iban = tx.creditor?.iban ?? tx.debtor?.iban ?? ""
@@ -530,7 +615,9 @@ enum SubscriptionDetector {
             intervals.append(cal.dateComponents([.day], from: dates[i - 1], to: dates[i]).day ?? 0)
         }
         let avgInterval = intervals.isEmpty ? 0.0 : Double(intervals.reduce(0, +)) / Double(intervals.count)
-        let isMonthly = avgInterval >= 25 && avgInterval <= 35
+        // Durchschnitt oder Monatstakt: Ein ausgefallener Monat verdoppelt einen Abstand
+        // und schiebt den Durchschnitt über 35 Tage. Siehe `imMonatstakt`.
+        let isMonthly = (25...35).contains(avgInterval) || imMonatstakt(intervals.map(Double.init))
 
         // Beendet heißt raus, und zwar bevor irgendeine Summe ihn mitzählt.
         if let letzte = dates.last,
@@ -552,13 +639,22 @@ enum SubscriptionDetector {
 
         var s = 3
         if transactions.count >= 3 { s += 3 }
-        if isMonthly              { s += 3 }
+        // Takt: monatlich wie bisher, sonst über dieselbe Einordnung wie die Fixkosten.
+        // Bis 2.3.1 kannte dieser Erkenner nur „monatlich" und „unregelmäßig", und ein
+        // Quartalsbeitrag zählte in der Statistik als 0. Ein Beitrag von 54 EUR alle drei
+        // Monate ist eine Monatsrücklage von 18 EUR.
+        // Vierteljährlich und jährlich gelten erst ab drei Buchungen als belegt; aus zwei
+        // Käufen im Jahresabstand soll kein Jahresabo werden.
+        let takt: PaymentFrequency = isMonthly ? .monthly
+            : FixedCostsAnalyzer.determineFrequency(dates: dates, cal: cal)
+        let taktBelegt = takt == .monthly || (takt != .irregular && transactions.count >= 3)
+        if taktBelegt             { s += 3 }
         if amountOK               { s += 2 }
         if remittanceSimilar      { s += 2 }
         if cancellationEntry != nil || isKnownSubCategory { s += 2 }
         if daySpread <= 5         { s += 1 }
         if !amountOK              { s -= 3 }
-        if !isMonthly && !intervals.isEmpty { s -= 2 }
+        if takt == .irregular && !intervals.isEmpty { s -= 2 }
         // Von der Bank bestätigte Wiederkehr wiegt schwerer als jedes abgeleitete
         // Signal — und gleicht aus, dass eine einzelne Buchung weder Intervall noch
         // Betragskonstanz belegen kann.
@@ -576,7 +672,7 @@ enum SubscriptionDetector {
             averageAmount: avgAmount,
             lastAmount: lastAmount,
             lastDate: dates.last ?? Date(),
-            cadence: isMonthly ? .monthly : .irregular,
+            cadence: taktBelegt ? takt : .irregular,
             occurrences: transactions.count,
             confidence: s,
             hasCancellationLink: cancellationEntry != nil,

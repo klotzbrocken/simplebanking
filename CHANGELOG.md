@@ -42,6 +42,16 @@
 
 ### Behoben
 
+- **„Monatl. Fixkosten" in „Abos & Verträge" stimmt mit den Zeilen überein** — die Summe zählt jetzt bestätigte Posten aus Abos, Verträgen und Verbindlichkeiten, mit dem Betrag, den die Zeile zeigt, und umgerechnet auf den Monat: ein Quartalsbeitrag von 60 EUR als 20 EUR. Vorher stand dort die Summe aller vier Reiter einschließlich „Sparen", mit Mittelwerten statt Zeilenbeträgen und ohne Umrechnung, sodass die Überträge aufs eigene Konto die Zahl anhoben. „Sparen" hat seine eigene Summe, mögliche Posten stehen als „+ X möglich" daneben. Abo-Statistik und Kalender rechnen mit denselben Beträgen.
+
+- **Ein abgerufener Dauerauftrag löschte die Historie seines Postens** — er ersetzte den erkannten Zwilling samt Buchungen, und im Abo-Kalender verschwand die Vergangenheit (ein Übertrag mit 13 Buchungen stand mit „1×" da). Termin und Betrag kommen jetzt von der Bank, die Buchungen vom Zwilling. Daueraufträge mit abgelaufenem Enddatum fallen heraus.
+
+- **Mehrere Verträge beim selben Anbieter werden getrennt** — etwa drei Mobilfunkverträge, am selben Tag eingezogen, oder mehrere Abos zwischen App-Käufen. Bei Zahlungsdiensten (PayPal, Klarna) wird jede wiederkehrende Betragsreihe ein eigener Posten, zwei Verträge zum selben Preis am selben Tag sind zwei. Kundennummern werden auch als „Kd.Nr." mit Punkt erkannt. Jeder dieser Posten lässt sich einzeln ausblenden oder verschieben; eine früher für den ganzen Anbieter gespeicherte Zuordnung gilt für alle seine Posten als Vorgabe.
+
+- **Der Rhythmus eines Abos verträgt einen fehlenden Monat** — gemessen wurde am Durchschnitt der Abstände, und ein einzelner ausgefallener Monat schob ihn über 35 Tage. Jetzt zählt, ob die Abstände bei einem, zwei oder drei Monaten liegen, und mindestens die Hälfte bei einem. Porto, unregelmäßig gekauft, wird damit kein Abo, ein Quartalsbeitrag kein Monatsabo mit Lücken. Vierteljährliche und jährliche Posten haben jetzt ihren eigenen Takt statt „unregelmäßig".
+
+- **Preisänderungen werden nur noch fortgeschrieben, wenn sie sich wiederholen** — eine Abo-Reihe übernahm im Monat nach ihrem letzten Termin den nächstbesten Betrag. Jetzt gehört ein neuer Preis erst dazu, wenn er im Monat danach wiederkommt, und je Fälligkeitsfenster höchstens eine Buchung. Vorher hingen Einzelkäufe an beendeten Verträgen.
+
 - **Geld-Alter rechnete mit falschen Beträgen** — der Adapter las die gespeicherten Beträge mit englischer Zahlschreibweise und hielt das deutsche Komma für das Ende der Zahl: „-12,34" wurde zu -12, „-0,99" zu 0, „1.234,56" zu 1,23. Er nutzt jetzt den Betragsleser, den der Rest der App längst verwendet, und rechnet centgenau. *Gefunden im Audit vom 20.11.2026.*
 
 - **Die Sparquote im Health Score zählte das Gesparte doppelt** — Gespartes ist aus den Ausgaben schon herausgerechnet und wurde trotzdem noch einmal addiert: 2.000 Einkommen, 1.500 Verbrauch, 200 in den Sparplan ergaben 35 % statt 25 %. Die Kennzahl heißt jetzt „Überschuss", denn genau das misst sie: was vom Einkommen nicht verbraucht wurde, ob angelegt oder auf dem Konto. „Geparkt" zeigt den angelegten Teil weiter getrennt.

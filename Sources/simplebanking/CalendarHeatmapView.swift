@@ -803,7 +803,9 @@ struct CalendarHeatmapView: View {
         let pairs: [(rec: TransactionRecord, tx: TransactionsResponse.Transaction)] =
             records.compactMap { rec in rec.toTransaction().map { (rec, $0) } }
         guard !pairs.isEmpty else { return [] }
-        let candidates = SubscriptionDetector.detect(in: pairs.map { $0.tx })
+        // Dieselben Posten wie „Abos & Verträge", also ohne Ausgeblendetes.
+        let candidates = Verpflichtungen.liste(buchungen: pairs.map { $0.tx }, dauerauftraege: [],
+                                               zuordnung: RecurringAssignments.current())
         let recurringFPs = Set(candidates.flatMap { $0.matchedTransactions }
             .map { TransactionRecord.fingerprint(for: $0) })
         return Set(pairs
