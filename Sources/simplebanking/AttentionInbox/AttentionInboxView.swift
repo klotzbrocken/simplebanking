@@ -6,6 +6,8 @@ struct AttentionInboxView: View {
     let cards: [AttentionCard]
     var onViewTransaction: ((String) -> Void)? = nil
     var onMarkAllRead: (() -> Void)? = nil
+    /// Setzt den Händlerfilter der Umsatzliste statt auf eine einzelne Buchung zu springen.
+    var onFilterMerchants: ((Set<String>) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -15,7 +17,7 @@ struct AttentionInboxView: View {
                 Image(systemName: cards.isEmpty ? "bell" : "bell.badge.fill")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(cards.isEmpty ? .secondary : .orange)
-                Text("Attention Inbox")
+                Text(L10n.t("Braucht Aufmerksamkeit", "Attention Inbox"))
                     .font(.headline)
                 Spacer()
                 if !cards.isEmpty {
@@ -60,7 +62,12 @@ struct AttentionInboxView: View {
                     VStack(spacing: 10) {
                         ForEach(cards) { card in
                             AttentionCardView(card: card) {
-                                if let txId = card.relatedTxId {
+                                // Eine Karte über mehrere Händler springt nicht auf eine
+                                // Buchung, sie filtert die Liste auf alle genannten.
+                                if card.type == .unknownMerchants, !card.merchants.isEmpty {
+                                    onFilterMerchants?(Set(card.merchants))
+                                    dismiss()
+                                } else if let txId = card.relatedTxId {
                                     onViewTransaction?(txId)
                                     dismiss()
                                 }

@@ -63,7 +63,7 @@ final class StandingOrderDetectionTests: XCTestCase {
             tx("2026-06-01", amount: -1150, name: "Erika Beispiel", bookingText: "DAUERAUFTRAG"),
             tx("2026-07-01", amount: -1150, name: "Erika Beispiel", bookingText: "DAUERAUFTRAG"),
         ]
-        let found = FixedCostsAnalyzer.analyze(transactions: txs)
+        let found = FixedCostsAnalyzer.analyze(transactions: txs, jetzt: stichtag("2026-07-10"))
         XCTAssertEqual(found.count, 1, "Miete per Dauerauftrag muss als Fixkosten erscheinen")
         XCTAssertEqual(found.first?.frequency, .monthly)
         XCTAssertGreaterThanOrEqual(found.first?.confidence ?? 0, 0.6,
@@ -76,7 +76,7 @@ final class StandingOrderDetectionTests: XCTestCase {
     func test_singleStandingOrder_appearsButDoesNotCountTowardLeftToPay() {
         let txs = [tx("2026-07-01", amount: -1150, name: "Erika Beispiel",
                       bookingText: "DAUERAUFTRAG")]
-        let found = FixedCostsAnalyzer.analyze(transactions: txs)
+        let found = FixedCostsAnalyzer.analyze(transactions: txs, jetzt: stichtag("2026-07-10"))
         XCTAssertEqual(found.count, 1)
         let confidence = found.first?.confidence ?? 0
         XCTAssertGreaterThanOrEqual(confidence, 0.5, "sichtbar in Fixkosten/Abos")
@@ -88,7 +88,7 @@ final class StandingOrderDetectionTests: XCTestCase {
     func test_singleOrdinaryPayment_isNotRecurring() {
         let txs = [tx("2026-07-01", amount: -1150, name: "Möbelhaus",
                       bookingText: "ÜBERWEISUNG")]
-        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: txs).isEmpty)
+        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: txs, jetzt: stichtag("2026-07-10")).isEmpty)
     }
 
     // MARK: SubscriptionDetector — „Abos & Verträge"
@@ -99,7 +99,7 @@ final class StandingOrderDetectionTests: XCTestCase {
             tx("2026-06-01", amount: -1150, name: "Erika Beispiel", bookingText: "DAUERAUFTRAG"),
             tx("2026-07-01", amount: -1150, name: "Erika Beispiel", bookingText: "DAUERAUFTRAG"),
         ]
-        let found = SubscriptionDetector.detect(in: txs)
+        let found = SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-07-10"))
         XCTAssertEqual(found.count, 1, "1150 € Miete lag über dem alten 600-€-Deckel")
         XCTAssertEqual(found.first?.averageAmount ?? 0, 1150, accuracy: 0.01)
     }
@@ -113,7 +113,7 @@ final class StandingOrderDetectionTests: XCTestCase {
             tx("2026-06-01", amount: -1200, name: "Immobilien Meier GbR", bookingText: "SEPA-LASTSCHRIFT"),
             tx("2026-07-01", amount: -1200, name: "Immobilien Meier GbR", bookingText: "SEPA-LASTSCHRIFT"),
         ]
-        XCTAssertEqual(SubscriptionDetector.detect(in: txs).count, 1)
+        XCTAssertEqual(SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-07-10")).count, 1)
     }
 
     /// Und die Gegenprobe zum Deckel: ein teurer Einmalkauf bleibt draußen.
@@ -122,7 +122,7 @@ final class StandingOrderDetectionTests: XCTestCase {
             tx("2026-06-14", amount: -2400, name: "Elektronik Grosshandel", bookingText: "KARTENZAHLUNG"),
             tx("2026-07-02", amount: -180,  name: "Elektronik Grosshandel", bookingText: "KARTENZAHLUNG"),
         ]
-        XCTAssertTrue(SubscriptionDetector.detect(in: txs).isEmpty,
+        XCTAssertTrue(SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-07-10")).isEmpty,
                       "Stark schwankende Beträge sind kein Vertrag")
     }
 }

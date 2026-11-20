@@ -175,7 +175,7 @@ final class BankgebuehrenTests: XCTestCase {
                 additionalInformation: nil, purposeCode: nil)
         }
 
-        let treffer = FixedCostsAnalyzer.analyze(transactions: txs)
+        let treffer = FixedCostsAnalyzer.analyze(transactions: txs, jetzt: stichtag("2026-08-05"))
             .filter { $0.merchant == Bankgebuehren.bezeichnung }
         XCTAssertEqual(treffer.count, 1)
         XCTAssertEqual(treffer.first?.category, .bankFees)
@@ -198,7 +198,7 @@ final class BankgebuehrenTests: XCTestCase {
                 additionalInformation: nil, purposeCode: nil)
         }
 
-        let treffer = SubscriptionDetector.detect(in: txs)
+        let treffer = SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-08-05"))
             .filter { $0.displayName == Bankgebuehren.bezeichnung }
         let eintrag = try XCTUnwrap(treffer.first, "die Gebühr fehlt in der Ansicht")
         XCTAssertEqual(treffer.count, 1)
@@ -210,14 +210,15 @@ final class BankgebuehrenTests: XCTestCase {
 
     /// Zwei Monatsbuchungen reichen — das ist der reale Fall im 60-Tage-Fenster.
     func test_zweiMonatsbuchungenErscheinenInDerAnsicht() throws {
-        let treffer = SubscriptionDetector.detect(in: gruppe(["2026-06-30", "2026-07-31"]))
+        let treffer = SubscriptionDetector.detect(in: gruppe(["2026-06-30", "2026-07-31"]),
+                                                  jetzt: stichtag("2026-08-05"))
             .filter { $0.displayName == Bankgebuehren.bezeichnung }
         XCTAssertEqual(treffer.count, 1, "im 60-Tage-Fenster gibt es nicht mehr")
     }
 
     /// Zwei Buchungen derselben Woche dagegen nicht — dort fehlt der Rhythmus.
     func test_ohneRhythmusKeinEintrag() {
-        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: gruppe(["2026-07-28", "2026-07-31"]))
+        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: gruppe(["2026-07-28", "2026-07-31"]), jetzt: stichtag("2026-08-05"))
             .filter { $0.merchant == Bankgebuehren.bezeichnung }.isEmpty)
     }
 }

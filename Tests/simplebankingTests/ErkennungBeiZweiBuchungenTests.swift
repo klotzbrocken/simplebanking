@@ -25,7 +25,7 @@ final class ErkennungBeiZweiBuchungenTests: XCTestCase {
 
     private func erkannt(_ a: Double, _ b: Double, name: String = "Irgendwer") -> [RecurringPayment] {
         FixedCostsAnalyzer.analyze(transactions: [buchung("2026-08-09", a, empfaenger: name),
-                                                  buchung("2026-09-09", b, empfaenger: name)])
+                                                  buchung("2026-09-09", b, empfaenger: name)], jetzt: stichtag("2026-09-15"))
     }
 
     // MARK: - Was nicht mehr durchgeht
@@ -100,6 +100,6 @@ final class ErkennungBeiZweiBuchungenTests: XCTestCase {
         let tx = [buchung("2026-07-09", 100, empfaenger: "Irgendwer"),
                   buchung("2026-08-09", 125, empfaenger: "Irgendwer"),
                   buchung("2026-09-09", 115, empfaenger: "Irgendwer")]
-        XCTAssertEqual(FixedCostsAnalyzer.analyze(transactions: tx).count, 1)
+        XCTAssertEqual(FixedCostsAnalyzer.analyze(transactions: tx, jetzt: stichtag("2026-09-15")).count, 1)
     }
 }

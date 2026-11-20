@@ -135,7 +135,8 @@ enum SubscriptionDetector {
     /// - Parameter bankname: Anzeigename des Kontos — nur nötig, wenn eine Entgeltbuchung
     ///   doch einen Empfänger trägt. Siehe `Bankgebuehren`.
     static func detect(in transactions: [TransactionsResponse.Transaction],
-                       bankname: String? = nil) -> [SubscriptionCandidate] {
+                       bankname: String? = nil,
+                       jetzt: Date = Date()) -> [SubscriptionCandidate] {
         let expenses = transactions.filter { tx in
             guard tx.parsedAmount < 0 else { return false }
             let rem = (tx.remittanceInformation ?? []).joined(separator: " ").lowercased()
@@ -185,7 +186,7 @@ enum SubscriptionDetector {
         }
 
         return grouped
-            .compactMap { scoreGroup(merchantKey: $0.key, transactions: $0.value) }
+            .compactMap { scoreGroup(merchantKey: $0.key, transactions: $0.value, jetzt: jetzt) }
             .filter { $0.confidence >= 7 }
             .sorted { $0.averageAmount > $1.averageAmount }
     }
@@ -265,7 +266,30 @@ enum SubscriptionDetector {
         return stufen * 2 <= betraege.count
     }
 
-    private static func scoreGroup(merchantKey: String, transactions: [TransactionsResponse.Transaction]) -> SubscriptionCandidate? {
+    /// Ist der Posten beendet?
+    ///
+    /// Ein Abo, das zwei Zahlungsabstände lang nicht mehr gebucht wurde, läuft nicht
+    /// mehr. Gemeldet am 19.11.2026: ein gekündigter Dienst stand Monat für Monat
+    /// weiter in „Abos & Verträge" und zählte in jeder Summe mit, weil die Erkennung
+    /// nur auf die Vergangenheit sieht und nie fragt, ob seitdem etwas gekommen ist.
+    ///
+    /// Gemessen wird am **eigenen** Rhythmus, nicht an zwei Kalendermonaten: Ein
+    /// Jahresbeitrag ist nach vier Monaten Stille nicht beendet, sondern pünktlich.
+    /// Die Untergrenze von 62 Tagen sorgt dafür, dass ein monatlicher Posten erst nach
+    /// **zwei** ausgefallenen Buchungen verschwindet, nicht schon beim ersten
+    /// verspäteten Einzug.
+    static func istBeendet(letzteBuchung: Date,
+                           abstandTage: Double,
+                           jetzt: Date,
+                           kalender: Calendar = Calendar(identifier: .gregorian)) -> Bool {
+        let vergangen = kalender.dateComponents([.day], from: letzteBuchung, to: jetzt).day ?? 0
+        let abstand = abstandTage > 0 ? abstandTage : 31
+        return Double(vergangen) > max(2 * abstand, 62)
+    }
+
+    private static func scoreGroup(merchantKey: String,
+                                   transactions: [TransactionsResponse.Transaction],
+                                   jetzt: Date) -> SubscriptionCandidate? {
         // Dauerauftrag: die Bank bestätigt die Wiederkehr. Nur dann genügt EINE
         // Buchung — die Zwei-Buchungen-Regel ist sonst das einzige, was einen
         // beliebigen Einmalkauf davon abhält, als Abo zu gelten.
@@ -358,6 +382,10 @@ enum SubscriptionDetector {
         }
         let avgInterval = intervals.isEmpty ? 0.0 : Double(intervals.reduce(0, +)) / Double(intervals.count)
         let isMonthly = avgInterval >= 25 && avgInterval <= 35
+
+        // Beendet heißt raus, und zwar bevor irgendeine Summe ihn mitzählt.
+        if let letzte = dates.last,
+           istBeendet(letzteBuchung: letzte, abstandTage: avgInterval, jetzt: jetzt) { return nil }
 
         let daysOfMonth = dates.map { cal.component(.day, from: $0) }
         let daySpread = (daysOfMonth.max() ?? 0) - (daysOfMonth.min() ?? 0)

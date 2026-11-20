@@ -83,7 +83,7 @@ final class DurchlaufpostenTests: XCTestCase {
                           zweck: "1052577253184/PP.6847.PP/. , Ihr Einkauf bei "),
                   buchung("2026-09-09", 609.59, empfaenger: "PayPal Europe",
                           zweck: "1052917197617/PP.6847.PP/. , Ihr Einkauf bei ")]
-        let gefunden = FixedCostsAnalyzer.analyze(transactions: tx)
+        let gefunden = FixedCostsAnalyzer.analyze(transactions: tx, jetzt: stichtag("2026-09-15"))
         XCTAssertTrue(gefunden.isEmpty,
                       "gefunden: \(gefunden.map { "\($0.merchant) \($0.averageAmount)" })")
     }
@@ -95,7 +95,7 @@ final class DurchlaufpostenTests: XCTestCase {
         let tx = [buchung("2026-07-09", 49.99, empfaenger: "PayPal Europe", zweck: "PP.6847.PP/. , Ihr Einkauf bei "),
                   buchung("2026-08-09", 49.99, empfaenger: "PayPal Europe", zweck: "PP.6847.PP/. , Ihr Einkauf bei "),
                   buchung("2026-09-09", 49.99, empfaenger: "PayPal Europe", zweck: "PP.6847.PP/. , Ihr Einkauf bei ")]
-        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: tx).isEmpty)
+        XCTAssertTrue(FixedCostsAnalyzer.analyze(transactions: tx, jetzt: stichtag("2026-09-15")).isEmpty)
     }
 
     /// Gegenprobe am Analysepfad: Steht der Shop im Verwendungszweck, bleibt der Posten.
@@ -105,7 +105,7 @@ final class DurchlaufpostenTests: XCTestCase {
                           zweck: "1052072486374/PP.6847.PP/. Google, Ihr Einkauf bei Google"),
                   buchung("2026-09-03", 27.99, empfaenger: "PayPal Europe",
                           zweck: "1052763383687/PP.6847.PP/. Google, Ihr Einkauf bei Google")]
-        let gefunden = FixedCostsAnalyzer.analyze(transactions: tx)
+        let gefunden = FixedCostsAnalyzer.analyze(transactions: tx, jetzt: stichtag("2026-09-15"))
         XCTAssertEqual(gefunden.count, 1, "der erkannte Shop muss bleiben")
         XCTAssertFalse(gefunden.first.map { FixedCostsAnalyzer.istDurchlaufposten($0.merchant) } ?? true)
     }

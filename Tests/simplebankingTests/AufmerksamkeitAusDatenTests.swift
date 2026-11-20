@@ -221,3 +221,41 @@ final class AufmerksamkeitSnoozeTests: XCTestCase {
         XCTAssertEqual(Set(neu.keys), ["neu"])
     }
 }
+
+// MARK: - Eine Buchung, eine Karte
+//
+// Gemeldet am 19.11.2026 aus dem laufenden Programm: Telekom stand als „Neue
+// Lastschrift" **und** als „Erster Einkauf" nebeneinander, 6,96 EUR, 18.11., beide
+// Male dieselbe Buchung. Bei fünf Plätzen kostet das einen anderen Hinweis.
+
+final class AufmerksamkeitEntdopplungTests: XCTestCase {
+
+    private func lastschrift(_ name: String, iban: String) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: "2026-11-18", valueDate: "2026-11-18", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-6,96"),
+            creditor: TransactionsResponse.Party(name: name, fullName: name, iban: iban, bic: nil),
+            debtor: nil, remittanceInformation: ["Rechnung"],
+            additionalInformation: "SEPA LASTSCHRIFT", purposeCode: nil)
+    }
+
+    func test_neuerHaendlerSchweigtWennDieLastschriftSchonMeldet() {
+        let tx = lastschrift("Telekom", iban: "DE07512108001095000911")
+
+        let ohne = AttentionInboxDetector.detectNewMerchant(recent: [tx], knownMerchants: [])
+        XCTAssertEqual(ohne.count, 1, "ohne Entdopplung meldet er")
+
+        let mit = AttentionInboxDetector.detectNewMerchant(
+            recent: [tx], knownMerchants: [], bereitsGemeldet: ["Telekom"])
+        XCTAssertTrue(mit.isEmpty)
+    }
+
+    /// Ein anderer Händler bleibt unberührt.
+    func test_andereHaendlerMeldenWeiter() {
+        let karten = AttentionInboxDetector.detectNewMerchant(
+            recent: [lastschrift("Anthropic", iban: "DE02120300000000202051")],
+            knownMerchants: [], bereitsGemeldet: ["Telekom"])
+        XCTAssertEqual(karten.count, 1)
+        XCTAssertEqual(karten.first?.merchants, ["Anthropic"])
+    }
+}
