@@ -166,6 +166,15 @@ final class TransactionsViewModel: ObservableObject {
         didSet { applyCurrentFilter(resetPage: true) }
     }
 
+    /// Händler aus der Aufmerksamkeitsliste, `nil` = alle.
+    ///
+    /// Dritte Größe aus demselben Grund wie `kategorieFilter`: „diese vier Händler" ist
+    /// eine Eigenschaft der Buchung, kein Buchungstyp. Und über die Suche geht es nicht,
+    /// deren Textbegriffe sind **und**-verknüpft; vier Namen zusammen träfen nichts.
+    @Published var haendlerFilter: Set<String>? = nil {
+        didSet { applyCurrentFilter(resetPage: true) }
+    }
+
     var isUnifiedMode: Bool {
         // Unified bezieht sich nur auf ECHTE Konten — eBon-Slots (REWE/dm) zählen
         // nicht. Erst ab 2 echten Konten ist die Übersicht sinnvoll.
@@ -308,6 +317,11 @@ final class TransactionsViewModel: ObservableObject {
         // Step 3: Kategorie aus der Seitenleiste
         if let kategorie = kategorieFilter {
             base = base.filter { TransactionCategorizer.category(for: $0) == kategorie }
+        }
+
+        // Step 4: Händler aus der Aufmerksamkeitsliste
+        if let haendler = haendlerFilter, !haendler.isEmpty {
+            base = base.filter { haendler.contains(MerchantResolver.resolve(transaction: $0).effectiveMerchant) }
         }
 
         filteredTransactions = base

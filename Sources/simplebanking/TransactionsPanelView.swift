@@ -423,6 +423,65 @@ private struct TransactionsPanelView: View {
     /// Flag-Toggle, Note-Edit) geht durch `upsert()`/`set*()`-Methoden, die alle
     /// `updated_at` bumpen. Damit ändert sich die Signature bei wirklich jedem
     /// fachlich relevanten Input-Wechsel, nicht nur bei Count/Datum.
+    /// Eigene Eigenschaft statt im Sheet-Aufruf: Die Kette der `.sheet`-Modifier an
+    /// dieser Ansicht ist lang genug, dass der Typprüfer sonst aufgibt.
+    private var aufmerksamkeitsFenster: some View {
+        AttentionInboxView(
+            cards: attentionCards,
+            onViewTransaction: { fingerprint in
+                showAttentionInbox = false
+                // Delay scroll until the sheet dismiss animation settles; otherwise the
+                // ScrollViewProxy change fires while the list is still reloading and the
+                // target row isn't yet rendered on the new page.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    if let stableId = vm.jumpToTransaction(matchingFingerprint: fingerprint) {
+                        scrollTarget = ScrollTarget(id: stableId, nonce: UUID())
+                    }
+                }
+            },
+            onMarkAllRead: {
+                saveSnoozedCards(attentionCards)
+                attentionCards = []
+            },
+            onFilterMerchants: { haendler in
+                showAttentionInbox = false
+                vm.haendlerFilter = haendler
+            })
+    }
+
+    /// Läuft gerade irgendeine Einschränkung auf der Liste?
+    private var zeigtFilterleiste: Bool {
+        vm.isSearchActive || vm.activeFilter != .all
+            || vm.kategorieFilter != nil || vm.haendlerFilter != nil
+    }
+
+    /// Der Händlerfilter aus der Aufmerksamkeitsliste als Chip mit X.
+    ///
+    /// Ohne ihn sässe der Nutzer fest: Gesetzt wird der Filter aus der
+    /// Aufmerksamkeitsliste heraus, und die ist in dem Moment schon zu.
+    /// Eigene Eigenschaft, weil der Typprüfer am gewachsenen `HStack` abbrach.
+    @ViewBuilder
+    private var haendlerChip: some View {
+        if let haendler = vm.haendlerFilter {
+            let themedChip = themed
+            Text(verbatim: "· \(haendler.count) Händler")
+                .font(ThemeFonts.rowBody(size: 12, lofiSize: 14))
+                .textCase(ThemeChrome.textCase)
+                .foregroundColor(themedChip ? Color.themedInk.opacity(0.85) : Color.secondary)
+            Button(action: { vm.haendlerFilter = nil }) {
+                if ThemeChrome.glyphControls {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(themedChip ? Color.themedControlInk : Color.secondary)
+                } else {
+                    BTXTextControl(text: "X", size: 13)
+                }
+            }
+            .buttonStyle(PlainButtonStyle())
+            .beschriftet(L10n.t("Händlerfilter aufheben", "Clear merchant filter"))
+        }
+    }
+
     private func computeAttentionSignature() -> String {
         let isDemoMode = demoMode
         let isUnified = vm.isUnifiedMode
@@ -2291,7 +2350,7 @@ private struct TransactionsPanelView: View {
                 .padding(.bottom, 8)
             }
 
-            if !receiptActive && (vm.isSearchActive || vm.activeFilter != .all || vm.kategorieFilter != nil) {
+            if !receiptActive && zeigtFilterleiste {
                 HStack(spacing: 6) {
                     Text("\(vm.filteredTransactions.count) Ergebnisse")
                         .font(ThemeFonts.rowBody(size: 12, weight: .semibold, lofiSize: 14))
@@ -2317,6 +2376,7 @@ private struct TransactionsPanelView: View {
                         .buttonStyle(PlainButtonStyle())
                         .beschriftet(L10n.t("Kategoriefilter aufheben", "Clear category filter"))
                     }
+                    haendlerChip
                     if vm.activeFilter != .all {
                         Text("· \(vm.activeFilter.label)")
                             .font(ThemeFonts.rowBody(size: 12, lofiSize: 14))
@@ -3017,22 +3077,7 @@ private struct TransactionsPanelView: View {
                 isInfiniteLoadingMore = false
             }
         }
-        .sheet(isPresented: $showAttentionInbox) {
-            AttentionInboxView(cards: attentionCards, onViewTransaction: { fingerprint in
-                showAttentionInbox = false
-                // Delay scroll until the sheet dismiss animation settles; otherwise the
-                // ScrollViewProxy change fires while the list is still reloading and the
-                // target row isn't yet rendered on the new page.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    if let stableId = vm.jumpToTransaction(matchingFingerprint: fingerprint) {
-                        scrollTarget = ScrollTarget(id: stableId, nonce: UUID())
-                    }
-                }
-            }, onMarkAllRead: {
-                saveSnoozedCards(attentionCards)
-                attentionCards = []
-            })
-        }
+        .sheet(isPresented: $showAttentionInbox) { aufmerksamkeitsFenster }
 
         .onChange(of: showAttentionInbox) { isShown in
             if isShown { recomputeAttentionInbox() }

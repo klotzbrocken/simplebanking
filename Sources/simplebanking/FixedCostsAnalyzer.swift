@@ -107,7 +107,8 @@ enum FixedCostsAnalyzer {
     ///   doch einen Empfänger trägt — dann muss er zur Bank passen. Ohne Angabe bleiben
     ///   solche Buchungen draußen, was die vorsichtigere Annahme ist.
     static func analyze(transactions: [TransactionsResponse.Transaction],
-                        bankname: String? = nil) -> [RecurringPayment] {
+                        bankname: String? = nil,
+                        jetzt: Date = Date()) -> [RecurringPayment] {
         // Only analyze expenses (negative amounts)
         //
         // Überträge auf eigene Konten fliegen raus: Ein monatlicher Dauerauftrag von
@@ -168,7 +169,7 @@ enum FixedCostsAnalyzer {
             // Beträge, verschiedene Termine. Daraus eine Fixkostenposition zu bilden
             // ist immer falsch, egal wie gleichmäßig die Beträge zufällig aussehen.
             if istDurchlaufposten(merchant) { continue }
-            if let payment = analyzeRecurrence(merchant: merchant, groupKey: groupKey, transactions: txList) {
+            if let payment = analyzeRecurrence(merchant: merchant, groupKey: groupKey, transactions: txList, jetzt: jetzt) {
                 recurring.append(payment)
             }
         }
@@ -408,7 +409,10 @@ enum FixedCostsAnalyzer {
     
     // MARK: - Recurrence Analysis
     
-    private static func analyzeRecurrence(merchant: String, groupKey: String, transactions: [TransactionsResponse.Transaction]) -> RecurringPayment? {
+    private static func analyzeRecurrence(merchant: String,
+                                         groupKey: String,
+                                         transactions: [TransactionsResponse.Transaction],
+                                         jetzt: Date) -> RecurringPayment? {
         // Known services (Netflix, Spotify, Telekom, etc.) dürfen nur die
         // Amplitudenschwelle lockern — die Recurrence-Evidenz (2 Buchungen in
         // 2 distinct months) gilt für alle, sonst landen Einmalkäufe bei
@@ -430,6 +434,10 @@ enum FixedCostsAnalyzer {
         // geratene Frequenz verändert damit keine Geldsumme.
         if isStandingOrder && transactions.count == 1 {
             guard let only = transactions.first else { return nil }
+            // Ein Dauerauftrag, der seit Monaten nichts mehr bucht, ist abgelaufen.
+            if let letzte = date(only),
+               SubscriptionDetector.istBeendet(letzteBuchung: letzte, abstandTage: 0,
+                                               jetzt: jetzt) { return nil }
             return RecurringPayment(
                 merchant: merchant,
                 groupKey: groupKey,
@@ -447,6 +455,22 @@ enum FixedCostsAnalyzer {
         guard transactions.count >= 2 else { return nil }
 
         let cal = Calendar(identifier: .gregorian)
+
+        // Beendet heißt raus. Dieselbe Regel wie in „Abos & Verträge"
+        // (`SubscriptionDetector.istBeendet`) und absichtlich nicht nachgebaut: Zwei
+        // Fassungen derselben Schwelle laufen auseinander, und dann steht ein Posten
+        // in der einen Ansicht und in der anderen nicht.
+        let sortierteDaten = transactions.compactMap { date($0) }.sorted()
+        if let letzte = sortierteDaten.last {
+            let abstaende = zip(sortierteDaten, sortierteDaten.dropFirst()).map {
+                Double(cal.dateComponents([.day], from: $0, to: $1).day ?? 0)
+            }
+            let mittlererAbstand = abstaende.isEmpty
+                ? 0 : abstaende.reduce(0, +) / Double(abstaende.count)
+            if SubscriptionDetector.istBeendet(letzteBuchung: letzte,
+                                               abstandTage: mittlererAbstand,
+                                               jetzt: jetzt) { return nil }
+        }
 
         // Get amounts and dates
         let amounts = transactions.map { abs(amt($0)) }

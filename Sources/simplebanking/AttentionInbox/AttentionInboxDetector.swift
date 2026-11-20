@@ -38,6 +38,11 @@ struct AttentionCard: Identifiable {
     let detail: String           // Betrag oder Datum als Anzeigetext
     let relatedTxId: String?     // fingerprint für "Ansehen"-Aktion
     let snoozeKey: String        // stabiler Key für Snooze-Persistenz (nicht der Titel)
+
+    /// Die Händler, um die es geht. Zwei Aufgaben: Sie halten doppelte Meldungen
+    /// derselben Buchung auseinander (siehe `analyze`), und bei `unknownMerchants`
+    /// setzt „Ansehen" daraus den Filter der Umsatzliste.
+    var merchants: [String] = []
 }
 
 // MARK: - „Gelesen" mit Verfall
@@ -117,8 +122,14 @@ enum AttentionInboxDetector {
         cards += detectDuplicates(recent: recentExpenses7)
         cards += detectSubscriptionIncrease(history: history)
         cards += detectUnusualExpense(recent: recentExpenses7, history: historyExpenses)
-        cards += detectNewDirectDebit(recent: recentExpenses14, history: historyExpenses)
-        cards += detectNewMerchant(recent: recentExpenses14, knownMerchants: knownMerchants)
+        // Eine Buchung, zwei Karten: Telekom stand am 19.11.2026 im laufenden Programm
+        // als „Neue Lastschrift" **und** als „Erster Einkauf" nebeneinander, gleicher
+        // Betrag, gleicher Tag. Bei fünf Plätzen kostet das einen anderen Hinweis. Die
+        // Lastschrift ist die stärkere Aussage, sie deutet auf etwas Wiederkehrendes.
+        let lastschriftKarten = detectNewDirectDebit(recent: recentExpenses14, history: historyExpenses)
+        cards += lastschriftKarten
+        cards += detectNewMerchant(recent: recentExpenses14, knownMerchants: knownMerchants,
+                                   bereitsGemeldet: Set(lastschriftKarten.flatMap(\.merchants)))
         cards += detectCategorySpike(recent: recent.filter { txDate($0) >= cutoff30 && txAmount($0) < 0 }, history: historyExpenses)
         cards += detectUnknownMerchants(history: historyExpenses)
 
@@ -312,7 +323,8 @@ enum AttentionInboxDetector {
             body: "\(share) % von \(formatAmount(total)) ohne Kategorie gehen an \(leading.joined(separator: ", ")). Eine Regel je Händler ordnet sie dauerhaft zu.",
             detail: formatAmount(covered) + " von \(formatAmount(total))",
             relatedTxId: newest[top].map { TransactionRecord.fingerprint(for: $0) },
-            snoozeKey: "unknown-merchants:\(leading.joined(separator: "|"))"
+            snoozeKey: "unknown-merchants:\(leading.joined(separator: "|"))",
+            merchants: leading
         )]
     }
 
@@ -383,23 +395,26 @@ enum AttentionInboxDetector {
                 body: "Diese IBAN hat bisher noch keine Lastschrift eingezogen.",
                 detail: formatAmount(amount) + " · \(tx.bookingDate ?? "")",
                 relatedTxId: TransactionRecord.fingerprint(for: tx),
-                snoozeKey: "new-debit:\(iban)"
+                snoozeKey: "new-debit:\(iban)",
+                merchants: [name]
             ))
         }
         return Array(cards.prefix(2))
     }
 
     /// C: Neuer Händler
-    private static func detectNewMerchant(
+    internal static func detectNewMerchant(
         recent: [TransactionsResponse.Transaction],
-        knownMerchants: Set<String>
+        knownMerchants: Set<String>,
+        bereitsGemeldet: Set<String> = []
     ) -> [AttentionCard] {
         var seen  = Set<String>()
         var cards: [AttentionCard] = []
         for tx in recent {
             let name = canonicalMerchant(tx)
             guard !name.isEmpty, name != "Unbekannt", name != "Bargeldabhebung" else { continue }
-            guard !knownMerchants.contains(name), !seen.contains(name) else { continue }
+            guard !knownMerchants.contains(name), !seen.contains(name),
+                  !bereitsGemeldet.contains(name) else { continue }
             seen.insert(name)
             let amount = abs(txAmount(tx))
             cards.append(AttentionCard(
@@ -409,7 +424,8 @@ enum AttentionInboxDetector {
                 body: "Dieser Händler ist in deiner bisherigen Transaktionshistorie neu.",
                 detail: formatAmount(amount) + " · \(tx.bookingDate ?? "")",
                 relatedTxId: TransactionRecord.fingerprint(for: tx),
-                snoozeKey: "new-merchant:\(name)"
+                snoozeKey: "new-merchant:\(name)",
+                merchants: [name]
             ))
         }
         return Array(cards.prefix(2))
