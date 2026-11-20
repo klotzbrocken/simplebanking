@@ -18,7 +18,16 @@ enum Verpflichtungen {
         bankname: String? = nil,
         jetzt: Date = Date()
     ) -> [SubscriptionCandidate] {
-        zusammenfuehren(erkannt: SubscriptionDetector.detect(in: buchungen, bankname: bankname, jetzt: jetzt),
+        // Erst den Kontoinhaber aus diesen Buchungen lernen. Ob ein Übertrag aufs eigene
+        // Konto außerhalb der App als solcher erkannt wird, hängt am Namen, und den kennt
+        // das Register sonst erst nach dem nächsten Abruf (gemessen am 20.11.2026: ein
+        // Broker-Dauerauftrag unter Abos statt Sparen).
+        OwnPartyRegistry.sicherstellenGefuellt()
+        for tx in buchungen where tx.parsedAmount < 0 {
+            OwnPartyRegistry.lerneInhaber(ausAusgabe: tx.parsedAmount, debtorName: tx.debtor?.name,
+                                          debtorIban: tx.debtor?.iban)
+        }
+        return zusammenfuehren(erkannt: SubscriptionDetector.detect(in: buchungen, bankname: bankname, jetzt: jetzt),
                         dauerauftraege: dauerauftraege, zuordnung: zuordnung, jetzt: jetzt)
     }
 

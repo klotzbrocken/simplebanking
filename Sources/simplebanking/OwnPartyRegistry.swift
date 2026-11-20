@@ -34,7 +34,26 @@ enum OwnPartyRegistry {
     /// Dabei steht der Name in **jeder eigenen Ausgabe**: Dort sind wir der Debtor.
     /// Getrennt von `eintraege` gehalten, damit `ersetzen` (Slot-Liste als Wahrheit)
     /// das Gelernte nicht bei jedem Slot-Wechsel wegwirft.
-    nonisolated(unsafe) private static var gelernteInhaber: Set<String> = []
+    ///
+    /// **Gespeichert**, nicht nur im Speicher: Bis 2.3.1 begann jeder Programmstart mit
+    /// einem leeren Satz, und bis zum nächsten Abruf galt ein Übertrag auf ein eigenes
+    /// Konto außerhalb der App als fremde Zahlung. Gemessen am 20.11.2026: Nach einem
+    /// Neustart stand der Dauerauftrag an einen Broker als „Maik Klotz" unter Abos statt
+    /// unter Sparen, und „Fixkosten offen" lag 200 EUR zu hoch.
+    nonisolated(unsafe) private static var gelernteInhaber: Set<String> =
+        Set(speicher.stringArray(forKey: speicherschluessel) ?? [])
+
+    private static let speicherschluessel = "ownParty.gelernteInhaber"
+
+    /// Im Testlauf eine Wegwerf-Domain, dasselbe Muster wie `TransactionCategorizer.defaults`.
+    nonisolated(unsafe) private static let speicher: UserDefaults = {
+        let name = "simplebanking.tests.eigenepartei"
+        if NSClassFromString("XCTestCase") != nil, let sandkasten = UserDefaults(suiteName: name) {
+            sandkasten.removePersistentDomain(forName: name)
+            return sandkasten
+        }
+        return .standard
+    }()
 
     /// Trägt ein Konto ein. Mehrfachaufruf überschreibt — die Slot-Liste ist die Wahrheit.
     static func registrieren(slotId: String, iban: String?, inhaber: String?) {
@@ -54,6 +73,7 @@ enum OwnPartyRegistry {
         sperre.lock(); defer { sperre.unlock() }
         eintraege = [:]
         gelernteInhaber = []
+        speicher.removeObject(forKey: speicherschluessel)
     }
 
     /// Lernt den Kontoinhaber aus einer eigenen **Ausgabe**: Dort sind wir der Debtor.
@@ -67,7 +87,10 @@ enum OwnPartyRegistry {
         else { return }
         sperre.lock(); defer { sperre.unlock() }
         guard eintraege.values.contains(where: { $0.iban == iban }) else { return }
-        gelernteInhaber.insert(name)
+        // Nur bei einem neuen Namen schreiben; das passiert einmal, nicht je Buchung.
+        if gelernteInhaber.insert(name).inserted {
+            speicher.set(gelernteInhaber.sorted(), forKey: speicherschluessel)
+        }
     }
 
     /// Füllt das Register notfalls selbst aus den gespeicherten Slots.

@@ -194,4 +194,33 @@ final class VerpflichtungenTests: XCTestCase {
             zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
         XCTAssertEqual(o.kosten, 0)
     }
+
+    // MARK: Kontoinhaber nach einem Neustart
+
+    /// Gemessen am 20.11.2026 an der laufenden App: Nach einem Neustart kannte das
+    /// Register nur die IBANs der eigenen Konten, nicht den Namen. Der Dauerauftrag an
+    /// einen Broker (IBAN kein Konto in der App) stand deshalb als „Maik Klotz" unter Abos.
+    /// Die Liste lernt den Namen jetzt aus den Buchungen, die sie ohnehin bekommt.
+    func test_listeLerntDenKontoinhaberSelbst() throws {
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: "DE83460500010001808336", inhaber: nil)])
+        defer { OwnPartyRegistry.leeren() }
+
+        func zahlung(_ datum: String) -> TransactionsResponse.Transaction {
+            TransactionsResponse.Transaction(
+                bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+                amount: TransactionsResponse.Amount(currency: "EUR", amount: "-200,00"),
+                creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                     iban: "DE22110101015694035121", bic: nil),
+                debtor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                   iban: "DE83460500010001808336", bic: nil),
+                remittanceInformation: ["BISON App"], additionalInformation: nil, purposeCode: nil)
+        }
+        let buchungen = ["2026-08-02", "2026-09-02", "2026-10-02", "2026-11-02"].map(zahlung)
+        let k = try XCTUnwrap(Verpflichtungen.liste(buchungen: buchungen, dauerauftraege: [],
+                                                   zuordnung: RecurringAssignments.decode(""),
+                                                   jetzt: stichtag("2026-11-20")).first)
+        XCTAssertTrue(k.istUmbuchung)
+        XCTAssertEqual(k.defaultTab, .sparen)
+        XCTAssertEqual(k.displayName, "BISON")
+    }
 }
