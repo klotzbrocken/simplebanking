@@ -297,6 +297,49 @@ enum SubscriptionDetector {
         return Double(treffer) >= Double(abstaende.count) * 0.75 && einMonat * 2 >= abstaende.count
     }
 
+    /// Gruppen unter demselben SEPA-Mandat, aber mit verschiedenen Empfängernamen.
+    ///
+    /// Audit-Gegencheck b11c407: Die Künstlersozialkasse buchte als „Kuenstlersozialkasse"
+    /// und als „Künstlersozialkasse bei der …", beide unter demselben Paar aus
+    /// Gläubiger-ID und Mandatsreferenz. Zwei Gruppen, und die Historie zeigte drei von elf
+    /// Abbuchungen.
+    ///
+    /// Nie Sammelposten: PayPal und Klarna ziehen über **ein** Mandat für alle Händler ein
+    /// (gemessen am 20.11.2026: Formel Skin, Ionos, Uber und Samsung landeten sonst unter
+    /// einem Namen). Und der Name muss im ersten Wort übereinstimmen.
+    ///
+    /// Vereint werden nur Gruppen, die **genau dieses eine** Mandat tragen. Nach dem Mandat
+    /// zu gruppieren hieße, Buchungen ohne Mandat (ältere Abrufe) abzutrennen; das zerriss
+    /// am 19.11.2026 jeden Posten in alt und neu. Die größte Gruppe gibt den Schlüssel.
+    static func gleichesMandatVereint(
+        _ gruppen: [String: [TransactionsResponse.Transaction]]
+    ) -> [String: [TransactionsResponse.Transaction]] {
+        // Erstes Wort des Namens, Umlaute gefaltet: „Künstlersozialkasse bei der …" und
+        // „Kuenstlersozialkasse" sind dann gleich, „Formel Skin" und „Anthropic" nicht.
+        func erstesWort(_ schluessel: String) -> String {
+            let name = schluessel.prefix(while: { $0 != "|" && $0 != "#" }).lowercased()
+                .replacingOccurrences(of: "ä", with: "ae").replacingOccurrences(of: "ö", with: "oe")
+                .replacingOccurrences(of: "ü", with: "ue").replacingOccurrences(of: "ß", with: "ss")
+            return String(name.split(whereSeparator: { !$0.isLetter }).first ?? "")
+        }
+        var nachMandat: [String: [String]] = [:]
+        for (schluessel, buchungen) in gruppen where !schluessel.hasSuffix("|agg") {
+            let mandate = Set(buchungen.compactMap(mandatsschluessel))
+            if mandate.count == 1, let m = mandate.first {
+                nachMandat["\(m)|\(erstesWort(schluessel))", default: []].append(schluessel)
+            }
+        }
+        var ergebnis = gruppen
+        for schluessel in nachMandat.values where schluessel.count > 1 {
+            let sortiert = schluessel.sorted { (gruppen[$0]?.count ?? 0, $1) > (gruppen[$1]?.count ?? 0, $0) }
+            guard let ziel = sortiert.first else { continue }
+            for weitere in sortiert.dropFirst() {
+                ergebnis[ziel, default: []] += ergebnis.removeValue(forKey: weitere) ?? []
+            }
+        }
+        return ergebnis
+    }
+
     /// Ein Dauerauftrag zwischen Einzelüberweisungen an denselben Empfänger.
     ///
     /// Audit-Gegencheck b11c407: 11 Buchungen über 1.500 EUR per Dauerauftrag, dazu drei
@@ -467,6 +510,7 @@ enum SubscriptionDetector {
             grouped[key, default: []].append(tx)
         }
 
+        grouped = gleichesMandatVereint(grouped)
         grouped = nachBuchungsartGeteilt(grouped)
         grouped = nachVertragsnummerGeteilt(grouped)
         grouped = aboAusSammelposten(grouped)

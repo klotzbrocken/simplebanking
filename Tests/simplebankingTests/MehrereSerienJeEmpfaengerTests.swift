@@ -118,4 +118,33 @@ final class MehrereSerienJeEmpfaengerTests: XCTestCase {
         XCTAssertEqual(posten.occurrences, 8)
         XCTAssertNotNil(posten.preisaenderung)
     }
+
+    /// Künstlersozialkasse: zwei Schreibweisen, dasselbe Mandat. Vorher zwei Gruppen und
+    /// in der Historie drei von elf Abbuchungen.
+    func test_gleichesMandatVerschiedeneNamen() throws {
+        let a = ["2026-02-05", "2026-03-05", "2026-04-07", "2026-05-05", "2026-06-05"].map {
+            zahlung($0, 847.71, an: "Künstlersozialkasse bei der", art: "Lastschrift", mandat: "KSK-1") }
+        let b = ["2026-07-06", "2026-08-05", "2026-09-07", "2026-10-05", "2026-11-05"].map {
+            zahlung($0, 847.71, an: "Kuenstlersozialkasse", art: "Lastschrift", mandat: "KSK-1") }
+        let posten = try XCTUnwrap(erkannt(a + b).first)
+        XCTAssertEqual(posten.occurrences, 10)
+    }
+
+    /// Zwei Empfänger mit verschiedenen Mandaten bleiben getrennt.
+    func test_verschiedeneMandateBleibenGetrennt() {
+        let a = monate.map { zahlung($0, 12, an: "Anbieter A", art: "Lastschrift", mandat: "A-1") }
+        let b = monate.map { zahlung($0, 15, an: "Anbieter B", art: "Lastschrift", mandat: "B-1") }
+        XCTAssertEqual(erkannt(a + b).count, 2)
+    }
+
+    /// PayPal zieht über **ein** Mandat für alle Händler ein. Gemessen am 20.11.2026: Ohne
+    /// diese Schranke landeten Formel Skin, Ionos, Uber und Samsung unter einem Namen.
+    func test_paypalMandatVereintKeineHaendler() {
+        func ueberPaypal(_ datum: String, _ betrag: Double, _ shop: String) -> TransactionsResponse.Transaction {
+            zahlung(datum, betrag, an: "PayPal Europe", zweck: "1051581431562/PP.6847.PP/. \(shop), Ihr Einkauf bei \(shop)",
+                    art: "Lastschrift", iban: "LU89751000135104200E", mandat: "PAYPAL-1")
+        }
+        let txs = monate.flatMap { [ueberPaypal($0, 349, "Formel Skin"), ueberPaypal($0, 4.99, "Uber")] }
+        XCTAssertEqual(Set(erkannt(txs).map(\.lastAmount)), [349, 4.99])
+    }
 }
