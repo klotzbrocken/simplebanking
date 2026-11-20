@@ -45,10 +45,16 @@ struct FinancialHealthScoreView: View {
                 VStack(spacing: 14) {
                     MMIRingView(components: vm.displayed, size: 168, lineWidth: 18, animProgress: animProgress)
                     VStack(alignment: .leading, spacing: 9) {
-                        compactStat("Score", String(format: "%.2f", vm.displayed.score * animProgress), vm.displayed.rating.color)
-                        compactStat("Sparrate", String(format: "%+.0f %%", vm.displayed.savingsRate * 100 * animProgress),
+                        // Ohne Ausgaben oder mit weniger als einem Monat Daten gibt es
+                        // nichts zu bewerten; ein Score von 1,00 wäre dann erfunden.
+                        compactStat("Score", vm.displayed.bewertbar
+                                        ? String(format: "%.2f", vm.displayed.score * animProgress) : "–",
+                                    vm.displayed.bewertbar ? vm.displayed.rating.color : .secondary)
+                        compactStat("Überschuss", String(format: "%+.0f %%", vm.displayed.savingsRate * 100 * animProgress),
                                     vm.displayed.savingsRate >= 0 ? .sbBlueStrong : .sbRedStrong)
-                        compactStat("Puffer", String(format: "%.1f Mon.", vm.displayed.bufferMonths), Self.liquidColor)
+                        compactStat("Puffer", vm.displayed.bewertbar
+                                        ? String(format: "%.1f Mon.", vm.displayed.bufferMonths) : "–",
+                                    Self.liquidColor)
                     }
                 }
                 .fixedSize()
@@ -65,7 +71,7 @@ struct FinancialHealthScoreView: View {
                              desc: "Summe aller Ausgaben im Zeitraum.")
                 metricColumn(color: Self.savingsColor, title: "Geparkt",
                              value: formatCurrency(vm.displayed.savings),
-                             desc: "Abflüsse zu Spar-/Vorsorgekonten (Sparrate).")
+                             desc: "Abflüsse zu Spar-/Vorsorgekonten, Teil des Überschusses.")
                 metricColumn(color: Self.liquidColor, title: "Liquide",
                              value: formatCurrency(vm.displayed.balance),
                              desc: String(format: "Kontostand – %.1f Mon. Ausgaben.", vm.displayed.bufferMonths))
@@ -128,8 +134,8 @@ struct FinancialHealthScoreView: View {
                 .font(.system(size: 14, weight: .bold))
             explainRow(color: Self.liquidColor, title: "Pufferreichweite",
                        text: "Wie viele Monate dein Kontostand die ø-Ausgaben deckt – der Kern des Scores. ~3 Monate = gesund.")
-            explainRow(color: Self.savingsColor, title: "Sparrate",
-                       text: "Aktives Sparen (ETF, Sparplan, Depot, Tagesgeld) zählt positiv mit – bis +0,15 Bonus auf den Score.")
+            explainRow(color: Self.savingsColor, title: "Überschuss",
+                       text: "Was vom Einkommen nicht verbraucht wird, ob gespart oder auf dem Konto – bis +0,15 Bonus auf den Score.")
             Divider().padding(.vertical, 2)
             Text("So hebst du ihn")
                 .font(.system(size: 14, weight: .bold))

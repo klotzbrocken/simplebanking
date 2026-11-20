@@ -102,4 +102,15 @@ final class ErkennungBeiZweiBuchungenTests: XCTestCase {
                   buchung("2026-09-09", 115, empfaenger: "Irgendwer")]
         XCTAssertEqual(FixedCostsAnalyzer.analyze(transactions: tx, jetzt: stichtag("2026-09-15")).count, 1)
     }
+
+    /// Audit vom 20.11.2026: Der Rückfall „unregelmäßig → monatlich" prüfte
+    /// `count >= distinctMonths`, und das ist immer wahr. Zwei gleich teure Käufe im
+    /// Januar und Juni wurden so zu monatlichen Fixkosten.
+    func test_zweiKaeufeOhneRhythmusSindNichtMonatlich() {
+        let txs = [buchung("2026-01-12", 89, empfaenger: "Elektromarkt"),
+                   buchung("2026-06-20", 89, empfaenger: "Elektromarkt")]
+        let monatlich = FixedCostsAnalyzer.analyze(transactions: txs, jetzt: stichtag("2026-06-25"))
+            .filter { $0.frequency == .monthly }
+        XCTAssertTrue(monatlich.isEmpty)
+    }
 }

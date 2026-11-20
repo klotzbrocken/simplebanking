@@ -39,8 +39,9 @@ enum MMIPeriod: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Anzahl Monate, über die für Puffer-/Burn-Rechnung normiert wird.
-    /// `.max` = Monate seit Jahresbeginn (Januar → 1 … Dezember → 12).
+    /// Nennlänge des Zeitraums in Monaten. Gerechnet wird mit der tatsächlich
+    /// abgedeckten Spanne (`MMIViewModel.computeComponents`), diese hier ist nur die
+    /// Obergrenze. `.max` = Monate seit Jahresbeginn (Januar → 1 … Dezember → 12).
     func monthsSpan(asOf now: Date = Date(), calendar: Calendar = .current) -> Double {
         switch self {
         case .month:   return 1
@@ -102,14 +103,26 @@ struct MMIComponents {
     let balance:  Double    // Aktueller Kontostand (Girokonto)
     let periodMonths: Double  // Monate, über die der Burn normiert wird (period.monthsSpan)
 
-    /// Sparrate: kann negativ sein (wenn Ausgaben > Einkommen),
-    /// wird aber auf [-1, 1] geclampt damit die Kennzahl semantisch haltbar bleibt.
-    /// Aktives Sparen (Depot, Sparplan) zählt mit rein.
+    /// Überschussquote: Anteil des Einkommens, der nicht verbraucht wurde. Kann negativ
+    /// sein und wird auf [-1, 1] begrenzt.
+    ///
+    /// Gespartes steckt darin bereits, denn `expenses` enthält es nicht. Bis 2.3.1 stand
+    /// hier `(income − expenses + savings) / income` und zählte es ein zweites Mal:
+    /// 2.000 Einkommen, 1.500 Verbrauch, 200 in den Sparplan ergaben 35 % statt 25 %.
+    /// Gefunden im Audit vom 20.11.2026. Wie viel davon aktiv angelegt wurde, zeigt
+    /// `savings` getrennt.
     var savingsRate: Double {
         guard income > 0 else { return 0 }
-        let raw = (income - expenses + savings) / income
+        let raw = (income - expenses) / income
         return min(max(raw, -1), 1)
     }
+
+    /// Lässt sich aus diesen Daten überhaupt eine Reichweite ableiten?
+    ///
+    /// Ohne erfasste Ausgaben wird der Puffer unendlich und der Score 1,00, ohne dass
+    /// irgendetwas gemessen wäre. Und unter knapp einem Monat Daten ist der Monatsbedarf
+    /// eine Hochrechnung aus Einzelfällen.
+    var bewertbar: Bool { expenses > 0 && periodMonths >= 0.9 }
 
     /// Reichweite des Kontostands in Monaten gegen den durchschnittlichen Burn.
     var bufferMonths: Double {
@@ -120,7 +133,7 @@ struct MMIComponents {
 
     /// MMI Score [0,1]
     /// - Hauptkomponente: Pufferreichweite (paycheck-to-paycheck-tauglich)
-    /// - Bonus: positive Sparrate
+    /// - Bonus: positiver Überschuss (`savingsRate`)
     /// Additiv, nicht multiplikativ — eine Null killt nicht alles.
     var score: Double {
         let base = Self.bufferScore(bufferMonths)

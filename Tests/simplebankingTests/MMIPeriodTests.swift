@@ -68,4 +68,52 @@ final class MMIPeriodTests: XCTestCase {
         let c = MMIComponents(income: 2000, expenses: 1200, savings: 0, balance: 600, periodMonths: 6)
         XCTAssertEqual(c.bufferMonths, 3, accuracy: 0.001)
     }
+
+    // MARK: - Audit vom 20.11.2026
+
+    /// 2.000 Einkommen, 1.500 Verbrauch, 200 in den Sparplan. Das Gesparte steckt nicht
+    /// in den Ausgaben, also ist der Überschuss 25 %. Die alte Formel zählte es dazu
+    /// und kam auf 35 %.
+    func test_ueberschussZaehltGesparteNichtDoppelt() {
+        let c = MMIComponents(income: 2000, expenses: 1500, savings: 200, balance: 3000, periodMonths: 1)
+        XCTAssertEqual(c.savingsRate, 0.25, accuracy: 0.0001)
+    }
+
+    /// Verschieben eigener Mittel ändert die Quote nicht: Gespartes ist kein Verbrauch.
+    func test_sparenAendertDenUeberschussNicht() {
+        let ohne = MMIComponents(income: 2000, expenses: 1500, savings: 0, balance: 3000, periodMonths: 1)
+        let mit  = MMIComponents(income: 2000, expenses: 1500, savings: 400, balance: 3000, periodMonths: 1)
+        XCTAssertEqual(ohne.savingsRate, mit.savingsRate, accuracy: 0.0001)
+    }
+
+    /// Ohne Ausgaben wurde der Puffer unendlich und der Score 1,00, gemessen an nichts.
+    func test_ohneAusgabenNichtBewertbar() {
+        let c = MMIComponents(income: 0, expenses: 0, savings: 0, balance: 5000, periodMonths: 3)
+        XCTAssertFalse(c.bewertbar)
+    }
+
+    func test_unterEinemMonatNichtBewertbar() {
+        let c = MMIComponents(income: 2000, expenses: 300, savings: 0, balance: 5000, periodMonths: 0.4)
+        XCTAssertFalse(c.bewertbar)
+        XCTAssertTrue(MMIComponents(income: 2000, expenses: 300, savings: 0, balance: 5000, periodMonths: 1).bewertbar)
+    }
+
+    /// „Max" teilte im November durch 11, auch wenn nur zwei Monate Buchungen da waren.
+    /// Jetzt zählt, was die Daten abdecken.
+    func test_maxTeiltDurchDieAbgedeckteSpanne() {
+        let iso = DateFormatter()
+        iso.locale = Locale(identifier: "en_US_POSIX")
+        iso.dateFormat = "yyyy-MM-dd"
+        let buchungen = [-60, -45, -30, -15, -1].map { tage -> TransactionsResponse.Transaction in
+            let tag = iso.string(from: Calendar.current.date(byAdding: .day, value: tage, to: Date())!)
+            return TransactionsResponse.Transaction(
+                bookingDate: tag, valueDate: tag, status: "booked", endToEndId: nil,
+                amount: TransactionsResponse.Amount(currency: "EUR", amount: "-100,00"),
+                creditor: TransactionsResponse.Party(name: "Laden \(tage)", fullName: nil, iban: nil, bic: nil),
+                debtor: nil, remittanceInformation: ["Einkauf"], additionalInformation: nil, purposeCode: nil)
+        }
+        let c = MMIViewModel.computeComponents(transactions: buchungen, balance: 1000, period: .max)
+        // Rund zwei Monate, nicht die Monatsnummer.
+        XCTAssertEqual(c.periodMonths, 60.0 / 30.44, accuracy: 0.1)
+    }
 }

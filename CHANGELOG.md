@@ -42,6 +42,14 @@
 
 ### Behoben
 
+- **Geld-Alter rechnete mit falschen Beträgen** — der Adapter las die gespeicherten Beträge mit englischer Zahlschreibweise und hielt das deutsche Komma für das Ende der Zahl: „-10,99" wurde zu -10, „-0,99" zu 0, „1.234,56" zu 1,23. Er nutzt jetzt den Betragsleser, den der Rest der App längst verwendet, und rechnet centgenau. *Gefunden im Audit vom 20.11.2026.*
+
+- **Die Sparquote im Health Score zählte das Gesparte doppelt** — Gespartes ist aus den Ausgaben schon herausgerechnet und wurde trotzdem noch einmal addiert: 2.000 Einkommen, 1.500 Verbrauch, 200 in den Sparplan ergaben 35 % statt 25 %. Die Kennzahl heißt jetzt „Überschuss", denn genau das misst sie: was vom Einkommen nicht verbraucht wurde, ob angelegt oder auf dem Konto. „Geparkt" zeigt den angelegten Teil weiter getrennt.
+
+- **„Max" im Health Score teilte durch die Monatsnummer** — im November durch 11, auch wenn nur zwei Monate Buchungen da waren; der Puffer sah dann fünfmal größer aus. Geteilt wird jetzt durch die Spanne, die die Daten wirklich abdecken. Und ohne erfasste Ausgaben oder mit weniger als einem Monat Daten zeigt der Score „Zu wenig Daten" statt 1,00, das vorher bei jedem positiven Kontostand herauskam.
+
+- **Zwei gleich teure Käufe wurden zu monatlichen Fixkosten** — die Rückfallregel „unregelmäßig, aber monatlich" prüfte eine Bedingung, die immer wahr ist. Sie verlangt jetzt einen Abstand von rund einem Monat zwischen den Buchungen.
+
 - **Das Demo-Dashboard konnte echte Buchungen zeigen** — die Auswertungen lesen seit dieser Version 400 Tage aus der Datenbank, und zwar aus der echten, auch im Demo-Modus. Weil die größere Liste gewinnt, standen im Multi-Demo die eigenen Umsätze im Dashboard: in einer Vorführung, einem Video oder einem Screenshot ein Datenleck. Der Demo-Modus zweigt jetzt vor jedem Datenbankzugriff ab. Außerdem liest die Auswertung nur noch die Konten, die auch in der Umsatzliste stehen, nicht alle Reste in der Datenbank. *Gefunden am 20.11.2026, bevor die Version ausgeliefert war.*
 
 - **Gekündigte Abos standen weiter in der Liste** — die Erkennung sah nur auf die Vergangenheit und fragte nie, ob seitdem noch etwas gekommen ist. Ein Dienst, der im Juli zum letzten Mal abgebucht hat, stand im November unverändert in „Abos & Verträge" und zählte in jeder Summe mit. Ein Posten verschwindet jetzt, wenn seit der letzten Buchung mehr als **zwei eigene Zahlungsabstände** vergangen sind, mindestens aber 62 Tage. Zwei Abstände statt zwei Kalendermonate, weil ein Jahresbeitrag nach vier Monaten Stille nicht beendet ist, sondern pünktlich; die Untergrenze, damit ein monatlicher Posten erst nach zwei ausgefallenen Buchungen geht und nicht schon bei einem verspäteten Einzug. Fixkosten und Abos teilen sich dieselbe Regel, zwei Fassungen derselben Schwelle laufen auseinander. *Gemeldet am 19.11.2026.*

@@ -153,8 +153,12 @@ static func entries(
         return transactions.compactMap { tx -> Entry? in
             guard let dateStr = tx.bookingDate ?? tx.valueDate,
                   let date = formatter.date(from: dateStr),
-                  let amountStr = tx.amount?.amount,
-                  let amount = Decimal(string: amountStr, locale: Locale(identifier: "en_US_POSIX"))
+                  let amountStr = tx.amount?.amount, !amountStr.isEmpty,
+                  // Über `AmountParser`, nicht `Decimal(string:locale: POSIX)`: Der las
+                  // das deutsche Komma als Ende der Zahl, „-10,99" ergab -10, „-0,99"
+                  // ergab 0, „1.234,56" ergab 1,234. Gefunden im Audit vom 20.11.2026.
+                  // Der Umweg über zwei Nachkommastellen hält den Wert centgenau.
+                  let amount = Decimal(string: String(format: "%.2f", AmountParser.parse(amountStr)))
             else { return nil }
             return Entry(date: date, amount: amount)
         }

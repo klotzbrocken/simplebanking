@@ -553,9 +553,18 @@ enum FixedCostsAnalyzer {
             frequency = .irregular
         }
         
-        // If frequency is irregular but we have consistent monthly data, treat as monthly
-        if frequency == .irregular && distinctMonths >= 2 && transactions.count >= distinctMonths {
-            frequency = .monthly
+        // Unregelmäßig, aber im Monatsrhythmus gebucht: dann monatlich. Maßgeblich ist der
+        // Median der Abstände. Die Bedingung davor (`count >= distinctMonths`) war immer
+        // wahr, weil es nie weniger Buchungen als verschiedene Monate geben kann; zwei
+        // gleich teure Käufe im Januar und Juni wurden so zu monatlichen Fixkosten.
+        // Gefunden im Audit vom 20.11.2026.
+        if frequency == .irregular && distinctMonths >= 2 {
+            let abstaende = zip(sortierteDaten, sortierteDaten.dropFirst())
+                .map { cal.dateComponents([.day], from: $0, to: $1).day ?? 0 }
+                .sorted()
+            if !abstaende.isEmpty, (25...35).contains(abstaende[abstaende.count / 2]) {
+                frequency = .monthly
+            }
         }
         
         // Get last transaction date

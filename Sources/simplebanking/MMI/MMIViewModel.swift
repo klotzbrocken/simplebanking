@@ -91,12 +91,19 @@ final class MMIViewModel: ObservableObject {
                 .reduce(0.0) { $0 + abs($1.parsedAmount) }
             : 0
 
+        // Geteilt wird durch die Monate, die die Daten wirklich abdecken: von der ersten
+        // Buchung, frühestens dem Zeitraumbeginn, bis heute. Bis 2.3.1 teilte „Max" im
+        // November durch 11, auch wenn nur zwei Monate Buchungen da waren; der Puffer
+        // sah dann fünfmal größer aus. Gefunden im Audit vom 20.11.2026.
+        let ersteBuchung = transactions.map(txDate).filter { $0 != .distantPast }.min() ?? now
+        let abgedeckt = now.timeIntervalSince(max(cutoff, ersteBuchung)) / (86_400 * 30.44)
+
         return MMIComponents(
             income:   income,
             expenses: expenses,
             savings:  savings,
             balance:  balance,
-            periodMonths: period.monthsSpan(asOf: now)
+            periodMonths: min(period.monthsSpan(asOf: now), max(abgedeckt, 0))
         )
     }
 

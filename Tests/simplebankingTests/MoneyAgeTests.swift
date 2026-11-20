@@ -119,4 +119,29 @@ final class MoneyAgeTests: XCTestCase {
         XCTAssertEqual(MoneyAge.Band.from(days: 60), .monthAhead)
         XCTAssertEqual(MoneyAge.Band.from(days: 365), .monthAhead)
     }
+
+    // MARK: - Beträge centgenau (Audit vom 20.11.2026)
+
+    private func buchung(_ betrag: String) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: "2026-11-01", valueDate: "2026-11-01", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: betrag),
+            creditor: nil, debtor: nil, remittanceInformation: nil,
+            additionalInformation: nil, purposeCode: nil)
+    }
+
+    /// Der Adapter las das deutsche Komma als Ende der Zahl: „-10,99" wurde -10,
+    /// „-0,99" wurde 0, „1.234,56" wurde 1,234. Geld-Alter rechnete damit.
+    func test_deutscheBetraegeCentgenau() {
+        let werte = MoneyAge.entries(from: ["-10,99", "-0,99", "1.234,56", "2500,00", "-10.99"].map(buchung))
+            .map(\.amount)
+        XCTAssertEqual(werte, [Decimal(string: "-10.99"), Decimal(string: "-0.99"),
+                               Decimal(string: "1234.56"), Decimal(string: "2500"),
+                               Decimal(string: "-10.99")].compactMap { $0 })
+    }
+
+    /// Ohne Betrag kein Eintrag, wie vorher.
+    func test_ohneBetragKeinEintrag() {
+        XCTAssertTrue(MoneyAge.entries(from: [buchung("")]).isEmpty)
+    }
 }
