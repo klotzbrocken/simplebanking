@@ -125,6 +125,9 @@ final class TransactionsViewModel: ObservableObject {
     @Published var isTanPending: Bool = false
     /// Sum of recurring payments still expected in the current cycle (nil = not computed yet).
     @Published var leftToPayAmount: Double? = nil
+    /// Offene Posten unter „Sparen" in diesem Zyklus. Zählt für „Verfügbar", nicht für
+    /// „Fixkosten offen".
+    @Published var offeneSparen: Double = 0
     /// Ende des aktuellen Gehaltszyklus (= nächster erwarteter Gehaltseingang) — derselbe
     /// Zyklus, den `leftToPayAmount` nutzt. Treibt das "bis zum …"-Datum im Untertitel.
     @Published var leftToPayCycleEnd: Date? = nil

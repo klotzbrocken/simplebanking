@@ -4213,6 +4213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
         leftToPayTask = Task.detached(priority: .utility) {
             var total: Double = 0
+            // Offene Posten unter „Sparen" (Überträge aufs eigene Konto). Sie gehören nicht
+            // zu „Fixkosten offen", aber das Geld geht vor dem Gehalt vom Konto, also
+            // zieht „Verfügbar" sie mit ab. Entscheidung vom 20.11.2026.
+            var totalSparen: Double = 0
+            let zuordnung = RecurringAssignments.current()
             var sawAny = false
             var gebuehr: Double? = nil
             var cycleEndForDisplay: Date? = nil   // gleicher Zyklus für die Untertitel-Anzeige
@@ -4226,6 +4231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     // Compute per profile first, then aggregate based on unified vs per-slot.
                     var seed = UInt64(truncatingIfNeeded: seedSnapshot)
                     var perProfile: [Double] = []
+                    var perProfileSparen: [Double] = []
                     // Historie je Profil behalten: Das Veränderungs-Abzeichen braucht sie
                     // unten noch. Ohne das blieb es im Multi-Banking-Demo leer, während
                     // es im Single-Banking-Demo erschien — gemeldet am 05.08.2026 als
@@ -4237,18 +4243,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         )
                         historieProProfil.append(history)
                         guard !history.isEmpty else { perProfile.append(0); continue }
-                        let payments = FixedCostsAnalyzer.analyze(transactions: history)
-                        let salaryDay = FakeData.demoSalaryDay(slotProfile: i)
-                        perProfile.append(LeftToPayCalculator.compute(
-                            payments: payments,
-                            salaryDay: salaryDay
-                        ))
+                        let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
+                            salaryDay: FakeData.demoSalaryDay(slotProfile: i), actualSalaryArrival: nil)
+                        let o = LeftToPayCalculator.offen(
+                            kandidaten: Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung),
+                            zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                        perProfile.append(o.kosten)
+                        perProfileSparen.append(o.sparen)
                     }
                     if isUnified {
                         total = perProfile.reduce(0, +)
+                        totalSparen = perProfileSparen.reduce(0, +)
                         sawAny = perProfile.contains { $0 > 0 }
                     } else if perProfile.indices.contains(activeIdx) {
                         total = perProfile[activeIdx]
+                        totalSparen = perProfileSparen.indices.contains(activeIdx) ? perProfileSparen[activeIdx] : 0
                         sawAny = total > 0
                     }
                     // Im Aggregat zählt die Summe aller Konten, sonst das aktive —
@@ -4265,9 +4274,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     var seed = UInt64(truncatingIfNeeded: seedSnapshot)
                     let history = FakeData.generateDemoTransactions(seed: &seed, days: 90, slotProfile: 0)
                     if !history.isEmpty {
-                        let salaryDay = FakeData.demoSalaryDay(slotProfile: 0)
-                        let payments = FixedCostsAnalyzer.analyze(transactions: history)
-                        total = LeftToPayCalculator.compute(payments: payments, salaryDay: salaryDay)
+                        let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
+                            salaryDay: FakeData.demoSalaryDay(slotProfile: 0), actualSalaryArrival: nil)
+                        let o = LeftToPayCalculator.offen(
+                            kandidaten: Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung),
+                            zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                        total = o.kosten
+                        totalSparen = o.sparen
                         sawAny = total > 0
                         gebuehr = Bankgebuehren.betrag(aus: history)
 
@@ -4318,6 +4331,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         (balanceChange, balanceChangeEuro) = BalanceChange.ausHistorie(
                             history, stand: balanceSnapshot, bezug: .vormonat())
                     }
+                    // Dieselbe Liste wie „Abos & Verträge": 400 Tage, die abgerufenen
+                    // Daueraufträge dieses Kontos, die Zuordnungen des Nutzers.
+                    let tief = (try? TransactionsDatabase.loadUnifiedTransactions(
+                        slots: [slot], days: 400, bankId: "primary")) ?? history
+                    let offen = LeftToPayCalculator.offen(
+                        kandidaten: Verpflichtungen.liste(
+                            buchungen: tief,
+                            dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
+                            zuordnung: zuordnung),
+                        zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                    // Für den Schnappschuss der MCP-Werkzeuge, bis der auf die Liste umzieht.
                     let counted = LeftToPayCalculator.countedPayments(
                         payments: payments,
                         cycleStart: cycS,
@@ -4332,13 +4356,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     // greift bei Namen und Beträgen bewusst nicht. Für die Frage, der
                     // die Zeile dient („warum ist die Summe so hoch?"), genügen Anzahl,
                     // Frequenz und Konfidenz; das Muster erkennt man auch daran.
-                    for c in counted {
+                    for c in offen.posten {
                         AppLogger.log(
-                            "leftToPay item slot=\(slot) merchant=\(c.merchant.prefix(2))… freq=\(c.frequency) last=\(c.lastDate) conf=\(String(format: "%.2f", c.confidence)) occ=\(c.occurrences) months=\(c.months)",
+                            "leftToPay item slot=\(slot) merchant=\(c.displayName.prefix(2))… freq=\(c.cadence) bank=\(c.vonDerBank) conf=\(c.confidence) occ=\(c.occurrences)",
                             category: "LeftToPay"
                         )
                     }
-                    total += counted.reduce(0) { $0 + $1.averageAmount }
+                    total += offen.kosten
+                    totalSparen += offen.sparen
 
                     // Stand für die MCP-Werkzeuge ablegen. Hier und nirgends sonst:
                     // Alles, was sie brauchen, liegt in diesem Durchlauf schon vor, und
@@ -4410,6 +4435,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                                   category: "LeftToPay")
                     return
                 }
+                // Vor `leftToPayAmount`: Dessen Beobachter zeichnet das Flyout neu.
+                self.txVM.offeneSparen = totalSparen
                 self.txVM.leftToPayAmount = sawAny ? total : nil
                 self.txVM.bankgebuehr = gebuehr
                 self.txVM.leftToPayCycleEnd = cycleEndForDisplay
@@ -5202,6 +5229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             forcedColorScheme: configuredColorScheme()
         )
         rootView.leftToPayAmount = txVM.leftToPayAmount
+        rootView.offeneSparen = txVM.offeneSparen
         rootView.bankgebuehr = txVM.bankgebuehr
         rootView.leftToPayCycleEnd = txVM.leftToPayCycleEnd
         let subMetricsSettings = BankSlotSettingsStore.load(
@@ -5601,6 +5629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             forcedColorScheme: configuredColorScheme()
         )
         rootView.leftToPayAmount = txVM.leftToPayAmount
+        rootView.offeneSparen = txVM.offeneSparen
         rootView.bankgebuehr = txVM.bankgebuehr
         rootView.leftToPayCycleEnd = txVM.leftToPayCycleEnd
         let subMetricsSettings = BankSlotSettingsStore.load(
@@ -8745,6 +8774,8 @@ private struct StatusBalanceFlyoutCardView: View {
     var onSwitchToIndex: ((Int) -> Void)? = nil
     var onActivateUnified: (() -> Void)? = nil
     var leftToPayAmount: Double? = nil
+    /// Offene Posten unter „Sparen", für „Verfügbar" (nicht für „Fixkosten offen").
+    var offeneSparen: Double = 0
     var bankgebuehr: Double? = nil
     /// Zyklusende (nächster Gehaltseingang) aus derselben Berechnung wie leftToPay —
     /// überschreibt das vom Toleranz-Default abweichende "bis zum …"-Datum im Untertitel.
@@ -9033,6 +9064,7 @@ private struct StatusBalanceFlyoutCardView: View {
         return BalanceSubtitleSwitch(
             balance: balanceValue,
             leftToPayAmount: leftToPayAmount,
+            offeneSparen: offeneSparen,
             salaryDay: salaryDay,
             salaryToleranceBefore: salaryToleranceBefore,
             salaryToleranceAfter: salaryToleranceAfter,

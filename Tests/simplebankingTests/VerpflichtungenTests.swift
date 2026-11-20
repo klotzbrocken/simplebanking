@@ -150,4 +150,48 @@ final class VerpflichtungenTests: XCTestCase {
                                                     jetzt: stichtag("2026-11-20"))
         XCTAssertTrue(liste.isEmpty)
     }
+
+    // MARK: Fixkosten offen
+
+    private func kandidat(_ name: String, betrag: Double, letzte: String, bank: Bool = false,
+                          umbuchung: Bool = false, konfidenz: Int = 12,
+                          gebucht: [String] = []) -> SubscriptionCandidate {
+        SubscriptionCandidate(id: "\(name)|1234", displayName: name, averageAmount: betrag, lastAmount: betrag,
+                              lastDate: stichtag(letzte), cadence: .monthly, occurrences: 6, confidence: konfidenz,
+                              hasCancellationLink: false, cancellationEntry: nil, category: .other,
+                              matchedTransactions: gebucht.map { buchung($0, betrag, an: name) },
+                              istUmbuchung: umbuchung, vonDerBank: bank)
+    }
+
+    private let leer = RecurringAssignments.decode("")
+
+    /// Zyklus 15.11. bis 15.12.: Was noch kommt, getrennt nach Kosten und Sparen.
+    func test_offenTrenntKostenUndSparen() {
+        let o = LeftToPayCalculator.offen(
+            kandidaten: [
+                kandidat("Versicherung", betrag: 25, letzte: "2026-11-01"),              // 01.12. faellig
+                kandidat("Abo", betrag: 9.99, letzte: "2026-11-20"),                     // schon gebucht
+                kandidat("Haushaltsgeld", betrag: 1000, letzte: "2026-11-01", umbuchung: true),
+                kandidat("Unsicher", betrag: 50, letzte: "2026-11-01", konfidenz: 8),    // nur moeglich
+            ],
+            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+        XCTAssertEqual(o.kosten, 25, accuracy: 0.001)
+        XCTAssertEqual(o.sparen, 1000, accuracy: 0.001)
+    }
+
+    /// Ein Dauerauftrag der Bank zählt mit seinem Termin, auch wenn der Abruf älter ist.
+    func test_dauerauftragMitTerminDerBank() {
+        let o = LeftToPayCalculator.offen(
+            kandidaten: [kandidat("Miete", betrag: 970, letzte: "2026-11-01", bank: true)],
+            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+        XCTAssertEqual(o.kosten, 970, accuracy: 0.001, "vom 01.11. weitergezaehlt auf den 01.12.")
+    }
+
+    /// Liegt am Termin schon eine Buchung, ist er erledigt.
+    func test_gebuchterTerminIstErledigt() {
+        let o = LeftToPayCalculator.offen(
+            kandidaten: [kandidat("Miete", betrag: 970, letzte: "2026-12-01", bank: true, gebucht: ["2026-12-01"])],
+            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+        XCTAssertEqual(o.kosten, 0)
+    }
 }

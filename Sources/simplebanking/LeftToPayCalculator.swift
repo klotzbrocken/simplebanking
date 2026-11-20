@@ -194,6 +194,58 @@ enum LeftToPayCalculator {
         return cal.date(from: comps) ?? monthStart
     }
 
+    // MARK: - Aus der gemeinsamen Liste
+
+    /// Was in diesem Zyklus noch abgeht, getrennt nach Kosten und Sparen.
+    struct Offen {
+        var kosten: Double = 0
+        var sparen: Double = 0
+        var posten: [SubscriptionCandidate] = []
+    }
+
+    /// „Fixkosten offen" aus derselben Liste, die „Abos & Verträge" zeigt
+    /// (`Verpflichtungen`). Bis 2.3.1 rechnete diese Zahl mit einem zweiten Erkenner:
+    /// Zwei Provinzial-Verträge zählten einmal, das Anthropic-Abo fehlte, Daueraufträge
+    /// der Bank kamen nicht vor.
+    ///
+    /// Gezählt wird, was bestätigt ist und einen Takt hat. Ein erkannter Posten wie
+    /// bisher: in diesem Zyklus noch nicht gebucht, nächster Termin im Zyklus. Ein
+    /// Dauerauftrag der Bank mit ihrem Termin, notfalls vom letzten Abruf aus
+    /// weitergezählt; liegt am Termin schon eine Buchung (± 5 Tage), gilt er als erledigt.
+    /// Betrag ist der, den die Zeile zeigt. Ein Posten unter „Sparen" zählt zu `sparen`.
+    static func offen(
+        kandidaten: [SubscriptionCandidate],
+        zuordnung: RecurringAssignments,
+        cycleStart cStart: Date,
+        cycleEnd cEnd: Date
+    ) -> Offen {
+        var ergebnis = Offen()
+        for k in kandidaten where k.cadence != .irregular && Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung) {
+            let faellig: Date
+            if k.vonDerBank {
+                var termin = k.lastDate
+                while termin < cStart { termin = nextExpected(last: termin, frequency: k.cadence) }
+                let gebucht = k.matchedTransactions.contains { tx in
+                    guard let d = isoFormatter.date(from: String((tx.bookingDate ?? tx.valueDate ?? "").prefix(10)))
+                    else { return false }
+                    return abs(d.timeIntervalSince(termin)) <= 5 * 86_400
+                }
+                faellig = gebucht ? nextExpected(last: termin, frequency: k.cadence) : termin
+            } else {
+                guard k.lastDate < cStart else { continue }   // in diesem Zyklus schon gebucht
+                faellig = nextExpected(last: k.lastDate, frequency: k.cadence)
+            }
+            guard faellig >= cStart, faellig <= cEnd else { continue }
+            if Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen {
+                ergebnis.sparen += abs(k.lastAmount)
+            } else {
+                ergebnis.kosten += abs(k.lastAmount)
+            }
+            ergebnis.posten.append(k)
+        }
+        return ergebnis
+    }
+
     // MARK: - Frequency step
 
     static func nextExpected(last: Date, frequency: PaymentFrequency) -> Date {

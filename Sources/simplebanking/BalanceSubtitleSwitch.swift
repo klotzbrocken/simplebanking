@@ -14,6 +14,9 @@ import SwiftUI
 struct BalanceSubtitleSwitch: View {
     let balance: Double?
     let leftToPayAmount: Double?
+    /// Offene Posten unter „Sparen". „Fixkosten offen" zeigt sie nicht, „Verfügbar" und
+    /// das Tagesbudget ziehen sie ab: Das Geld geht vor dem Gehalt vom Konto.
+    var offeneSparen: Double = 0
     let salaryDay: Int
     let salaryToleranceBefore: Int
     let salaryToleranceAfter: Int
@@ -216,7 +219,7 @@ struct BalanceSubtitleSwitch: View {
     private func subMetricsWithFallback(dayOnly: Bool) -> some View {
         let metrics = BalanceSubMetrics.compute(
             balance: balance,
-            leftToPay: leftToPayAmount,
+            leftToPay: leftToPayAmount.map { $0 + offeneSparen },
             salaryDay: salaryDay,
             toleranceBefore: salaryToleranceBefore,
             toleranceAfter: salaryToleranceAfter,
