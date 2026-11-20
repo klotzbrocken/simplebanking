@@ -265,4 +265,26 @@ final class VerpflichtungenTests: XCTestCase {
         XCTAssertEqual(k.defaultTab, .sparen)
         XCTAssertEqual(k.displayName, "BISON")
     }
+
+    // MARK: Statistik = Kopfzeile (Audit-Gegencheck b11c407)
+
+    /// Die Statistik rechnet über `alsZahlung` und `SubscriptionStatsCalc`, die Kopfzeile über
+    /// `monatsbetrag`. Bei derselben Auswahl müssen beide auf denselben Monatswert kommen,
+    /// für jeden Takt.
+    func test_statistikUndKopfzeileRechnenGleich() {
+        let posten = [posten("m", betrag: 9.99, takt: .monthly), posten("q", betrag: 55.08, takt: .quarterly),
+                      posten("y", betrag: 120, takt: .yearly), posten("i", betrag: 40, takt: .irregular)]
+        let kopf = posten.reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }
+        let statistik = SubscriptionStatsCalc.compute(payments: posten.map(Verpflichtungen.alsZahlung)).avgMonthly
+        XCTAssertEqual(statistik, kopf, accuracy: 0.001)
+    }
+
+    /// Und die Statistik der Ansicht nimmt dieselbe Auswahl wie die Kopfzeile. Bis b11c407
+    /// nahm sie alle Posten, auch mögliche und Sparen.
+    func test_statistikNimmtDieFixkostenAuswahl() throws {
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("SubscriptionsView.swift"))
+        let stats = Quelltext.abschnitt(quelle, von: "private var statsContent", bis: "return ScrollView")
+        XCTAssertTrue(stats.contains("fixkostenPosten"), "Statistik rechnet nicht mit der Auswahl der Kopfzeile")
+        XCTAssertFalse(stats.contains("allCandidates"))
+    }
 }

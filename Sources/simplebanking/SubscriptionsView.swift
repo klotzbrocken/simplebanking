@@ -66,13 +66,6 @@ struct SubscriptionsView: View {
         return f
     }()
 
-    private static let isoOutFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone.current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
 
     static func fmt(_ v: Double) -> String {
         amountFormatter.string(from: NSNumber(value: v)) ?? String(format: "%.2f €", v)
@@ -91,38 +84,28 @@ struct SubscriptionsView: View {
 
     // MARK: Forecast/Stats source
 
-    /// Mappt einen Candidate → `RecurringPayment`. Confidence 1.0, weil die Auswahl bereits durch
-    /// die Liste (`allCandidates`, exkl. ausgeschlossene) gefiltert ist.
     private func recurringPayment(from c: SubscriptionCandidate) -> RecurringPayment {
-        RecurringPayment(
-            merchant: c.displayName,
-            groupKey: c.id,
-            // Der Betrag, den die Zeile zeigt, wie in `Verpflichtungen.monatsbetrag`.
-            averageAmount: abs(c.lastAmount),
-            occurrences: c.occurrences,
-            months: c.occurrences,
-            frequency: c.cadence,
-            lastDate: Self.isoOutFormatter.string(from: c.lastDate),
-            category: c.category,
-            confidence: 1.0
-        )
+        Verpflichtungen.alsZahlung(c)
     }
 
-    /// Genau die Abos, die auch die Liste zeigt (confirmed + möglich, exkl. ausgeschlossene).
-    /// Eine einzige Quelle für Liste, Kalender und Stats → alle drei sind deckungsgleich.
-    private var subscriptionPayments: [RecurringPayment] {
-        allCandidates.map(recurringPayment(from:))
+    /// Bestätigte Posten aller Reiter, auch Sparen: Was der Abo-Kalender zeigt und
+    /// vorausrechnet. Ein Übertrag aufs eigene Konto bleibt im Zahlungskalender sichtbar.
+    private var bestaetigtePosten: [SubscriptionCandidate] {
+        SubscriptionTab.allCases.flatMap { confirmed(for: $0) }
     }
 
+    /// Monatsschnitt **derselben** Posten, die der Kalender zeigt. Sein „teurer/günstiger"
+    /// vergleicht Monatssummen dagegen; mit einer anderen Auswahl wäre jeder Monat
+    /// „teurer", sobald ein Übertrag darin steht.
     private var subscriptionAvgMonthly: Double {
-        SubscriptionStatsCalc.compute(payments: fixkostenPosten.map(recurringPayment(from:))).avgMonthly
+        SubscriptionStatsCalc.compute(payments: bestaetigtePosten.map(recurringPayment(from:))).avgMonthly
     }
 
     /// Abo-Buchungen für den Kalender: echte vergangene (aus `matchedTransactions`, deckungsgleich
     /// mit den Listen-Einträgen) + projizierte Zukunft (bis +12 Monate).
     private var subscriptionCalendarCharges: [UpcomingCharge] {
         var charges: [UpcomingCharge] = []
-        for c in allCandidates {
+        for c in bestaetigtePosten {
             for tx in c.matchedTransactions where tx.parsedAmount < 0 {
                 let raw = tx.bookingDate ?? tx.valueDate ?? ""
                 guard let d = AbosForecast.parseDate(String(raw.prefix(10))) else { continue }
@@ -134,7 +117,7 @@ struct SubscriptionsView: View {
         }
         let cal = Calendar(identifier: .gregorian)
         let until = cal.date(byAdding: .month, value: 12, to: Date()) ?? Date()
-        charges += AbosForecast.project(payments: subscriptionPayments, from: Date(), until: until)
+        charges += AbosForecast.project(payments: bestaetigtePosten.map(recurringPayment(from:)), from: Date(), until: until)
         return charges
     }
 
@@ -494,7 +477,11 @@ struct SubscriptionsView: View {
     // MARK: - Stats (Jahres-Forecast · Ø · Kategorie-Ring)
 
     private var statsContent: some View {
-        let stats = SubscriptionStatsCalc.compute(payments: subscriptionPayments)
+        // Dieselbe Auswahl wie „Monatl. Fixkosten": bestätigte Posten aus Abos, Verträgen,
+        // Verbindlichkeiten. Bis b11c407 rechnete die Statistik mit allen Posten, auch
+        // möglichen und Sparen; das Audit vom 20.11.2026 maß an einem bunq-Export
+        // 221,75 gegen 100,36 und an der Sparkasse 825 EUR Unterschied.
+        let stats = SubscriptionStatsCalc.compute(payments: fixkostenPosten.map(recurringPayment(from:)))
         return ScrollView {
             if stats.yearlyForecast <= 0 {
                 VStack(spacing: 10) {

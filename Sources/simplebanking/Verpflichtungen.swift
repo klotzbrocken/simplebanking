@@ -130,6 +130,21 @@ enum Verpflichtungen {
         }
     }
 
+    /// Ein Posten als `RecurringPayment`, für Statistik und Kalenderprojektion.
+    ///
+    /// Betrag ist der der Zeile, damit `SubscriptionStatsCalc` auf denselben Monatswert
+    /// kommt wie `monatsbetrag`. Konfidenz 1,0, weil die Auswahl schon getroffen ist.
+    static func alsZahlung(_ posten: SubscriptionCandidate) -> RecurringPayment {
+        let tag = DateFormatter()
+        tag.locale = Locale(identifier: "en_US_POSIX")
+        tag.dateFormat = "yyyy-MM-dd"
+        return RecurringPayment(merchant: posten.displayName, groupKey: posten.id,
+                                averageAmount: abs(posten.lastAmount), occurrences: posten.occurrences,
+                                months: posten.occurrences, frequency: posten.cadence,
+                                lastDate: tag.string(from: posten.lastDate), category: posten.category,
+                                confidence: 1.0)
+    }
+
     /// Die abgerufenen Daueraufträge eines Kontos, ohne den Haupt-Actor.
     ///
     /// `DauerauftragStore` lädt nur das aktive Konto. „Fixkosten offen" rechnet im
