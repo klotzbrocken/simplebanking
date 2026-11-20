@@ -144,7 +144,10 @@ enum FixedCostsAnalyzer {
             // unique identifier — drop the IBAN suffix so transactions that happen
             // to come via different sub-accounts (e.g. Telekom Inkasso rotation,
             // PayPal sub-IBANs) still land in the same cluster.
-            let isKnown = categoryForMerchant(merchant) != .other
+            // Siehe `SubscriptionDetector`: Ein Übertrag behält seine IBAN im
+            // Schlüssel, sonst fallen mehrere eigene Konten in einen Topf.
+            let istUebertrag = merchant.hasPrefix(MerchantResolver.uebertragPraefix)
+            let isKnown = categoryForMerchant(merchant) != .other && !istUebertrag
             let ibanSuffix = (iban.isEmpty || isKnown) ? "" : String(iban.suffix(8))
             let key = ibanSuffix.isEmpty ? merchant : "\(merchant)|\(ibanSuffix)"
             grouped[key, default: []].append(tx)
