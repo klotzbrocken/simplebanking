@@ -515,6 +515,30 @@ enum TransactionCategorizer {
     /// Sparkasse und ING schreiben es in den Buchungstext („FOLGELASTSCHRIFT"), C24
     /// liefert gar keinen Buchungstext, dafür den ISO-Code (`RDDT`, `ESDD`). Geprüft
     /// wird beides, weil keine Bank beides hat.
+    /// Ein Ausgang auf ein eigenes Konto **außerhalb** der App: Broker, Tagesgeld bei
+    /// einer anderen Bank, aber auch die eigene Kreditkarte. Das Geld verlässt den Blick
+    /// der App, also bleibt es in den Auswertungen; vorher filterte das Dashboard es als
+    /// Übertrag weg, und weder eine Sparrate an BISON noch das Begleichen der Kreditkarte
+    /// kam irgendwo vor.
+    ///
+    /// Ob es angelegt oder verbraucht ist, entscheidet der Health Score
+    /// (`MMIViewModel.computeComponents`): Gemessen am 20.11.2026 gingen auf diesem Weg
+    /// 2.600 EUR an die eigene Kreditkarte und 200 EUR im Monat an einen Broker.
+    ///
+    /// Zwischen Konten **in** der App bleibt ein Übertrag neutral, sonst wäre das
+    /// Haushaltsgeld auf dem zweiten Girokonto eine Ausgabe. Ohne Gegen-IBAN lässt sich
+    /// das nicht unterscheiden, dann bleibt es neutral.
+    static func istAbgangNachAussen(_ tx: TransactionsResponse.Transaction) -> Bool {
+        guard tx.parsedAmount < 0,
+              let iban = tx.creditor?.iban?.filter({ !$0.isWhitespace }), !iban.isEmpty,
+              !OwnPartyRegistry.istEigeneSeite(name: nil, iban: iban, slotId: "")
+        else { return false }
+        return istUmbuchung(amount: tx.parsedAmount, empfaenger: tx.creditor?.name, absender: tx.debtor?.name,
+                            gegenseiteIban: iban,
+                            istLastschrift: istLastschrift(bankTransactionCode: tx.bankTransactionCode,
+                                                           additionalInformation: tx.additionalInformation))
+    }
+
     static func istLastschrift(bankTransactionCode: String?, additionalInformation: String?) -> Bool {
         let code = (bankTransactionCode ?? "").uppercased()
         if code.contains("RDDT") || code.contains("ESDD") || code.contains("DDT") { return true }

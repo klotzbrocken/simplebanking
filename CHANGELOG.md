@@ -42,6 +42,8 @@
 
 ### Behoben
 
+- **Überweisungen auf eigene Konten außerhalb der App fehlten im Health Score** — das Dashboard filterte sie als Übertrag heraus, auch wenn das Konto gar nicht in der App ist. Damit fehlten eine Sparrate an einen Broker in „Geparkt" und das Begleichen der eigenen Kreditkarte in „Ausgegeben". Sie bleiben jetzt in der Auswertung: geparkt, wenn das Ziel eine Spar- oder Anlagemarke ist (BISON, quirion, Trade Republic und andere), sonst als Ausgabe, denn eine Kreditkartenrechnung zu bezahlen ist Konsum. Gemessen an einem echten Konto über drei Monate: Geparkt 239 → 839 EUR, Ausgegeben 15.007 → 17.507 EUR. Überträge zwischen Konten in der App bleiben neutral. Ausgeblendete Posten zählen im Health Score nicht mehr als geparkt.
+
 - **`sb fixed`, `sb subs` und die MCP-Werkzeuge nennen dieselben Zahlen wie die App** — der Schnappschuss, aus dem sie lesen, kommt jetzt aus derselben Liste wie „Abos & Verträge" und „Fixkosten offen", einschließlich der abgerufenen Daueraufträge. `amount_eur` ist der Betrag, den die App-Zeile zeigt, nicht mehr der Mittelwert; `monthly_total_eur` zählt Kosten ohne „Sparen" und auf den Monat umgerechnet, `savings_monthly_eur` und `open_savings_eur` kommen neu dazu. `next_due` ist der nächste Termin ab heute statt des Monats nach der letzten Buchung, und unregelmäßige Posten haben keinen.
 
 - **`--tab vertraege` fand nie etwas** — gespeichert wird der Reiter als „Verträge", verglichen wurde nur kleingeschrieben. CLI und MCP falten jetzt Umlaute, beide Schreibweisen treffen.

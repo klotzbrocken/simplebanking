@@ -93,8 +93,10 @@ final class DashboardModel: ObservableObject {
     }
 
     private func teileUmbuchungenAb() {
+        // Ein Übertrag auf ein eigenes Konto außerhalb der App bleibt drin: Das Geld
+        // verlässt den Blick der App (`TransactionCategorizer.istAbgangNachAussen`).
         let gefiltert = transactions.filter {
-            !TransactionCategorizer.istUmbuchung(
+            TransactionCategorizer.istAbgangNachAussen($0) || !TransactionCategorizer.istUmbuchung(
                 amount: $0.parsedAmount,
                 empfaenger: $0.creditor?.name,
                 absender: $0.debtor?.name,
