@@ -63,7 +63,11 @@ struct RecurringAssignments: Codable, Equatable {
         let basis = (teile.first.map(String.init) ?? groupOrMerchantKey)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
-        guard namenloseBasen.contains(basis), teile.count > 1 else { return basis }
+        // Zweite Ausnahme: Überträge aufs eigene Konto. „C24 Bank" heißt dann das
+        // Zielkonto **und** die Bank, deren Abbuchungen daneben stehen. Ohne den Zusatz
+        // träfe „ausblenden" beide. Siehe `MerchantResolver.eigenesKontoZusatz`.
+        let eigenesKonto = teile.count > 1 && teile[1].hasPrefix(MerchantResolver.eigenesKontoZusatz)
+        guard namenloseBasen.contains(basis) || eigenesKonto, teile.count > 1 else { return basis }
         let zusatz = String(teile[1]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return zusatz.isEmpty ? basis : "\(basis)|\(zusatz)"
     }

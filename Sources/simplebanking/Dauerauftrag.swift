@@ -231,33 +231,32 @@ extension Dauerauftrag {
     /// - `matchedTransactions: []` — es gibt keine. Das ist der Gewinn des Abrufs:
     ///   Ein Auftrag, der noch nie gebucht wurde, ist für `SubscriptionDetector`
     ///   unsichtbar und steht hier trotzdem.
+    /// Geht dieser Dauerauftrag auf ein eigenes Konto?
+    var istEigenesKonto: Bool {
+        guard let iban = empfaengerIban?.filter({ !$0.isWhitespace }), !iban.isEmpty else { return false }
+        return OwnPartyRegistry.istEigeneSeite(name: empfaenger, iban: iban,
+                                               slotId: TransactionsDatabase.activeSlotId)
+    }
+
     /// Wie dieser Dauerauftrag in der Liste heißen soll.
     ///
-    /// Bei einem Übertrag aufs eigene Konto trägt die Bank den Kontoinhaber ein. Dann
-    /// benennt das Ziel die IBAN, genau wie beim erkannten Zwilling
-    /// (`MerchantResolver`, Quelle `eigenes_konto`) — sonst heißen vier Überträge auf
-    /// vier eigene Konten wieder gleich.
+    /// Bei einem Übertrag aufs eigene Konto trägt die Bank den Kontoinhaber ein; dann
+    /// heißt er wie das Zielkonto, mit derselben Funktion wie der erkannte Zwilling.
     var anzeigename: String {
-        if let iban = empfaengerIban?.filter({ !$0.isWhitespace }), !iban.isEmpty,
-           OwnPartyRegistry.istEigeneSeite(name: empfaenger, iban: iban,
-                                           slotId: TransactionsDatabase.activeSlotId) {
-            return "Übertrag an \(MerchantResolver.kontobezeichnung(iban))"
-        }
-        return empfaenger
+        guard istEigenesKonto, let iban = empfaengerIban else { return empfaenger }
+        return MerchantResolver.eigenesKontoName(iban: iban, zweck: zweck)
     }
 
     func alsKandidat() -> SubscriptionCandidate {
         let name = anzeigename
-        // Der Schlüssel trug bis 2.3.1 die feste Basis „dauerauftrag". `canonicalKey`
-        // schneidet am „|" ab, also hießen **alle** abgerufenen Daueraufträge kanonisch
-        // gleich: Wer einen verschob, verschob jeden. Gemeldet am 20.11.2026.
-        //
-        // Jetzt dieselbe Form wie beim erkannten Posten, Name plus die letzten acht
-        // Stellen der Empfänger-IBAN. Das führt die beiden Fassungen zusätzlich
-        // zusammen: Eine Korrektur am Dauerauftrag gilt auch für den erkannten Zwilling.
-        let zusatz = empfaengerIban?.filter({ !$0.isWhitespace }).suffix(8)
+        let eigen = istEigenesKonto
+        // Name plus die letzten acht Stellen der Empfänger-IBAN, wie beim erkannten
+        // Posten. Bis 2.3.1 trug der Schlüssel die feste Basis „dauerauftrag", und
+        // `canonicalKey` schnitt alles dahinter ab: Wer einen verschob, verschob jeden.
+        let suffix = empfaengerIban?.filter({ !$0.isWhitespace }).suffix(8)
+        let zusatz = eigen ? MerchantResolver.eigenesKontoZusatz : ""
         return SubscriptionCandidate(
-            id: zusatz.map { "\(name)|\($0)" } ?? "\(name)|da-\(id)",
+            id: suffix.map { "\(name)|\(zusatz)\($0)" } ?? "\(name)|da-\(id)",
             displayName: name,
             averageAmount: betrag,
             lastAmount: betrag,
@@ -269,6 +268,9 @@ extension Dauerauftrag {
             cancellationEntry: nil,
             category: FixedCostsAnalyzer.categoryForMerchant(name),
             matchedTransactions: [],
+            // Sonst landet ein Übertrag aufs eigene Konto nach seiner Kategorie im
+            // Reiter, und „C24 Bank" klingt nach Verbindlichkeit.
+            istUmbuchung: eigen,
             vonDerBank: true
         )
     }
@@ -305,7 +307,7 @@ extension Dauerauftrag {
     func passtZu(kandidat: SubscriptionCandidate) -> Bool {
         if let iban = empfaengerIban?.filter({ !$0.isWhitespace }), iban.count >= 8,
            let zusatz = kandidat.id.split(separator: "|", maxSplits: 1).dropFirst().first,
-           zusatz == iban.suffix(8) {
+           zusatz.contains(iban.suffix(8)) {
             return true
         }
         return passtZu(displayName: kandidat.displayName)

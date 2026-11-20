@@ -4,6 +4,12 @@
 
 ### Neu
 
+- **Überträge auf eigene Konten heißen wie das Konto** — „bunq", „ING", „C24 Bank", und für Konten außerhalb der App die Marke aus dem Verwendungszweck („BISON", „quirion"). Kein „Übertrag an" davor: Der Reiter „Sparen" sagt schon, was es ist. Damit ein Übertrag aufs C24-Konto trotzdem nicht mit den Abbuchungen der C24 Bank zusammenfällt, trägt sein Schlüssel einen unsichtbaren Zusatz, den der kanonische Schlüssel behält.
+
+  Abgerufene Daueraufträge auf eigene Konten stehen jetzt ebenfalls unter „Sparen" statt nach ihrer Kategorie unter „Verbindlichkeiten". Und ein Fehler aus der Entwicklung dieser Version ist dabei aufgefallen und behoben: Eine Hilfsfunktion lieferte `String?`, und die Interpolation daraus schrieb wörtlich „Optional("bunq")" und „nil" in die Liste. Die Funktion ist jetzt nicht mehr optional.
+
+- **Ein Abo und Einzelkäufe beim selben Anbieter ergaben einen Unsinnsposten** — über einen Zahlungsdienst liefen ein monatliches Abo und Einzelkäufe beim selben Anbieter unter einem Namen, zusammen ein Mittelwert, den niemand zahlt. Klarna rechnet dasselbe Abo zudem mal unter „Claude", mal unter „Anthropic" ab, sodass es doppelt dastand. Beide Namen sind jetzt einer, und bei Sammelposten über Zahlungsdienste bleibt nur, was im Monatsrhythmus wiederkehrt, samt Fortsetzung zu einem neuen Preis.
+
 - **Ein Übertrag verlor seine IBAN, wenn der Kontoname eine Marke enthielt** — „Übertrag an C24 Bank" enthält „C24", galt deshalb als bekannte Marke, und bei bekannten Marken fällt die IBAN absichtlich aus dem Gruppenschlüssel (Telekom-Inkasso und PayPal-Unterkonten sollen zusammenfinden). Für einen Übertrag ist die IBAN aber das **einzige**, was ihn von einem anderen unterscheidet. Folge: Der Abgleich mit dem abgerufenen Dauerauftrag scheiterte, es standen zwei Zeilen da, und weil beide denselben kanonischen Schlüssel trugen, löschte ein Klick sie beide. Ein Übertrag behält seine IBAN jetzt immer. *Gemeldet am 20.11.2026.*
 
 - **Zwei Versicherungsverträge mit Buchstaben in der Vertragsnummer blieben einer** — das Muster ließ Buchstaben nur am Anfang zu („L567891234"), eine Versicherung schreibt aber „078912345A67891" mit dem Buchstaben mittendrin. Dort fand es nichts, und Kranken- und Sachversicherung blieben ein Posten. Gesucht wird jetzt nach einem Wort aus Buchstaben und Ziffern mit mindestens sechs Ziffern am Stück, egal wo die Buchstaben stehen.
