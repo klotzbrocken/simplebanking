@@ -4,6 +4,10 @@
 
 ### Neu
 
+- **Überträge auf eigene Konten hießen alle gleich** — und zwar „Unbekannt", weil der Händler-Auflöser bei der eigenen Gegenseite durch alle Stufen fiel. **Mehrere** monatliche Überträge auf verschiedene eigene Konten standen so unter einem Namen. Daran hingen drei Fehler auf einmal. Ein Übertrag stand **doppelt** in der Liste, einmal als abgerufener Dauerauftrag mit nächstem Termin und einmal als erkannter Posten mit letzter Buchung, weil der Abgleich der beiden über den Namen läuft und der eine den Kontoinhaber trug, der andere „Unbekannt". Und „diesen Posten ausblenden" traf **alle**, weil der kanonische Schlüssel nach dem Namen zusammenfasst.
+
+  Das Ziel benennt jetzt die IBAN: ein Konto in der App bei seinem Namen („Übertrag an bunq"), ein fremdes über das Institut, sonst über die letzten vier Stellen. Der Abgleich mit dem abgerufenen Dauerauftrag läuft zusätzlich über die Empfänger-IBAN, nicht mehr nur über den Namen.
+
 - **Der monatliche Übertrag aufs eigene Konto steht jetzt in „Abos & Verträge"** — unter „Sparen", und in keiner Ausgabensumme. Ein fester Betrag aufs Haushaltskonto ist eine Verpflichtung wie jede andere: Das Geld ist jeden Monat weg von diesem Konto. Eine Ausgabe ist er trotzdem nicht, denn auf der anderen Seite kommt er als Eingang wieder an, und genau diese Doppelzählung hat die Monatsausgaben aufgebläht. Beides zugleich geht nur so: sichtbar als Posten, unsichtbar in der Summe. Wer das anders sieht, schiebt den Eintrag über das Kontextmenü in einen anderen Reiter, das kann die Ansicht längst.
 
 - **CSV-Exporte der Banken importieren** — Einstellungen, Konto, „Umsätze importieren", dann „CSV-Datei der Bank importieren". Die Schnittstelle liefert rund 90 Tage, die Exporte reichen Jahre zurück: gemessen an echten Dateien Sparkasse 27 Monate, C24 29, bunq **97**, Commerzbank 11. Wer die App neu einrichtet, sieht sonst drei Monate und muss warten, bis eine Auswertung etwas taugt.

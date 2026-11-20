@@ -174,7 +174,7 @@ struct SubscriptionsView: View {
     private var allCandidates: [SubscriptionCandidate] {
         let vonDerBank = dauerauftraege.auftraege.map { $0.alsKandidat() }
         let erkannt = detectedCandidates.filter { c in
-            !dauerauftraege.auftraege.contains { $0.passtZu(displayName: c.displayName) }
+            !dauerauftraege.auftraege.contains { $0.passtZu(kandidat: c) }
         }
         return (vonDerBank + erkannt).filter { !isExcluded($0.id) }
     }
