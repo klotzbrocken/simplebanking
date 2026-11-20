@@ -324,6 +324,9 @@ enum FixedCostsAnalyzer {
         // Versicherer ohne das Wort „Versicherung" im Namen. Ohne sie fielen sie in
         // die Restklasse und landeten unter „Abos".
         ("provinzial", "Provinzial", .insurance),
+        // „DKV" allein ist auch ein Tankkartenanbieter (DKV Mobility).
+        ("dkv deutsche", "DKV", .insurance),
+        ("alteos", "Alteos", .insurance),
         ("hansemerkur", "HanseMerkur", .insurance),
         ("hanse merkur", "HanseMerkur", .insurance),
         ("nuernberger", "Nürnberger", .insurance),
