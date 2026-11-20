@@ -42,6 +42,10 @@
 
 ### Behoben
 
+- **Ein schon gebuchter Dauerauftrag zählte noch einmal als offen** — ein Auftrag zum 15., wegen des Sonntags am 16. gebucht, stand mit dem nächsten Termin am 15. des Folgemonats erneut in der Rechnung, weil der genau auf das Zyklusende fiel. Für erkannte Posten galt längst „in diesem Zyklus gebucht heißt erledigt"; für abgerufene Daueraufträge gilt es jetzt auch, mit fünf Tagen Vorlauf für vorgezogene Termine. Gemessen am 20.11.2026: 600 EUR, die „Verfügbar" ins Minus drückten.
+
+- **„Überzogen" stand im Flyout zweimal** — bei überzogenem Konto zeigten die Modi „bis …" und „Tagesbudget" wörtlich dieselbe Zeile. Ein Tagesbudget gibt es dann nicht, der Modus wird übersprungen.
+
 - **Nach einem Neustart kannte die App den eigenen Namen nicht mehr** — ob eine Überweisung auf ein eigenes Konto bei einer Bank außerhalb der App geht, erkennt sie am Kontoinhaber-Namen, und den lernte sie nur beim Schreiben neuer Buchungen. Bis zum nächsten Abruf stand ein Dauerauftrag an einen Broker deshalb unter Abos statt unter Sparen, und „Fixkosten offen" war um diesen Betrag zu hoch. Der gelernte Name wird jetzt gespeichert, und die Fixkosten-Liste lernt ihn zusätzlich aus den Buchungen, die sie ohnehin liest. *Gefunden am 20.11.2026 beim Vergleich der laufenden App mit der Messung.*
 
 - **Überweisungen auf eigene Konten außerhalb der App fehlten im Health Score** — das Dashboard filterte sie als Übertrag heraus, auch wenn das Konto gar nicht in der App ist. Damit fehlten eine Sparrate an einen Broker in „Geparkt" und das Begleichen der eigenen Kreditkarte in „Ausgegeben". Sie bleiben jetzt in der Auswertung: geparkt, wenn das Ziel eine Spar- oder Anlagemarke ist (BISON, quirion, Trade Republic und andere), sonst als Ausgabe, denn eine Kreditkartenrechnung zu bezahlen ist Konsum. Gemessen an einem echten Konto über drei Monate: Geparkt 239 → 839 EUR, Ausgegeben 15.007 → 17.507 EUR. Überträge zwischen Konten in der App bleiben neutral. Ausgeblendete Posten zählen im Health Score nicht mehr als geparkt.

@@ -147,10 +147,9 @@ enum LeftToPayCalculator {
     /// Zwei Provinzial-Verträge zählten einmal, das Anthropic-Abo fehlte, Daueraufträge
     /// der Bank kamen nicht vor.
     ///
-    /// Gezählt wird, was bestätigt ist und einen Takt hat. Ein erkannter Posten wie
-    /// bisher: in diesem Zyklus noch nicht gebucht, nächster Termin im Zyklus. Ein
-    /// Dauerauftrag der Bank mit ihrem Termin, notfalls vom letzten Abruf aus
-    /// weitergezählt; liegt am Termin schon eine Buchung (± 5 Tage), gilt er als erledigt.
+    /// Gezählt wird, was bestätigt ist und einen Takt hat, in diesem Zyklus noch nicht
+    /// gebucht wurde und dessen nächster Termin im Zyklus liegt. Ein Dauerauftrag der Bank
+    /// mit ihrem Termin, notfalls vom letzten Abruf aus weitergezählt.
     /// Betrag ist der, den die Zeile zeigt. Ein Posten unter „Sparen" zählt zu `sparen`.
     static func offen(
         kandidaten: [SubscriptionCandidate],
@@ -162,14 +161,20 @@ enum LeftToPayCalculator {
         for k in kandidaten where k.cadence != .irregular && Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung) {
             let faellig: Date
             if k.vonDerBank {
-                var termin = k.lastDate
-                while termin < cStart { termin = nextExpected(last: termin, frequency: k.cadence) }
-                let gebucht = k.matchedTransactions.contains { tx in
+                // In diesem Zyklus schon gebucht heißt erledigt, wie bei erkannten Posten.
+                // Fünf Tage Vorlauf, weil eine Bank einen Termin am Wochenende vorzieht.
+                // Bis 2.3.1 zählte hier der nächste Termin, sobald der aktuelle gebucht
+                // war: Ein Auftrag zum 15., wegen des Sonntags am 16.11. gebucht, stand
+                // mit dem 15.12. noch einmal in „offen" (gemeldet am 20.11.2026).
+                let schonGebucht = k.matchedTransactions.contains { tx in
                     guard let d = isoFormatter.date(from: String((tx.bookingDate ?? tx.valueDate ?? "").prefix(10)))
                     else { return false }
-                    return abs(d.timeIntervalSince(termin)) <= 5 * 86_400
+                    return d >= cStart.addingTimeInterval(-5 * 86_400) && d <= cEnd
                 }
-                faellig = gebucht ? nextExpected(last: termin, frequency: k.cadence) : termin
+                guard !schonGebucht else { continue }
+                var termin = k.lastDate
+                while termin < cStart { termin = nextExpected(last: termin, frequency: k.cadence) }
+                faellig = termin
             } else {
                 guard k.lastDate < cStart else { continue }   // in diesem Zyklus schon gebucht
                 faellig = nextExpected(last: k.lastDate, frequency: k.cadence)

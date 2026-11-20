@@ -77,13 +77,30 @@ struct BalanceSubtitleSwitch: View {
         style = naechster
     }
 
-    /// Hat diese Position gerade etwas zu sagen? 0-2 immer, 3 und 4 nur mit Wert.
+    /// Hat diese Position gerade etwas zu sagen? 0 und 1 immer, 3 und 4 nur mit Wert.
+    ///
+    /// 2 (Tagesbudget) nicht bei überzogenem Konto: Ein Tagesbudget gibt es dann nicht,
+    /// und das Etikett wiederholte die Zeile von 1 wörtlich („727 € überzogen bis 15.12.").
+    /// Gemeldet am 20.11.2026 als „2x überzogen".
     private func hatInhalt(_ stil: Int) -> Bool {
         switch stil {
+        case 2: return metriken.state != .overdrawn
         case 3: return bankgebuehr != nil
         case 4: return verfuegbar != nil
         default: return true
         }
+    }
+
+    /// Einmal gerechnet für Anzeige und Umschalter, damit beide dasselbe sehen.
+    private var metriken: BalanceSubMetrics {
+        BalanceSubMetrics.compute(
+            balance: balance,
+            leftToPay: leftToPayAmount.map { $0 + offeneSparen },
+            salaryDay: salaryDay,
+            toleranceBefore: salaryToleranceBefore,
+            toleranceAfter: salaryToleranceAfter,
+            cycleEndOverride: cycleEndOverride
+        )
     }
 
     /// Auf eine Position, die es gerade nicht gibt, darf die Anzeige nicht stehenbleiben:
@@ -217,14 +234,7 @@ struct BalanceSubtitleSwitch: View {
 
     @ViewBuilder
     private func subMetricsWithFallback(dayOnly: Bool) -> some View {
-        let metrics = BalanceSubMetrics.compute(
-            balance: balance,
-            leftToPay: leftToPayAmount.map { $0 + offeneSparen },
-            salaryDay: salaryDay,
-            toleranceBefore: salaryToleranceBefore,
-            toleranceAfter: salaryToleranceAfter,
-            cycleEndOverride: cycleEndOverride
-        )
+        let metrics = metriken
         switch metrics.state {
         case .normal, .overdrawn:
             BalanceSubMetricsLabel(metrics: metrics, dayOnly: dayOnly, compact: compact)

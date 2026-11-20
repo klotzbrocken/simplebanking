@@ -195,6 +195,25 @@ final class VerpflichtungenTests: XCTestCase {
         XCTAssertEqual(o.kosten, 0)
     }
 
+    /// Gemeldet am 20.11.2026: Ein Auftrag zum 15., wegen des Sonntags am 16.11. gebucht.
+    /// Zyklus 15.11. bis 15.12. Er ist für diesen Zyklus erledigt; der 15.12. gehört zum
+    /// nächsten, auch wenn er auf dem Zyklusende liegt.
+    func test_imZyklusGebuchterAuftragZaehltNichtNochmal() {
+        let o = LeftToPayCalculator.offen(
+            kandidaten: [kandidat("C24", betrag: 600, letzte: "2026-11-15", bank: true,
+                                  umbuchung: true, gebucht: ["2026-10-14", "2026-11-16"])],
+            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+        XCTAssertEqual(o.sparen, 0)
+    }
+
+    /// Am Wochenende vorgezogen: am 13.11. gebucht für den 15.11., das ist dieser Zyklus.
+    func test_vorgezogeneBuchungZaehltFuerDiesenZyklus() {
+        let o = LeftToPayCalculator.offen(
+            kandidaten: [kandidat("Rate", betrag: 100, letzte: "2026-11-15", bank: true, gebucht: ["2026-11-13"])],
+            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+        XCTAssertEqual(o.kosten, 0)
+    }
+
     // MARK: Kontoinhaber nach einem Neustart
 
     /// Gemessen am 20.11.2026 an der laufenden App: Nach einem Neustart kannte das
