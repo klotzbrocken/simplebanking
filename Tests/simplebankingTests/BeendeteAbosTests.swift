@@ -143,3 +143,79 @@ final class UebertragAlsPostenTests: XCTestCase {
         XCTAssertNotEqual(posten.defaultTab, .sparen)
     }
 }
+
+// MARK: - Vier eigene Konten, vier Namen
+//
+// Gemeldet am 20.11.2026 aus dem laufenden Programm: In „Sparen" standen vier
+// monatliche Überträge auf vier verschiedene eigene Konten (1.200, 1.000, 700, 200
+// EUR) alle unter demselben Namen. Daran hingen drei Fehler auf einmal: Der Posten
+// stand doppelt (einmal als abgerufener Dauerauftrag, einmal erkannt), und „diesen
+// ausblenden" traf alle vier, weil `canonicalKey` nach dem Namen zusammenfasst.
+
+final class EigenesKontoAlsNameTests: XCTestCase {
+
+    private let meine = "DE83460500010001808336"
+    private let andere = "NL20BUNQ2207070387"
+
+    override func setUp() {
+        super.setUp()
+        OwnPartyRegistry.ersetzen([
+            (slotId: "a", iban: meine, inhaber: "Maik Klotz"),
+            (slotId: "b", iban: andere, inhaber: "Maik Klotz"),
+        ])
+    }
+
+    override func tearDown() {
+        OwnPartyRegistry.leeren()
+        super.tearDown()
+    }
+
+    private func uebertrag(nach iban: String) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: "2026-11-15", valueDate: "2026-11-15", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-1000,00"),
+            creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                 iban: iban, bic: nil),
+            debtor: nil, remittanceInformation: ["Haushaltsgeld"],
+            additionalInformation: nil, purposeCode: nil)
+    }
+
+    /// Zwei Ziele, zwei Namen. Vorher hießen beide „Unbekannt".
+    func test_zweiZieleZweiNamen() {
+        let a = MerchantResolver.resolve(transaction: uebertrag(nach: andere)).effectiveMerchant
+        let b = MerchantResolver.resolve(transaction: uebertrag(nach: "DE11500105170000000999")).effectiveMerchant
+
+        XCTAssertTrue(a.hasPrefix("Übertrag an"), a)
+        XCTAssertNotEqual(a, b, "sonst teilen sich zwei fremde Ziele einen Eintrag")
+        XCTAssertNotEqual(a, MerchantResolver.unknownMerchant)
+    }
+
+    /// Die Präposition bleibt klein: Der Name kommt von der App, nicht von der Bank,
+    /// und `normalizeWordCasing` würde ihn zu „Übertrag An" anheben.
+    func test_namePassiertDieReinigungNicht() {
+        let name = MerchantResolver.resolve(transaction: uebertrag(nach: andere)).effectiveMerchant
+        XCTAssertFalse(name.contains("An "), name)
+    }
+
+    /// Und der kanonische Schlüssel trennt sie, sonst trifft „ausblenden" beide.
+    func test_kanonischeSchluesselBleibenGetrennt() {
+        let a = MerchantResolver.resolve(transaction: uebertrag(nach: andere)).effectiveMerchant
+        let b = MerchantResolver.resolve(transaction: uebertrag(nach: "DE11500105170000000999")).effectiveMerchant
+        XCTAssertNotEqual(RecurringAssignments.canonicalKey(a), RecurringAssignments.canonicalKey(b))
+    }
+
+    /// Ein fremder Empfänger behält seinen Namen.
+    func test_fremderEmpfaengerUnberuehrt() {
+        let fremd = TransactionsResponse.Transaction(
+            bookingDate: "2026-11-15", valueDate: "2026-11-15", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-50,00"),
+            creditor: TransactionsResponse.Party(name: "Rewe Markt", fullName: "Rewe Markt",
+                                                 iban: "DE02120300000000202051", bic: nil),
+            debtor: nil, remittanceInformation: ["Einkauf"], additionalInformation: nil, purposeCode: nil)
+        // „Rewe Markt" wird über die Markenliste zu „Rewe" — das ist gewollt und alt.
+        // Hier zählt nur: Er wird nicht zum Übertrag.
+        let name = MerchantResolver.resolve(transaction: fremd).effectiveMerchant
+        XCTAssertFalse(name.hasPrefix("Übertrag"), name)
+        XCTAssertTrue(name.hasPrefix("Rewe"), name)
+    }
+}

@@ -823,6 +823,34 @@ enum MerchantResolver {
             return makeResolution(merchant: marke.displayName, source: "bank_aus_iban", confidence: 0.55)
         }
 
+        // Die Gegenseite ist die eigene: ein Übertrag auf ein anderes eigenes Konto.
+        //
+        // Bis 2.3.1 fiel dieser Fall bis ganz nach unten durch und hieß „Unbekannt".
+        // Gemessen am 19.11.2026 an einem echten Konto: **vier** monatliche Überträge
+        // auf vier verschiedene eigene Konten (1.200, 1.000, 700, 200 EUR), alle unter
+        // demselben Namen. Daran hing mehr als die Lesbarkeit: `canonicalKey` fasst
+        // nach dem Namen zusammen, also traf „diesen Posten ausblenden" alle vier auf
+        // einmal, und der abgerufene Dauerauftrag fand seinen erkannten Zwilling nicht
+        // wieder, weil er den Kontoinhaber trägt und der Zwilling „Unbekannt" hieß.
+        //
+        // Das Ziel benennt die IBAN: ein Konto in der App bei seinem Namen, ein fremdes
+        // über das Institut, sonst über die letzten vier Stellen. Steht **in** dieser
+        // Richtung nach `bank_aus_iban`, damit der Darlehensfall dort seinen Vorrang
+        // behält.
+        if let gegenseite, !gegenseite.isEmpty,
+           let eigeneIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !eigeneIban.isEmpty,
+           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId) {
+            let richtung = direction == .incoming ? "Übertrag von" : "Übertrag an"
+            let name = "\(richtung) \(kontobezeichnung(eigeneIban))"
+            // Ohne `makeResolution`: Diesen Namen bildet die App selbst, er kommt nicht
+            // von der Bank. `cleanMerchantName` würde das „an" zu „An" großschreiben
+            // (`normalizeWordCasing` hebt jedes kleingeschriebene Wort an) und einem
+            // Kontonamen wie „bunq" seine Schreibweise nehmen.
+            return MerchantResolution(effectiveMerchant: name,
+                                      normalizedMerchant: normalizeForSearch(name),
+                                      source: "eigenes_konto", confidence: 0.7)
+        }
+
         // Keine brauchbare Gegenseite → im Verwendungszweck nachsehen. Bei Kartenzahlungen
         // steht der Händler dort, und zwar zuverlässig: 40 von 40 Zeilen im Kundenexport.
         if let karte = extractKartenzahlungMerchant(from: purpose) ?? extractKartenzahlungMerchant(from: additional) {
@@ -840,6 +868,24 @@ enum MerchantResolver {
         }
 
         return makeResolution(merchant: unknownMerchant, source: "unknown", confidence: 0.1)
+    }
+
+    /// Wie ein eigenes Konto in einer Händlerzeile heißen soll.
+    ///
+    /// Erst der Name, den der Nutzer dem Konto in der App gegeben hat, dann das
+    /// Institut hinter der IBAN, zuletzt die letzten vier Stellen. Die letzte Stufe
+    /// ist nie schön, aber immer eindeutig — und darauf kommt es hier an.
+    static func kontobezeichnung(_ iban: String) -> String {
+        let sauber = iban.filter { !$0.isWhitespace }.uppercased()
+        if let slot = MultibankingStore.gespeicherteSlots().first(where: {
+            ($0.iban ?? "").filter({ !$0.isWhitespace }).uppercased() == sauber
+        }), !slot.displayName.isEmpty {
+            return slot.displayName
+        }
+        if let marke = BankLogoAssets.resolve(displayName: nil, logoID: nil, iban: sauber) {
+            return marke.displayName
+        }
+        return "Konto \(sauber.suffix(4))"
     }
 
     static func buildSearchText(
