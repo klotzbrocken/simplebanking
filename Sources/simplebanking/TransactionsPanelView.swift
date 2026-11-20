@@ -266,6 +266,7 @@ private struct TransactionsPanelView: View {
         return BalanceSubtitleSwitch(
             balance: parsed,
             leftToPayAmount: vm.leftToPayAmount,
+            offeneSparen: vm.offeneSparen,
             salaryDay: activeSlotSettings.effectiveSalaryDay,
             salaryToleranceBefore: activeSlotSettings.salaryDayToleranceBefore,
             salaryToleranceAfter: activeSlotSettings.salaryDayToleranceAfter,

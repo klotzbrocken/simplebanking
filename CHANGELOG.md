@@ -42,6 +42,10 @@
 
 ### Behoben
 
+- **„Fixkosten offen" rechnet mit denselben Posten wie „Abos & Verträge"** — die Zahl im Flyout kam aus einem zweiten Erkenner, der weder abgerufene Daueraufträge kannte noch zwei Verträge beim selben Anbieter oder ein Abo zwischen Einzelkäufen. Dadurch fehlten Posten, darunter Daueraufträge und Versicherungsverträge. Jetzt kommen beide Zahlen aus einer Liste, mit dem Termin der Bank für abgerufene Daueraufträge und dem Betrag, den die Zeile zeigt.
+
+  Posten unter „Sparen" stehen nicht in „Fixkosten offen", denn sie sind keine Kosten. **„Verfügbar bis" und das Tagesbudget ziehen sie trotzdem ab**: Das Geld geht vor dem Gehalt vom Konto.
+
 - **„Monatl. Fixkosten" in „Abos & Verträge" stimmt mit den Zeilen überein** — die Summe zählt jetzt bestätigte Posten aus Abos, Verträgen und Verbindlichkeiten, mit dem Betrag, den die Zeile zeigt, und umgerechnet auf den Monat: ein Quartalsbeitrag von 60 EUR als 20 EUR. Vorher stand dort die Summe aller vier Reiter einschließlich „Sparen", mit Mittelwerten statt Zeilenbeträgen und ohne Umrechnung, sodass die Überträge aufs eigene Konto die Zahl anhoben. „Sparen" hat seine eigene Summe, mögliche Posten stehen als „+ X möglich" daneben. Abo-Statistik und Kalender rechnen mit denselben Beträgen.
 
 - **Ein abgerufener Dauerauftrag löschte die Historie seines Postens** — er ersetzte den erkannten Zwilling samt Buchungen, und im Abo-Kalender verschwand die Vergangenheit (ein Übertrag mit 13 Buchungen stand mit „1×" da). Termin und Betrag kommen jetzt von der Bank, die Buchungen vom Zwilling. Daueraufträge mit abgelaufenem Enddatum fallen heraus.
