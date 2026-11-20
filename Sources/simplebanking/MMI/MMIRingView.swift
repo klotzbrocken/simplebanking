@@ -54,10 +54,10 @@ struct MMIRingView: View {
                 Text("MMI")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.tertiary)
-                Text(components.rating.rawValue)
+                Text(components.bewertbar ? components.rating.rawValue : "Zu wenig Daten")
                     .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .foregroundColor(components.rating.color)
-                Text(String(format: "%.2f", components.score))
+                    .foregroundColor(components.bewertbar ? components.rating.color : .secondary)
+                Text(components.bewertbar ? String(format: "%.2f", components.score) : "–")
                     .font(.system(size: 13, design: .rounded))
                     .foregroundColor(.secondary)
             }
