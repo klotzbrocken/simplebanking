@@ -43,6 +43,14 @@ enum MerchantResolver {
     /// `internal`, weil Report und Export prüfen müssen, ob die Auflösung ergebnislos
     /// war — dann zeigen sie lieber den Verwendungszweck als „Unbekannt".
     static let unknownMerchant = "Unbekannt"
+
+    /// Anfang jedes selbst gebildeten Übertragsnamens.
+    ///
+    /// Nicht nur Kosmetik: Ein Übertrag darf seine Empfänger-IBAN **nie** aus dem
+    /// Gruppenschlüssel verlieren, auch wenn der Kontoname zufällig eine bekannte
+    /// Marke enthält („Übertrag an C24 Bank"). Sonst fallen vier Ziele wieder in einen
+    /// Topf. Beide Erkenner prüfen darauf.
+    static let uebertragPraefix = "Übertrag"
     private static let cashMerchant = "Bargeldabhebung"
     private static let cardIntermediaryMerchant = "Kartenzahlung (Intermediaer)"
 
@@ -839,9 +847,10 @@ enum MerchantResolver {
         // behält.
         if let gegenseite, !gegenseite.isEmpty,
            let eigeneIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !eigeneIban.isEmpty,
-           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId) {
+           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId),
+           let ziel = kontobezeichnung(eigeneIban) {
             let richtung = direction == .incoming ? "Übertrag von" : "Übertrag an"
-            let name = "\(richtung) \(kontobezeichnung(eigeneIban))"
+            let name = "\(richtung) \(ziel)"
             // Ohne `makeResolution`: Diesen Namen bildet die App selbst, er kommt nicht
             // von der Bank. `cleanMerchantName` würde das „an" zu „An" großschreiben
             // (`normalizeWordCasing` hebt jedes kleingeschriebene Wort an) und einem
@@ -867,6 +876,20 @@ enum MerchantResolver {
             return makeResolution(merchant: payer, source: "absender", confidence: 0.5)
         }
 
+        // Eigenes Konto, aber weder Name noch Institut noch Verwendungszweck ergaben
+        // etwas. Dann sagt die IBAN wenigstens, **welches** Konto gemeint ist. Steht
+        // bewusst ganz hinten: „BISON App" und „Sparrate quirion AG" stehen im
+        // Verwendungszweck, und die sind besser als „Konto 5121".
+        if let gegenseite, !gegenseite.isEmpty,
+           let eigeneIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !eigeneIban.isEmpty,
+           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId) {
+            let richtung = direction == .incoming ? "Übertrag von" : "Übertrag an"
+            let name = "\(richtung) \(kontonotname(eigeneIban))"
+            return MerchantResolution(effectiveMerchant: name,
+                                      normalizedMerchant: normalizeForSearch(name),
+                                      source: "eigenes_konto", confidence: 0.4)
+        }
+
         return makeResolution(merchant: unknownMerchant, source: "unknown", confidence: 0.1)
     }
 
@@ -875,7 +898,7 @@ enum MerchantResolver {
     /// Erst der Name, den der Nutzer dem Konto in der App gegeben hat, dann das
     /// Institut hinter der IBAN, zuletzt die letzten vier Stellen. Die letzte Stufe
     /// ist nie schön, aber immer eindeutig — und darauf kommt es hier an.
-    static func kontobezeichnung(_ iban: String) -> String {
+    static func kontobezeichnung(_ iban: String) -> String? {
         let sauber = iban.filter { !$0.isWhitespace }.uppercased()
         if let slot = MultibankingStore.gespeicherteSlots().first(where: {
             ($0.iban ?? "").filter({ !$0.isWhitespace }).uppercased() == sauber
@@ -885,7 +908,12 @@ enum MerchantResolver {
         if let marke = BankLogoAssets.resolve(displayName: nil, logoID: nil, iban: sauber) {
             return marke.displayName
         }
-        return "Konto \(sauber.suffix(4))"
+        return nil
+    }
+
+    /// Notnagel, wenn auch der Verwendungszweck nichts hergibt.
+    static func kontonotname(_ iban: String) -> String {
+        "Konto \(iban.filter { !$0.isWhitespace }.uppercased().suffix(4))"
     }
 
     static func buildSearchText(

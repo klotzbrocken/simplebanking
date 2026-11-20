@@ -176,11 +176,24 @@ enum SubscriptionDetector {
     /// dann mindestens sechs Ziffern. Ein Datum („01.11.2026") fällt durch, seine
     /// Ziffern stehen nicht am Stück.
     static func vertragsnummer(_ text: String) -> String? {
-        guard let re = try? NSRegularExpression(pattern: #"\b([A-Za-z]{0,4}\d{6,})\b"#) else { return nil }
+        // Mindestens acht Zeichen aus Buchstaben und Ziffern, darin ein Block von
+        // mindestens sechs Ziffern am Stück. Buchstaben dürfen **mittendrin** stehen:
+        // Eine Versicherung schreibt „061118726A00016", und ein Muster, das den
+        // Buchstaben nur am Anfang zuließ, fand dort nichts. Ein Datum („01.11.2026")
+        // fällt durch, seine Ziffern stehen nicht am Stück.
+        guard let re = try? NSRegularExpression(pattern: #"\b[A-Za-z0-9]{8,}\b"#) else { return nil }
         let bereich = NSRange(text.startIndex..., in: text)
-        guard let treffer = re.firstMatch(in: text, range: bereich), treffer.numberOfRanges > 1,
-              let r = Range(treffer.range(at: 1), in: text) else { return nil }
-        return String(text[r]).uppercased()
+        for treffer in re.matches(in: text, range: bereich) {
+            guard let r = Range(treffer.range, in: text) else { continue }
+            let wort = String(text[r])
+            var lauf = 0, laengste = 0
+            for z in wort {
+                lauf = z.isNumber ? lauf + 1 : 0
+                laengste = max(laengste, lauf)
+            }
+            if laengste >= 6 { return wort.uppercased() }
+        }
+        return nil
     }
 
     private static func customerKey(from remittance: String) -> String? {
@@ -238,7 +251,13 @@ enum SubscriptionDetector {
                 if category == .telecom, let custId = customerKey(from: remittance) {
                     key = "\(merchant)|\(custId)"
                 } else {
-                    let isKnown = category != .other
+                    // Ein Übertrag behält seine IBAN im Schlüssel, auch wenn der
+                    // Kontoname eine bekannte Marke enthält („Übertrag an C24 Bank").
+                    // Ohne das fiel der Zusatz weg, der Abgleich mit dem abgerufenen
+                    // Dauerauftrag scheiterte, und beide Zeilen teilten sich den
+                    // kanonischen Schlüssel: Löschen traf zwei auf einmal.
+                    let istUebertrag = merchant.hasPrefix(MerchantResolver.uebertragPraefix)
+                    let isKnown = category != .other && !istUebertrag
                     let iban = tx.creditor?.iban ?? tx.debtor?.iban ?? ""
                     let suffix = (iban.isEmpty || isKnown) ? "" : String(iban.suffix(8))
                     key = suffix.isEmpty ? merchant : "\(merchant)|\(suffix)"

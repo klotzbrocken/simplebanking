@@ -275,3 +275,73 @@ final class ZweiVertraegeTests: XCTestCase {
         XCTAssertEqual(posten.defaultTab, .vertraege)
     }
 }
+
+// MARK: - Nachtraege vom 20.11.2026
+
+extension ZweiVertraegeTests {
+
+    /// Die Nummer eines Versicherers hat den Buchstaben **mittendrin**. Ein Muster,
+    /// das ihn nur am Anfang zuliess, fand hier nichts, und zwei Vertraege blieben
+    /// einer: 6,80 Kranken- und 10,03 Sachversicherung, 26 Buchungen in einer Gruppe.
+    func test_buchstabeMittendrin() {
+        XCTAssertEqual(SubscriptionDetector.vertragsnummer("061118726A00016 01.11.2026 Krankenversicherung"),
+                       "061118726A00016")
+        XCTAssertEqual(SubscriptionDetector.vertragsnummer("081738792C00012 01.11.2026 Sachversicherung"),
+                       "081738792C00012")
+    }
+
+    /// Und nichts, was nur nach Nummer aussieht.
+    func test_keineNummerInDatumUndBetrag() {
+        XCTAssertNil(SubscriptionDetector.vertragsnummer("Beitrag 01.11.2026 25,00 EUR"))
+        XCTAssertNil(SubscriptionDetector.vertragsnummer("Monatlicher Mitgliedsbeitrag"))
+    }
+}
+
+/// Ein Übertrag behält seine IBAN im Gruppenschlüssel, auch wenn der Kontoname eine
+/// bekannte Marke enthält.
+///
+/// Gemeldet am 20.11.2026: „Übertrag an C24 Bank" enthält „C24", galt deshalb als
+/// bekannte Marke, und bei bekannten Marken fällt die IBAN aus dem Schlüssel. Der
+/// Abgleich mit dem abgerufenen Dauerauftrag scheiterte, es standen zwei Zeilen da,
+/// und beide teilten sich den kanonischen Schlüssel: Löschen traf zwei auf einmal.
+final class UebertragSchluesselTests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        OwnPartyRegistry.ersetzen([
+            (slotId: "a", iban: "DE83460500010001808336", inhaber: "Maik Klotz"),
+            (slotId: "b", iban: "DE08500240247929453801", inhaber: "Maik Klotz"),
+            (slotId: "c", iban: "NL20BUNQ2207070387", inhaber: "Maik Klotz"),
+        ])
+    }
+
+    override func tearDown() {
+        OwnPartyRegistry.leeren()
+        super.tearDown()
+    }
+
+    private func uebertrag(_ datum: String, nach iban: String, _ betrag: String)
+    -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: betrag),
+            creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
+                                                 iban: iban, bic: nil),
+            debtor: nil, remittanceInformation: ["Uebertrag"],
+            additionalInformation: nil, purposeCode: nil)
+    }
+
+    func test_zweiZieleBleibenZweiSchluessel() {
+        let monate = ["2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15"]
+        let txs = monate.flatMap { [
+            uebertrag($0, nach: "DE08500240247929453801", "-700,00"),
+            uebertrag($0, nach: "NL20BUNQ2207070387", "-1200,00"),
+        ] }
+        let treffer = SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-11-19"))
+
+        XCTAssertEqual(treffer.count, 2)
+        XCTAssertEqual(Set(treffer.map { RecurringAssignments.canonicalKey($0.id) }).count, 2,
+                       "ein gemeinsamer Schluessel hiesse: loeschen trifft beide")
+    }
+}
+
