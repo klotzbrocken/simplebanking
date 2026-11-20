@@ -325,6 +325,9 @@ enum FixedCostsAnalyzer {
         // die Restklasse und landeten unter „Abos" — gemeldet am 20.11.2026 an
         // Provinzial und HanseMerkur.
         ("provinzial", "Provinzial", .insurance),
+        // „DKV" allein ist auch ein Tankkartenanbieter (DKV Mobility).
+        ("dkv deutsche", "DKV", .insurance),
+        ("alteos", "Alteos", .insurance),
         ("hansemerkur", "HanseMerkur", .insurance),
         ("hanse merkur", "HanseMerkur", .insurance),
         ("nuernberger", "Nürnberger", .insurance),

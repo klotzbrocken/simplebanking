@@ -64,6 +64,14 @@ struct SubscriptionCandidate: Identifiable {
 
     var defaultTab: SubscriptionTab {
         if istUmbuchung { return .sparen }
+        // Kredit- und Darlehensraten sind Verbindlichkeiten, auch wenn der Empfänger eine
+        // Bank ohne eigene Kategorie ist. Erkannt an der Kategorie der jüngsten Buchung,
+        // dieselbe Wortliste wie überall („sofortkredit", „darlehen", …). Audit-Gegencheck
+        // b11c407: „RUECKZAHLUNG C24 Sofortkredit" stand unter Abos.
+        if category != .insurance, let juengste = matchedTransactions.first,
+           TransactionCategorizer.category(for: juengste) == .wohnenKredit {
+            return .verbindlichkeiten
+        }
         switch category {
         case .finance:
             return .sparen

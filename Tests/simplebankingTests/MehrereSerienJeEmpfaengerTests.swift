@@ -164,4 +164,22 @@ final class MehrereSerienJeEmpfaengerTests: XCTestCase {
                    zahlung("2026-11-02", 970, an: "Erika Beispiel", zweck: "Danke")]
         XCTAssertTrue(erkannt(txs).isEmpty)
     }
+
+    // MARK: Reiter
+
+    /// Eine Kreditrate ist eine Verbindlichkeit, auch wenn der Empfänger eine Bank ohne
+    /// eigene Kategorie ist.
+    func test_kreditrateIstVerbindlichkeit() throws {
+        let txs = ["2026-09-02", "2026-10-02", "2026-11-02"].map {
+            zahlung($0, 568.34, an: "C24 Bank", zweck: "RUECKZAHLUNG C24 Sofortkredit 1234567") }
+        let posten = try XCTUnwrap(erkannt(txs).first)
+        XCTAssertEqual(posten.defaultTab, .verbindlichkeiten)
+    }
+
+    func test_dkvUndAlteosSindVersicherungen() {
+        XCTAssertEqual(FixedCostsAnalyzer.categoryForMerchant("Dkv Deutsche"), .insurance)
+        XCTAssertEqual(FixedCostsAnalyzer.categoryForMerchant("Alteos GmbH"), .insurance)
+        XCTAssertNotEqual(FixedCostsAnalyzer.categoryForMerchant("DKV Mobility"), .insurance,
+                          "der Tankkartenanbieter ist keine Versicherung")
+    }
 }

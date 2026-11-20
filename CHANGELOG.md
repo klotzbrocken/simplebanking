@@ -42,6 +42,8 @@
 
 ### Behoben
 
+- **Kreditraten und zwei Versicherer standen unter „Abos"** — eine Rückzahlung, die als Kredit kategorisiert ist („RUECKZAHLUNG C24 Sofortkredit"), liegt jetzt unter „Verbindlichkeiten". DKV und Alteos werden als Versicherer erkannt und stehen unter „Verträge". Nicht über das bloße „DKV": So heißt auch ein Tankkartenanbieter. *Gefunden im Audit vom 20.11.2026.*
+
 - **Ein ausdrücklich „monatlicher" Posten über 600 EUR fiel bei kurzer Historie heraus** — für unbekannte Empfänger gilt oberhalb von 600 EUR eine Grenze, die nur ein starker Beleg aufhebt, und zwei Buchungen waren keiner. 970 EUR mit dem Verwendungszweck „monatlicher Unterhalt" fehlten deshalb im CSV-Import einer Sparkasse. Sagt der Verwendungszweck selbst „monatlich" und bleibt der Betrag gleich, zählt das jetzt als Beleg.
 
 - **Ein Vertrag in zwei Schreibweisen stand zweimal da** — die Künstlersozialkasse buchte als „Kuenstlersozialkasse" und als „Künstlersozialkasse bei der …", beide unter demselben SEPA-Mandat, und die Historie zeigte drei von elf Abbuchungen. Gruppen mit demselben einzelnen Mandat und demselben ersten Namenswort werden jetzt zusammengeführt. Nie zusammengeführt werden Zahlungen über PayPal und Klarna: Dort teilen sich alle Händler ein Mandat.
