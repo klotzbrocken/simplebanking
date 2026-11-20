@@ -25,19 +25,26 @@ final class MCPSchnappschussTests: XCTestCase {
         super.tearDown()
     }
 
-    private func zahlung(_ merchant: String, betrag: Double, zuletzt: String) -> RecurringPayment {
-        RecurringPayment(merchant: merchant, groupKey: merchant.lowercased(),
-                         averageAmount: betrag, occurrences: 4, months: 4,
-                         frequency: .monthly, lastDate: zuletzt,
-                         category: .other, confidence: 0.9)
+    private func zahlung(_ merchant: String, betrag: Double, zuletzt: String) -> SubscriptionCandidate {
+        posten(merchant, betrag: betrag, zuletzt: stichtag(zuletzt))
     }
 
-    private func schreibe(slot: String, zahlungen: [RecurringPayment], offen: [RecurringPayment]) {
+    private func posten(_ name: String, betrag: Double, zuletzt: Date) -> SubscriptionCandidate {
+        SubscriptionCandidate(id: name.lowercased(), displayName: name, averageAmount: betrag, lastAmount: betrag,
+                              lastDate: zuletzt, cadence: .monthly, occurrences: 4, confidence: 12,
+                              hasCancellationLink: false, cancellationEntry: nil, category: .other,
+                              matchedTransactions: [])
+    }
+
+    private func schreibe(slot: String, zahlungen: [SubscriptionCandidate], offen: [SubscriptionCandidate]) {
+        var o = LeftToPayCalculator.Offen()
+        o.posten = offen
+        o.kosten = offen.reduce(0) { $0 + $1.lastAmount }
         MCPSchnappschuss.schreibe(
             slotId: slot, bankName: "Testbank", gehaltstag: 15,
             zyklusStart: Date(timeIntervalSince1970: 1_789_000_000),
             zyklusEnde: Date(timeIntervalSince1970: 1_791_600_000),
-            zahlungen: zahlungen, offen: offen, historie: [])
+            liste: zahlungen, offen: o, zuordnung: RecurringAssignments.decode(""))
     }
 
     private func gelesen() throws -> [String: Any] {
@@ -54,7 +61,9 @@ final class MCPSchnappschussTests: XCTestCase {
 
     func test_postenUndSummenLandenInDerDatei() throws {
         try? FileManager.default.removeItem(at: MCPSchnappschuss.dateiURL)
-        let a = zahlung("Netflix", betrag: 13.99, zuletzt: "2026-09-08")
+        // Relativ zu heute, damit die Fälligkeit nicht von selbst in die Vergangenheit rückt.
+        let vorZehnTagen = Calendar.current.date(byAdding: .day, value: -10, to: Calendar.current.startOfDay(for: Date()))!
+        let a = posten("Netflix", betrag: 13.99, zuletzt: vorZehnTagen)
         let b = zahlung("Gothaer", betrag: 34.81, zuletzt: "2026-09-01")
         schreibe(slot: "s1", zahlungen: [a, b], offen: [a])
 
@@ -67,8 +76,13 @@ final class MCPSchnappschussTests: XCTestCase {
         XCTAssertEqual(posten.count, 2)
         let netflix = try XCTUnwrap(posten.first { $0["merchant"] as? String == "Netflix" })
         XCTAssertEqual(netflix["open_this_cycle"] as? Bool, true)
-        // Fälligkeit, nicht letzte Buchung — das ist die Angabe, nach der gefragt wird.
-        XCTAssertEqual(netflix["next_due"] as? String, "2026-10-08")
+        // Fälligkeit, nicht letzte Buchung, und zwar die nächste ab heute: Ein Datum in
+        // der Vergangenheit nützt als „nächste Fälligkeit" niemandem.
+        let tag = DateFormatter()
+        tag.locale = Locale(identifier: "en_US_POSIX")
+        tag.dateFormat = "yyyy-MM-dd"
+        XCTAssertEqual(netflix["next_due"] as? String,
+                       tag.string(from: Calendar.current.date(byAdding: .month, value: 1, to: vorZehnTagen)!))
         let gothaer = try XCTUnwrap(posten.first { $0["merchant"] as? String == "Gothaer" })
         XCTAssertEqual(gothaer["open_this_cycle"] as? Bool, false)
     }

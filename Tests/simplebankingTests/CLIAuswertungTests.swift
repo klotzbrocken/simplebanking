@@ -25,6 +25,21 @@ final class CLIAuswertungTests: XCTestCase {
         super.tearDown()
     }
 
+    /// Vier Buchungen in drei Monaten, bestätigt.
+    private func kandidat(_ name: String, betrag: Double) -> SubscriptionCandidate {
+        let buchungen = ["2026-07-08", "2026-08-08", "2026-09-08", "2026-09-28"].map { tag in
+            TransactionsResponse.Transaction(
+                bookingDate: tag, valueDate: tag, status: "booked", endToEndId: nil,
+                amount: TransactionsResponse.Amount(currency: "EUR", amount: "-10,00"),
+                creditor: nil, debtor: nil, remittanceInformation: nil,
+                additionalInformation: nil, purposeCode: nil)
+        }
+        return SubscriptionCandidate(id: name.lowercased(), displayName: name, averageAmount: betrag,
+                                     lastAmount: betrag, lastDate: stichtag("2026-09-28"), cadence: .monthly,
+                                     occurrences: 4, confidence: 12, hasCancellationLink: false,
+                                     cancellationEntry: nil, category: .other, matchedTransactions: buchungen)
+    }
+
     /// Der Pfad ist in drei Zielen getrennt hingeschrieben (App, MCP-Server, CLI) — es
     /// gibt keinen Compiler, der sie zusammenhält.
     func test_pfadIstDerVereinbarte() {
@@ -41,11 +56,8 @@ final class CLIAuswertungTests: XCTestCase {
             slotId: "s1", bankName: "Testbank", gehaltstag: 15,
             zyklusStart: Date(timeIntervalSince1970: 1_789_000_000),
             zyklusEnde: Date(timeIntervalSince1970: 1_791_600_000),
-            zahlungen: [RecurringPayment(merchant: "Netflix", groupKey: "netflix",
-                                         averageAmount: 13.99, occurrences: 4, months: 4,
-                                         frequency: .monthly, lastDate: "2026-09-08",
-                                         category: .streaming, confidence: 0.9)],
-            offen: [], historie: [])
+            liste: [kandidat("Netflix", betrag: 13.99)],
+            offen: LeftToPayCalculator.Offen(), zuordnung: RecurringAssignments.decode(""))
 
         let daten = try Data(contentsOf: MCPSchnappschuss.dateiURL)
         let wurzel = try XCTUnwrap(try JSONSerialization.jsonObject(with: daten) as? [String: Any])
@@ -73,14 +85,26 @@ final class CLIAuswertungTests: XCTestCase {
         MCPSchnappschuss.schreibe(
             slotId: "s1", bankName: "T", gehaltstag: 15,
             zyklusStart: Date(), zyklusEnde: Date(),
-            zahlungen: [RecurringPayment(merchant: "A", groupKey: "a", averageAmount: 10,
-                                         occurrences: 4, months: 3, frequency: .monthly,
-                                         lastDate: "2026-09-08", category: .other,
-                                         confidence: 0.9)],
-            offen: [], historie: [])
+            liste: [kandidat("A", betrag: 10)],
+            offen: LeftToPayCalculator.Offen(), zuordnung: RecurringAssignments.decode(""))
         let text = try String(contentsOf: MCPSchnappschuss.dateiURL, encoding: .utf8)
         XCTAssertTrue(text.contains("\"months\" : 3"), text)
         XCTAssertTrue(text.contains("\"occurrences\" : 4"), text)
         XCTAssertTrue(text.contains("\"salary_day\" : 15"), text)
+    }
+
+    /// Der Schnappschuss speichert den Reiter mit Umlaut („Verträge"), Hilfe und
+    /// Werkzeugbeschreibung nennen ihn „vertraege". Bis 2.3.1 verglichen CLI und MCP nur
+    /// kleingeschrieben, und `--tab vertraege` fand nie etwas. Beide Ziele lassen sich
+    /// von hier nicht importieren, also am Quelltext.
+    func test_reiterfilterFaltetUmlauteInBeidenZielen() throws {
+        XCTAssertEqual(SubscriptionTab.vertraege.rawValue, "Verträge", "Voraussetzung des Tests")
+        for datei in ["Sources/simplebanking-cli/Auswertung.swift", "Sources/simplebanking-mcp/BankingTools.swift"] {
+            let quelle = Quelltext.ohneKommentare(try Quelltext.quelle(datei))
+            XCTAssertTrue(quelle.contains(#"replacingOccurrences(of: "ä", with: "ae")"#), "\(datei) faltet nicht")
+            XCTAssertTrue(quelle.contains("map(reiterSchluessel)"), "\(datei) vergleicht ungefaltet")
+            XCTAssertFalse(quelle.contains(#"(e["tab"] as? String)?.lowercased() =="#), "\(datei)")
+            XCTAssertFalse(quelle.contains(#"($0["tab"] as? String)?.lowercased() =="#), "\(datei)")
+        }
     }
 }

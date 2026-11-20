@@ -596,6 +596,15 @@ struct BankingTools {
     /// `SubscriptionDetector` — die liegen im App-Ziel und hängen an SwiftUI. Sie
     /// hierher zu kopieren hieße, zwei Auswertungen zu pflegen, die auseinanderlaufen.
     /// Stattdessen legt die App ihr Ergebnis ab, und das kommt von hier heraus.
+    /// „Verträge" und „vertraege" sind derselbe Reiter. Der Schnappschuss speichert den
+    /// Anzeigenamen mit Umlaut, Hilfe und Werkzeugbeschreibung nennen ihn ohne; bis
+    /// 2.3.1 fand `--tab vertraege` deshalb nie etwas.
+    static func reiterSchluessel(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: "ä", with: "ae").replacingOccurrences(of: "ö", with: "oe")
+            .replacingOccurrences(of: "ü", with: "ue").replacingOccurrences(of: "ß", with: "ss")
+    }
+
     private static func auswertung(args: [String: Any], feld: String) -> (String, Bool) {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("simplebanking", isDirectory: true)
@@ -608,7 +617,7 @@ struct BankingTools {
         }
 
         let nurKonto = (args["account_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nurReiter = (args["tab"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let nurReiter = (args["tab"] as? String).map(reiterSchluessel)
 
         var ausgabe: [[String: Any]] = []
         for (slotId, roh) in slots.sorted(by: { $0.key < $1.key }) {
@@ -616,7 +625,7 @@ struct BankingTools {
             guard let konto = roh as? [String: Any] else { continue }
             var eintraege = konto[feld] as? [[String: Any]] ?? []
             if let nurReiter, !nurReiter.isEmpty {
-                eintraege = eintraege.filter { ($0["tab"] as? String)?.lowercased() == nurReiter }
+                eintraege = eintraege.filter { ($0["tab"] as? String).map(reiterSchluessel) == nurReiter }
             }
             var block: [String: Any] = [
                 "account_id": slotId,
@@ -628,7 +637,8 @@ struct BankingTools {
             // Rauschen, das ein Modell in eine Aussage über „noch offen" umdeutet.
             if feld == "fixed_costs" {
                 for schluessel in ["salary_day", "cycle_start", "cycle_end",
-                                   "monthly_total_eur", "open_total_eur"] {
+                                   "monthly_total_eur", "open_total_eur",
+                                   "savings_monthly_eur", "open_savings_eur"] {
                     block[schluessel] = konto[schluessel] ?? NSNull()
                 }
             }

@@ -56,60 +56,63 @@ enum MCPSchnappschuss {
                          gehaltstag: Int,
                          zyklusStart: Date,
                          zyklusEnde: Date,
-                         zahlungen: [RecurringPayment],
-                         offen: [RecurringPayment],
-                         historie: [TransactionsResponse.Transaction]) {
+                         liste: [SubscriptionCandidate],
+                         offen: LeftToPayCalculator.Offen,
+                         zuordnung: RecurringAssignments) {
+        // Dieselbe Liste wie „Abos & Verträge" und „Fixkosten offen" (`Verpflichtungen`).
+        // Bis 2.3.1 kamen `fixed_costs` und die Summen aus einem zweiten Erkenner, ohne
+        // Daueraufträge der Bank und ohne die Trennung mehrerer Verträge; `sb fixed`
+        // und die App nannten verschiedene Zahlen für dieselben Buchungen.
         let tag = tagesformat()
-        let offeneSchluessel = Set(offen.map(\.groupKey))
-        let zuordnungen = RecurringAssignments.current()
+        let offeneIds = Set(offen.posten.map(\.id))
 
-        let posten: [[String: Any]] = zahlungen.map { z in
-            var eintrag: [String: Any] = [
-                "merchant": z.merchant,
-                "group_key": z.groupKey,
-                "amount_eur": gerundet(z.averageAmount),
-                "frequency": z.frequency.rawValue,
-                "occurrences": z.occurrences,
-                "months": z.months,
-                "confidence": gerundet(z.confidence),
-                "category": z.category.rawValue,
-                "last_date": z.lastDate,
-                "open_this_cycle": offeneSchluessel.contains(z.groupKey)
-            ]
-            if let last = tag.date(from: z.lastDate) {
-                eintrag["next_due"] = tag.string(
-                    from: LeftToPayCalculator.nextExpected(last: last, frequency: z.frequency))
-            }
-            return eintrag
-        }
-
-        // Dieselben Kandidaten wie „Abos & Verträge", inklusive der Korrekturen des
-        // Nutzers: ausgeschlossene fliegen raus, ein verschobener Posten trägt seinen
-        // Reiter. Sonst zeigte ein Agent eine Liste, die der Nutzer längst korrigiert hat.
-        let kandidaten = SubscriptionDetector.detect(in: historie, bankname: bankName)
-        let abos: [[String: Any]] = kandidaten.compactMap { k in
-            guard !zuordnungen.isExcluded(k.id) else { return nil }
-            let reiter = zuordnungen.assignment(for: k.id).tab.flatMap(SubscriptionTab.init(rawValue:))
-                ?? k.defaultTab
-            var eintrag: [String: Any] = [
+        func eintrag(_ k: SubscriptionCandidate) -> [String: Any] {
+            let reiter = Verpflichtungen.reiter(k, zuordnung: zuordnung)
+            let letzteBuchung = k.matchedTransactions.compactMap { $0.bookingDate ?? $0.valueDate }.max()
+            var e: [String: Any] = [
                 "name": k.displayName,
+                "merchant": k.displayName,
                 "group_key": k.id,
-                "amount_eur": gerundet(k.averageAmount),
+                // Der Betrag, den die App-Zeile zeigt. Bis 2.3.1 der Mittelwert, und
+                // `sb subs` wich nach jeder Preisänderung von der App ab.
+                "amount_eur": gerundet(k.lastAmount),
                 "last_amount_eur": gerundet(k.lastAmount),
+                "average_eur": gerundet(k.averageAmount),
+                "monthly_eur": gerundet(Verpflichtungen.monatsbetrag(k)),
                 "frequency": k.cadence.rawValue,
                 "occurrences": k.occurrences,
+                // Vertrag mit CLI und MCP (`CLIAuswertungTests`): verschiedene Monate mit
+                // Buchung, und eine Sicherheit von 0 bis 1 statt der Punktzahl.
+                "months": Set(k.matchedTransactions.compactMap { ($0.bookingDate ?? $0.valueDate)?.prefix(7) }).count,
+                "confidence": gerundet(min(Double(k.confidence) / 10, 1)),
                 "category": k.category.rawValue,
                 "tab": reiter.rawValue,
-                "last_date": tag.string(from: k.lastDate),
-                "next_due": tag.string(
-                    from: LeftToPayCalculator.nextExpected(last: k.lastDate, frequency: k.cadence))
+                "confirmed": Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung),
+                "from_bank": k.vonDerBank,
+                "open_this_cycle": offeneIds.contains(k.id),
+                "last_date": letzteBuchung.map { String($0.prefix(10)) } ?? NSNull()
             ]
-            if let e = k.cancellationEntry {
-                eintrag["cancellation_url"] = e.url.absoluteString
-                if let n = e.note { eintrag["cancellation_note"] = n }
+            // Ohne Takt kein Termin. Vorher stand hier für Unregelmäßiges das Datum der
+            // letzten Buchung, also ein Tag in der Vergangenheit.
+            if k.cadence != .irregular {
+                var termin = k.vonDerBank ? k.lastDate
+                    : LeftToPayCalculator.nextExpected(last: k.lastDate, frequency: k.cadence)
+                let heute = Calendar.current.startOfDay(for: Date())
+                while termin < heute { termin = LeftToPayCalculator.nextExpected(last: termin, frequency: k.cadence) }
+                e["next_due"] = tag.string(from: termin)
+            } else {
+                e["next_due"] = NSNull()
             }
-            return eintrag
+            if let c = k.cancellationEntry {
+                e["cancellation_url"] = c.url.absoluteString
+                if let n = c.note { e["cancellation_note"] = n }
+            }
+            return e
         }
+
+        let bestaetigt = liste.filter { Verpflichtungen.istBestaetigt($0, zuordnung: zuordnung) }
+        let kosten = bestaetigt.filter { Verpflichtungen.fixkostenReiter.contains(Verpflichtungen.reiter($0, zuordnung: zuordnung)) }
+        let sparen = bestaetigt.filter { Verpflichtungen.reiter($0, zuordnung: zuordnung) == .sparen }
 
         let konto: [String: Any] = [
             "bank_name": bankName ?? "",
@@ -117,10 +120,12 @@ enum MCPSchnappschuss {
             "salary_day": gehaltstag,
             "cycle_start": tag.string(from: zyklusStart),
             "cycle_end": tag.string(from: zyklusEnde),
-            "monthly_total_eur": gerundet(zahlungen.reduce(0) { $0 + $1.averageAmount }),
-            "open_total_eur": gerundet(offen.reduce(0) { $0 + $1.averageAmount }),
-            "fixed_costs": posten,
-            "subscriptions": abos
+            "monthly_total_eur": gerundet(kosten.reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }),
+            "savings_monthly_eur": gerundet(sparen.reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }),
+            "open_total_eur": gerundet(offen.kosten),
+            "open_savings_eur": gerundet(offen.sparen),
+            "fixed_costs": kosten.map(eintrag),
+            "subscriptions": liste.map(eintrag)
         ]
 
         var wurzel: [String: Any] = ["schema": 1, "slots": [String: Any]()]

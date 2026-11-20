@@ -42,6 +42,10 @@
 
 ### Behoben
 
+- **`sb fixed`, `sb subs` und die MCP-Werkzeuge nennen dieselben Zahlen wie die App** — der Schnappschuss, aus dem sie lesen, kommt jetzt aus derselben Liste wie „Abos & Verträge" und „Fixkosten offen", einschließlich der abgerufenen Daueraufträge. `amount_eur` ist der Betrag, den die App-Zeile zeigt, nicht mehr der Mittelwert; `monthly_total_eur` zählt Kosten ohne „Sparen" und auf den Monat umgerechnet, `savings_monthly_eur` und `open_savings_eur` kommen neu dazu. `next_due` ist der nächste Termin ab heute statt des Monats nach der letzten Buchung, und unregelmäßige Posten haben keinen.
+
+- **`--tab vertraege` fand nie etwas** — gespeichert wird der Reiter als „Verträge", verglichen wurde nur kleingeschrieben. CLI und MCP falten jetzt Umlaute, beide Schreibweisen treffen.
+
 - **„Fixkosten offen" rechnet mit denselben Posten wie „Abos & Verträge"** — die Zahl im Flyout kam aus einem zweiten Erkenner, der weder abgerufene Daueraufträge kannte noch zwei Verträge beim selben Anbieter oder ein Abo zwischen Einzelkäufen. Gemessen am 20.11.2026 an einem echten Konto im selben Gehaltszyklus: 2.106,48 alt gegen 3.495,76 neu; zwölf Posten fehlten, darunter ein Dauerauftrag über 1.200 und zwei Versicherungsverträge. Jetzt kommen beide Zahlen aus einer Liste, mit dem Termin der Bank für abgerufene Daueraufträge und dem Betrag, den die Zeile zeigt.
 
   Posten unter „Sparen" stehen nicht in „Fixkosten offen", denn sie sind keine Kosten. **„Verfügbar bis" und das Tagesbudget ziehen sie trotzdem ab**: Das Geld geht vor dem Gehalt vom Konto.
