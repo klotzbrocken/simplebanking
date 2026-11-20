@@ -138,18 +138,21 @@ enum FixedCostsAnalyzer {
                 grouped[Bankgebuehren.bezeichnung, default: []].append(tx)
                 continue
             }
-            let merchant = extractEffectiveMerchant(tx)
+            let aufloesung = MerchantResolver.resolve(transaction: tx)
+            let merchant = aufloesung.effectiveMerchant
             let iban = tx.creditor?.iban ?? tx.debtor?.iban ?? ""
             // For known services (Netflix, Telekom, etc.) the merchant name is the
             // unique identifier — drop the IBAN suffix so transactions that happen
             // to come via different sub-accounts (e.g. Telekom Inkasso rotation,
             // PayPal sub-IBANs) still land in the same cluster.
-            // Siehe `SubscriptionDetector`: Ein Übertrag behält seine IBAN im
-            // Schlüssel, sonst fallen mehrere eigene Konten in einen Topf.
-            let istUebertrag = merchant.hasPrefix(MerchantResolver.uebertragPraefix)
+            // Ausnahme Übertrag aufs eigene Konto: Er behält seine IBAN, sonst fällt er
+            // mit einer gleichnamigen Marke zusammen („C24 Bank"). Siehe
+            // `MerchantResolver.eigenesKontoZusatz`.
+            let istUebertrag = aufloesung.source == MerchantResolver.eigenesKontoQuelle
             let isKnown = categoryForMerchant(merchant) != .other && !istUebertrag
             let ibanSuffix = (iban.isEmpty || isKnown) ? "" : String(iban.suffix(8))
-            let key = ibanSuffix.isEmpty ? merchant : "\(merchant)|\(ibanSuffix)"
+            let zusatz = istUebertrag ? MerchantResolver.eigenesKontoZusatz : ""
+            let key = ibanSuffix.isEmpty ? merchant : "\(merchant)|\(zusatz)\(ibanSuffix)"
             grouped[key, default: []].append(tx)
         }
         
@@ -372,6 +375,8 @@ enum FixedCostsAnalyzer {
         // Finance
         ("depot", "Depot", .finance),
         ("trade republic", "Trade Republic", .finance),
+        ("bison", "BISON", .finance),
+        ("quirion", "quirion", .finance),
         ("scalable", "Scalable", .finance),
         ("comdirect", "Comdirect", .finance),
         ("ing diba", "ING", .finance),

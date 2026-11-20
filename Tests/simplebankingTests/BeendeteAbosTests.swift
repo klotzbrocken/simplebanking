@@ -144,23 +144,21 @@ final class UebertragAlsPostenTests: XCTestCase {
     }
 }
 
-// MARK: - Vier eigene Konten, vier Namen
+// MARK: - Eigene Konten heißen wie das Konto
 //
-// Gemeldet am 20.11.2026 aus dem laufenden Programm: In „Sparen" standen vier
-// monatliche Überträge auf vier verschiedene eigene Konten (1.200, 1.000, 700, 200
-// EUR) alle unter demselben Namen. Daran hingen drei Fehler auf einmal: Der Posten
-// stand doppelt (einmal als abgerufener Dauerauftrag, einmal erkannt), und „diesen
-// ausblenden" traf alle vier, weil `canonicalKey` nach dem Namen zusammenfasst.
+// Gemeldet am 20.11.2026 aus dem laufenden Programm, in drei Runden: erst hießen vier
+// Überträge auf vier eigene Konten alle „Unbekannt", dann „Übertrag an Konto 0387",
+// dann stand in der Liste wörtlich „Übertrag an Optional("bunq")" und „Übertrag an
+// nil". Gewünscht ist der Name des Kontos und sonst nichts.
 
 final class EigenesKontoAlsNameTests: XCTestCase {
 
-    private let meine = "DE83460500010001808336"
     private let andere = "NL20BUNQ2207070387"
 
     override func setUp() {
         super.setUp()
         OwnPartyRegistry.ersetzen([
-            (slotId: "a", iban: meine, inhaber: "Maik Klotz"),
+            (slotId: "a", iban: "DE83460500010001808336", inhaber: "Maik Klotz"),
             (slotId: "b", iban: andere, inhaber: "Maik Klotz"),
         ])
     }
@@ -170,53 +168,117 @@ final class EigenesKontoAlsNameTests: XCTestCase {
         super.tearDown()
     }
 
-    private func uebertrag(nach iban: String) -> TransactionsResponse.Transaction {
+    private func uebertrag(nach iban: String, zweck: String = "Haushaltsgeld") -> TransactionsResponse.Transaction {
         TransactionsResponse.Transaction(
             bookingDate: "2026-11-15", valueDate: "2026-11-15", status: "booked", endToEndId: nil,
             amount: TransactionsResponse.Amount(currency: "EUR", amount: "-1000,00"),
             creditor: TransactionsResponse.Party(name: "Maik Klotz", fullName: "Maik Klotz",
                                                  iban: iban, bic: nil),
-            debtor: nil, remittanceInformation: ["Haushaltsgeld"],
+            debtor: nil, remittanceInformation: [zweck],
             additionalInformation: nil, purposeCode: nil)
     }
 
-    /// Zwei Ziele, zwei Namen. Vorher hießen beide „Unbekannt".
-    func test_zweiZieleZweiNamen() {
+    /// Kein Füllwort, kein „Unbekannt", und zwei Ziele heißen verschieden.
+    func test_zweiZieleZweiNamenOhneFuellwort() {
         let a = MerchantResolver.resolve(transaction: uebertrag(nach: andere)).effectiveMerchant
         let b = MerchantResolver.resolve(transaction: uebertrag(nach: "DE11500105170000000999")).effectiveMerchant
 
-        XCTAssertTrue(a.hasPrefix("Übertrag an"), a)
-        XCTAssertNotEqual(a, b, "sonst teilen sich zwei fremde Ziele einen Eintrag")
+        XCTAssertNotEqual(a, b)
         XCTAssertNotEqual(a, MerchantResolver.unknownMerchant)
+        XCTAssertFalse(a.contains("Übertrag"), a)
     }
 
-    /// Die Präposition bleibt klein: Der Name kommt von der App, nicht von der Bank,
-    /// und `normalizeWordCasing` würde ihn zu „Übertrag An" anheben.
-    func test_namePassiertDieReinigungNicht() {
-        let name = MerchantResolver.resolve(transaction: uebertrag(nach: andere)).effectiveMerchant
-        XCTAssertFalse(name.contains("An "), name)
+    /// Eine Marke im Verwendungszweck benennt ein Konto, das nicht in der App ist.
+    func test_markeImZweckBenenntDasKonto() {
+        let name = MerchantResolver.resolve(
+            transaction: uebertrag(nach: "DE22110101015694035121", zweck: "BISON App")).effectiveMerchant
+        XCTAssertEqual(name, "BISON")
     }
 
-    /// Und der kanonische Schlüssel trennt sie, sonst trifft „ausblenden" beide.
-    func test_kanonischeSchluesselBleibenGetrennt() {
-        let a = MerchantResolver.resolve(transaction: uebertrag(nach: andere)).effectiveMerchant
-        let b = MerchantResolver.resolve(transaction: uebertrag(nach: "DE11500105170000000999")).effectiveMerchant
-        XCTAssertNotEqual(RecurringAssignments.canonicalKey(a), RecurringAssignments.canonicalKey(b))
+    /// Der Fehler, der „Optional("bunq")" in die Liste schrieb: Die Funktion liefert
+    /// immer einen fertigen Namen, auch wenn sie gar nichts weiß.
+    func test_nameIstNieOptionalOderNil() {
+        for iban in [andere, "DE22110101015694035121", "XX00"] {
+            let name = MerchantResolver.eigenesKontoName(iban: iban, zweck: nil)
+            XCTAssertFalse(name.contains("Optional"), name)
+            XCTAssertFalse(name.contains("nil"), name)
+            XCTAssertFalse(name.isEmpty)
+        }
     }
 
-    /// Ein fremder Empfänger behält seinen Namen.
-    func test_fremderEmpfaengerUnberuehrt() {
-        let fremd = TransactionsResponse.Transaction(
-            bookingDate: "2026-11-15", valueDate: "2026-11-15", status: "booked", endToEndId: nil,
-            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-50,00"),
-            creditor: TransactionsResponse.Party(name: "Rewe Markt", fullName: "Rewe Markt",
-                                                 iban: "DE02120300000000202051", bic: nil),
-            debtor: nil, remittanceInformation: ["Einkauf"], additionalInformation: nil, purposeCode: nil)
-        // „Rewe Markt" wird über die Markenliste zu „Rewe" — das ist gewollt und alt.
-        // Hier zählt nur: Er wird nicht zum Übertrag.
-        let name = MerchantResolver.resolve(transaction: fremd).effectiveMerchant
-        XCTAssertFalse(name.hasPrefix("Übertrag"), name)
-        XCTAssertTrue(name.hasPrefix("Rewe"), name)
+    /// Ein abgerufener Dauerauftrag aufs eigene Konto: derselbe Name wie der erkannte
+    /// Zwilling, Reiter „Sparen", und ein Schlüssel, den keine gleichnamige Marke teilt.
+    func test_dauerauftragAufsEigeneKonto() {
+        let auftrag = Dauerauftrag(
+            id: "x", empfaenger: "Maik Klotz", empfaengerIban: "DE22110101015694035121",
+            betrag: 200, waehrung: "EUR", takt: .monthly,
+            naechsteFaelligkeit: stichtag("2026-12-02"), start: stichtag("2025-01-01"),
+            ende: nil, zweck: "BISON App")
+        let k = auftrag.alsKandidat()
+        XCTAssertEqual(k.displayName, "BISON")
+        XCTAssertTrue(k.istUmbuchung)
+        XCTAssertEqual(k.defaultTab, .sparen)
+        XCTAssertFalse(k.displayName.contains("Optional"))
+    }
+
+    /// „C24 Bank" heißt das Zielkonto **und** die Bank daneben. Der Schlüssel trennt sie,
+    /// sonst löscht ein Klick beide.
+    func test_gleichnamigeMarkeTeiltKeinenSchluessel() {
+        let uebertrag = "C24 Bank|\(MerchantResolver.eigenesKontoZusatz)29453801"
+        XCTAssertNotEqual(RecurringAssignments.canonicalKey(uebertrag),
+                          RecurringAssignments.canonicalKey("C24 Bank|24729158"))
+    }
+}
+
+// MARK: - Abo zwischen Einzelkäufen beim selben Anbieter
+//
+// Gemessen am 20.11.2026: Über Klarna liefen das Claude-Abo (107,10 monatlich) und
+// Einzelkäufe beim selben Anbieter unter einem Namen, zusammen „38,64 EUR, 33×".
+
+final class AboAusSammelpostenTests: XCTestCase {
+
+    private func kauf(_ datum: String, _ betrag: Double) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR",
+                                                amount: String(format: "%.2f", -betrag).replacingOccurrences(of: ".", with: ",")),
+            creditor: TransactionsResponse.Party(name: "Klarna Bank", fullName: "Klarna Bank", iban: nil, bic: nil),
+            debtor: nil, remittanceInformation: ["Purchase at Anthropic"],
+            additionalInformation: nil, purposeCode: nil)
+    }
+
+    func test_claudeHeisstAnthropic() {
+        let alt = TransactionsResponse.Transaction(
+            bookingDate: "2026-10-20", valueDate: "2026-10-20", status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-107,10"),
+            creditor: TransactionsResponse.Party(name: "Klarna Bank", fullName: "Klarna Bank", iban: nil, bic: nil),
+            debtor: nil, remittanceInformation: ["Purchase at Claude"], additionalInformation: nil, purposeCode: nil)
+        XCTAssertEqual(MerchantResolver.resolve(transaction: alt).effectiveMerchant, "Anthropic")
+    }
+
+    func test_aboWirdAusDenEinzelkaeufenGeloest() {
+        let abo = ["2026-06-23", "2026-07-21", "2026-08-21", "2026-09-22", "2026-10-20", "2026-11-20"].map { kauf($0, 107.10) }
+        let kaeufe = [kauf("2026-06-30", 11.90), kauf("2026-07-02", 23.80), kauf("2026-07-24", 23.80),
+                      kauf("2026-09-08", 20.55), kauf("2026-11-10", 20.23)]
+        let ergebnis = SubscriptionDetector.aboAusSammelposten(["Anthropic|agg": abo + kaeufe])
+        XCTAssertEqual(ergebnis["Anthropic|agg"]?.count, 6)
+        XCTAssertEqual(Set(ergebnis["Anthropic|agg"]?.map { abs($0.parsedAmount) } ?? []), [107.10])
+    }
+
+    /// Gamma wurde von 10,00 auf 7,00 billiger. Ein Betragsfenster schnitt die neuen
+    /// Buchungen ab, und das Abo galt danach als beendet. Die Fortsetzung im
+    /// Rhythmus gehört dazu, egal zu welchem Preis.
+    func test_preissenkungBleibtImAbo() {
+        let zehn = ["2026-05-15", "2026-06-16", "2026-07-14", "2026-08-14", "2026-09-16"].map { kauf($0, 10) }
+        let sieben = ["2026-10-13", "2026-11-16"].map { kauf($0, 7) }
+        let ergebnis = SubscriptionDetector.aboAusSammelposten(["Gamma|agg": zehn + sieben])
+        XCTAssertEqual(ergebnis["Gamma|agg"]?.count, 7)
+    }
+
+    /// Ohne wiederkehrenden Kern bleibt alles, wie es ist.
+    func test_ohneKernUnveraendert() {
+        let kaeufe = [kauf("2026-06-01", 5.95), kauf("2026-06-03", 17.85), kauf("2026-08-11", 45.52)]
+        XCTAssertEqual(SubscriptionDetector.aboAusSammelposten(["Shop|agg": kaeufe])["Shop|agg"]?.count, 3)
     }
 }
 

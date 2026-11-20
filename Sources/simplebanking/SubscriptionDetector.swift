@@ -134,6 +134,67 @@ enum SubscriptionDetector {
     }()
 
     /// Extracts a stable customer/contract reference from remittance info.
+    /// Ein Abo über einen Zahlungsdienst, zwischen Einzelkäufen beim selben Anbieter.
+    ///
+    /// Gemessen am 20.11.2026: Über Klarna laufen das Claude-Abo (107,10 EUR, monatlich)
+    /// und Käufe beim selben Anbieter (5,95 bis 45,52 EUR, unregelmäßig) unter einem
+    /// Namen. Als eine Gruppe ergaben sie „38,64 EUR, 33×", also weder den Preis des
+    /// Abos noch eine Zahl, die irgendetwas bedeutet.
+    ///
+    /// Kern sind die Beträge, die mindestens dreimal im Monatsrhythmus wiederkehren
+    /// (Median der Abstände 25 bis 35 Tage). Dazu kommen:
+    ///
+    /// - **davor** Buchungen, die höchstens 20 % von einem Kernbetrag abweichen. Eine
+    ///   frühere Preisstufe (98,03 vor 107,10) gehört zum Abo, ein Kauf über 5,95 nicht.
+    /// - **danach** die Fortsetzung im Rhythmus, egal zu welchem Betrag: je Schritt die
+    ///   Buchung 20 bis 40 Tage später, deren Betrag dem letzten am nächsten liegt.
+    ///   Ein Betragsfenster wäre hier falsch. Gemessen am selben Tag: Gamma wurde von
+    ///   10,00 auf 7,00 billiger, ein 20-%-Fenster schnitt die beiden neuen Buchungen
+    ///   ab, das Abo sah zwei Monate alt aus und galt als beendet.
+    ///
+    /// Gibt es keinen Kern, bleibt die Gruppe unverändert. Nur Sammelposten (`|agg`):
+    /// Lastschriften trennt schon die IBAN oder die Vertragsnummer.
+    ///
+    /// shortcut: endet das Abo und gehen Einzelkäufe im Monatsabstand weiter, hält die
+    /// Fortsetzung sie für das Abo. Erst ändern, wenn das in echten Daten auftaucht.
+    static func aboAusSammelposten(
+        _ gruppen: [String: [TransactionsResponse.Transaction]]
+    ) -> [String: [TransactionsResponse.Transaction]] {
+        var ergebnis = gruppen
+        for (schluessel, buchungen) in gruppen where schluessel.hasSuffix("|agg") {
+            let nachBetrag = Dictionary(grouping: buchungen) { Int((abs($0.parsedAmount) * 100).rounded()) }
+            let kern = nachBetrag.filter { _, teil in
+                guard teil.count >= 3 else { return false }
+                let daten = teil.compactMap { isoFormatter.date(from: $0.bookingDate ?? $0.valueDate ?? "") }.sorted()
+                let abstaende = zip(daten, daten.dropFirst()).map { $1.timeIntervalSince($0) / 86_400 }.sorted()
+                guard !abstaende.isEmpty else { return false }
+                return (25...35).contains(abstaende[abstaende.count / 2])
+            }.keys.map { Double($0) / 100 }
+            guard !kern.isEmpty else { continue }
+            func datum(_ tx: TransactionsResponse.Transaction) -> Date? {
+                isoFormatter.date(from: tx.bookingDate ?? tx.valueDate ?? "")
+            }
+            var abo = buchungen.filter { tx in
+                let betrag = abs(tx.parsedAmount)
+                // Echt kleiner: 15,00 neben 12,50 liegt genau bei 20 % und ist ein Kauf.
+                return kern.contains { abs(betrag - $0) < $0 * 0.2 }
+            }
+            // Fortsetzung im Rhythmus, unabhängig vom Betrag.
+            while let letzte = abo.compactMap({ tx in datum(tx).map { (tx, $0) } }).max(by: { $0.1 < $1.1 }) {
+                let naechste = buchungen.compactMap { tx -> (TransactionsResponse.Transaction, Double)? in
+                    guard let d = datum(tx) else { return nil }
+                    let tage = d.timeIntervalSince(letzte.1) / 86_400
+                    return (20...40).contains(tage) ? (tx, tage) : nil
+                }.min { abs(abs($0.0.parsedAmount) - abs(letzte.0.parsedAmount))
+                      < abs(abs($1.0.parsedAmount) - abs(letzte.0.parsedAmount)) }
+                guard let naechste else { break }
+                abo.append(naechste.0)
+            }
+            if abo.count < buchungen.count { ergebnis[schluessel] = abo }
+        }
+        return ergebnis
+    }
+
     /// Zwei Verträge beim selben Anbieter auseinanderhalten.
     ///
     /// Gemeldet am 20.11.2026: zweimal 25 EUR monatlich bei derselben Versicherung,
@@ -238,7 +299,12 @@ enum SubscriptionDetector {
                 grouped[Bankgebuehren.bezeichnung, default: []].append(tx)
                 continue
             }
-            let merchant = FixedCostsAnalyzer.merchantName(for: tx)
+            let aufloesung = MerchantResolver.resolve(transaction: tx)
+            let merchant = aufloesung.effectiveMerchant
+            // Ein Übertrag aufs eigene Konto behält seine IBAN im Schlüssel, auch wenn
+            // das Zielkonto wie eine Marke heißt („C24 Bank"). Siehe
+            // `MerchantResolver.eigenesKontoZusatz`.
+            let istUebertrag = aufloesung.source == MerchantResolver.eigenesKontoQuelle
             let creditorLower = (tx.creditor?.name ?? "").lowercased()
             let isAggregator = creditorLower.contains("paypal") || creditorLower.contains("klarna")
             let remittance = (tx.remittanceInformation ?? []).joined(separator: " ")
@@ -251,22 +317,18 @@ enum SubscriptionDetector {
                 if category == .telecom, let custId = customerKey(from: remittance) {
                     key = "\(merchant)|\(custId)"
                 } else {
-                    // Ein Übertrag behält seine IBAN im Schlüssel, auch wenn der
-                    // Kontoname eine bekannte Marke enthält („Übertrag an C24 Bank").
-                    // Ohne das fiel der Zusatz weg, der Abgleich mit dem abgerufenen
-                    // Dauerauftrag scheiterte, und beide Zeilen teilten sich den
-                    // kanonischen Schlüssel: Löschen traf zwei auf einmal.
-                    let istUebertrag = merchant.hasPrefix(MerchantResolver.uebertragPraefix)
                     let isKnown = category != .other && !istUebertrag
                     let iban = tx.creditor?.iban ?? tx.debtor?.iban ?? ""
                     let suffix = (iban.isEmpty || isKnown) ? "" : String(iban.suffix(8))
-                    key = suffix.isEmpty ? merchant : "\(merchant)|\(suffix)"
+                    let zusatz = istUebertrag ? MerchantResolver.eigenesKontoZusatz : ""
+                    key = suffix.isEmpty ? merchant : "\(merchant)|\(zusatz)\(suffix)"
                 }
             }
             grouped[key, default: []].append(tx)
         }
 
         grouped = nachVertragsnummerGeteilt(grouped)
+        grouped = aboAusSammelposten(grouped)
 
         // Die Gebührengruppe muss ihren Beleg tragen: gleicher Betrag, regelmäßiger
         // Abstand. Sonst verschwindet sie hier, bevor irgendetwas sie auswertet.

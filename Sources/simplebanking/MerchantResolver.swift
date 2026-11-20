@@ -44,13 +44,17 @@ enum MerchantResolver {
     /// war — dann zeigen sie lieber den Verwendungszweck als „Unbekannt".
     static let unknownMerchant = "Unbekannt"
 
-    /// Anfang jedes selbst gebildeten Übertragsnamens.
+    /// Quelle einer Auflösung, deren Gegenseite ein eigenes Konto ist.
+    static let eigenesKontoQuelle = "eigenes_konto"
+
+    /// Zusatz im Gruppenschlüssel eines Übertrags aufs eigene Konto.
     ///
-    /// Nicht nur Kosmetik: Ein Übertrag darf seine Empfänger-IBAN **nie** aus dem
-    /// Gruppenschlüssel verlieren, auch wenn der Kontoname zufällig eine bekannte
-    /// Marke enthält („Übertrag an C24 Bank"). Sonst fallen vier Ziele wieder in einen
-    /// Topf. Beide Erkenner prüfen darauf.
-    static let uebertragPraefix = "Übertrag"
+    /// Der Name allein trennt nicht: Ein Übertrag aufs C24-Konto heißt „C24 Bank",
+    /// genau wie eine Abbuchung der C24 Bank, und `canonicalKey` fasst nach dem Namen
+    /// zusammen. Ohne Zusatz löschte ein Klick beide. Mit ihm behält der Schlüssel die
+    /// IBAN (`RecurringAssignments.canonicalKey`), ohne dass ein Wort wie „Übertrag"
+    /// in der Liste stehen muss.
+    static let eigenesKontoZusatz = "eigen:"
     private static let cashMerchant = "Bargeldabhebung"
     private static let cardIntermediaryMerchant = "Kartenzahlung (Intermediaer)"
 
@@ -373,11 +377,15 @@ enum MerchantResolver {
         ("paypal", "PayPal"),
         ("klarna", "Klarna"),
         ("wise", "Wise"),
+        ("bison", "BISON"),
+        ("quirion", "quirion"),
 
         // Big Tech / SaaS
+        // Derselbe Anbieter. Klarna rechnet das Claude-Abo seit dem 20.11.2026 unter
+        // „Anthropic" ab statt unter „Claude"; mit zwei Namen stand es doppelt da.
         ("anthropic", "Anthropic"),
-        ("claude.ai", "Claude"),
-        ("claude", "Claude"),
+        ("claude.ai", "Anthropic"),
+        ("claude", "Anthropic"),
         ("openai", "OpenAI"),
         ("chatgpt", "OpenAI"),
         ("formspree", "Formspree"),
@@ -831,33 +839,21 @@ enum MerchantResolver {
             return makeResolution(merchant: marke.displayName, source: "bank_aus_iban", confidence: 0.55)
         }
 
-        // Die Gegenseite ist die eigene: ein Übertrag auf ein anderes eigenes Konto.
+        // Die Gegenseite ist die eigene: Geld geht auf ein anderes eigenes Konto.
         //
-        // Bis 2.3.1 fiel dieser Fall bis ganz nach unten durch und hieß „Unbekannt".
-        // Gemessen am 19.11.2026 an einem echten Konto: **vier** monatliche Überträge
-        // auf vier verschiedene eigene Konten (1.200, 1.000, 700, 200 EUR), alle unter
-        // demselben Namen. Daran hing mehr als die Lesbarkeit: `canonicalKey` fasst
-        // nach dem Namen zusammen, also traf „diesen Posten ausblenden" alle vier auf
-        // einmal, und der abgerufene Dauerauftrag fand seinen erkannten Zwilling nicht
-        // wieder, weil er den Kontoinhaber trägt und der Zwilling „Unbekannt" hieß.
-        //
-        // Das Ziel benennt die IBAN: ein Konto in der App bei seinem Namen, ein fremdes
-        // über das Institut, sonst über die letzten vier Stellen. Steht **in** dieser
-        // Richtung nach `bank_aus_iban`, damit der Darlehensfall dort seinen Vorrang
-        // behält.
+        // Bis 2.3.1 fiel dieser Fall durch und hieß „Unbekannt". Gemessen am 19.11.2026:
+        // vier monatliche Überträge auf vier verschiedene eigene Konten unter einem
+        // Namen. Der Name ist jetzt das Zielkonto selbst, siehe `eigenesKontoName`.
+        // Steht nach `bank_aus_iban`, damit der Darlehensfall dort Vorrang behält.
         if let gegenseite, !gegenseite.isEmpty,
            let eigeneIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !eigeneIban.isEmpty,
-           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId),
-           let ziel = kontobezeichnung(eigeneIban) {
-            let richtung = direction == .incoming ? "Übertrag von" : "Übertrag an"
-            let name = "\(richtung) \(ziel)"
-            // Ohne `makeResolution`: Diesen Namen bildet die App selbst, er kommt nicht
-            // von der Bank. `cleanMerchantName` würde das „an" zu „An" großschreiben
-            // (`normalizeWordCasing` hebt jedes kleingeschriebene Wort an) und einem
-            // Kontonamen wie „bunq" seine Schreibweise nehmen.
+           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId) {
+            let name = eigenesKontoName(iban: eigeneIban, zweck: purpose)
+            // Ohne `makeResolution`: Der Name kommt aus der App, nicht von der Bank, und
+            // `normalizeWordCasing` nähme „bunq" seine Schreibweise.
             return MerchantResolution(effectiveMerchant: name,
                                       normalizedMerchant: normalizeForSearch(name),
-                                      source: "eigenes_konto", confidence: 0.7)
+                                      source: eigenesKontoQuelle, confidence: 0.7)
         }
 
         // Keine brauchbare Gegenseite → im Verwendungszweck nachsehen. Bei Kartenzahlungen
@@ -876,29 +872,19 @@ enum MerchantResolver {
             return makeResolution(merchant: payer, source: "absender", confidence: 0.5)
         }
 
-        // Eigenes Konto, aber weder Name noch Institut noch Verwendungszweck ergaben
-        // etwas. Dann sagt die IBAN wenigstens, **welches** Konto gemeint ist. Steht
-        // bewusst ganz hinten: „BISON App" und „Sparrate quirion AG" stehen im
-        // Verwendungszweck, und die sind besser als „Konto 5121".
-        if let gegenseite, !gegenseite.isEmpty,
-           let eigeneIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !eigeneIban.isEmpty,
-           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId) {
-            let richtung = direction == .incoming ? "Übertrag von" : "Übertrag an"
-            let name = "\(richtung) \(kontonotname(eigeneIban))"
-            return MerchantResolution(effectiveMerchant: name,
-                                      normalizedMerchant: normalizeForSearch(name),
-                                      source: "eigenes_konto", confidence: 0.4)
-        }
-
         return makeResolution(merchant: unknownMerchant, source: "unknown", confidence: 0.1)
     }
 
-    /// Wie ein eigenes Konto in einer Händlerzeile heißen soll.
+    /// Der Name eines eigenen Kontos, wenn Geld dorthin geht oder von dort kommt.
     ///
-    /// Erst der Name, den der Nutzer dem Konto in der App gegeben hat, dann das
-    /// Institut hinter der IBAN, zuletzt die letzten vier Stellen. Die letzte Stufe
-    /// ist nie schön, aber immer eindeutig — und darauf kommt es hier an.
-    static func kontobezeichnung(_ iban: String) -> String? {
+    /// Reihenfolge: der Name des Kontos in der App („bunq"), das Institut hinter der
+    /// IBAN, eine bekannte Marke im Verwendungszweck („BISON App", „Sparrate quirion
+    /// AG"), zuletzt die letzten vier Stellen der IBAN.
+    ///
+    /// **Absichtlich nicht optional.** Die Vorgängerin lieferte `String?`, und eine
+    /// Interpolation daraus schrieb wörtlich „Optional("bunq")" und „nil" in die Liste.
+    /// Swift warnt dabei nur, es bricht nicht ab. Gemeldet am 20.11.2026.
+    static func eigenesKontoName(iban: String, zweck: String?) -> String {
         let sauber = iban.filter { !$0.isWhitespace }.uppercased()
         if let slot = MultibankingStore.gespeicherteSlots().first(where: {
             ($0.iban ?? "").filter({ !$0.isWhitespace }).uppercased() == sauber
@@ -908,12 +894,11 @@ enum MerchantResolver {
         if let marke = BankLogoAssets.resolve(displayName: nil, logoID: nil, iban: sauber) {
             return marke.displayName
         }
-        return nil
-    }
-
-    /// Notnagel, wenn auch der Verwendungszweck nichts hergibt.
-    static func kontonotname(_ iban: String) -> String {
-        "Konto \(iban.filter { !$0.isWhitespace }.uppercased().suffix(4))"
+        let text = (zweck ?? "").lowercased()
+        for alias in merchantAliases where MerchantLogoService.wordContains(text, alias.needle) {
+            return alias.canonical
+        }
+        return "Konto \(sauber.suffix(4))"
     }
 
     static func buildSearchText(
