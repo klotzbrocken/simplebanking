@@ -193,6 +193,20 @@ final class UmbuchungTests: XCTestCase {
         XCTAssertFalse(OwnPartyRegistry.istEigeneSeite(name: "Fremde GmbH", iban: nil, slotId: "a"))
     }
 
+    /// Gemessen am 20.11.2026: Im gespeicherten Satz standen „issuer" (Schuldnerfeld einer
+    /// Kartenzahlung) und „klotz" (nur der Nachname). Ein einzelnes Wort ist kein
+    /// Kontoinhaber, sonst wird jeder Händler mit diesem Wort zur eigenen Seite.
+    func test_einzelnesWortWirdNichtGelernt() {
+        OwnPartyRegistry.ersetzen([(slotId: "a", iban: eigeneIban, inhaber: nil)])
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -12, debtorName: "ISSUER", debtorIban: eigeneIban)
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -12, debtorName: "KLOTZ", debtorIban: eigeneIban)
+        XCTAssertFalse(OwnPartyRegistry.istEigeneSeite(name: "Issuer", iban: nil, slotId: "a"))
+        XCTAssertFalse(OwnPartyRegistry.istEigeneSeite(name: "Klotz", iban: nil, slotId: "a"))
+
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -12, debtorName: "Klotz, Maik", debtorIban: eigeneIban)
+        XCTAssertTrue(OwnPartyRegistry.istEigeneSeite(name: "Klotz, Maik", iban: nil, slotId: "a"))
+    }
+
     /// Bei einer Darlehens-Lastschrift trägt die Bank den Kontoinhaber als Gläubiger
     /// ein. Der Name wird unterdrückt, „Unbekannt" hülfe aber niemandem: Die IBAN
     /// verrät das Institut, und genau so steht es im Auszug der Gegenbank.

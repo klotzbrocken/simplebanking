@@ -41,7 +41,15 @@ enum OwnPartyRegistry {
     /// Neustart stand der Dauerauftrag an einen Broker als „Maik Klotz" unter Abos statt
     /// unter Sparen, und „Fixkosten offen" lag 200 EUR zu hoch.
     nonisolated(unsafe) private static var gelernteInhaber: Set<String> =
-        Set(speicher.stringArray(forKey: speicherschluessel) ?? [])
+        Set((speicher.stringArray(forKey: speicherschluessel) ?? []).filter(istVollerName))
+
+    /// Vor- und Nachname, also mindestens zwei Wörter. Gemessen am 20.11.2026 standen
+    /// im gespeicherten Satz auch „issuer" (Schuldnerfeld einer Kartenzahlung) und
+    /// „klotz" (nur der Nachname). Ein einzelnes Wort als Kontoinhaber macht jeden
+    /// Händler mit diesem Wort zur eigenen Seite.
+    private static func istVollerName(_ name: String) -> Bool {
+        name.split(whereSeparator: { $0.isWhitespace || $0 == "," }).count >= 2
+    }
 
     private static let speicherschluessel = "ownParty.gelernteInhaber"
 
@@ -82,7 +90,7 @@ enum OwnPartyRegistry {
     /// gehört. Beides zusammen schließt aus, dass ein fremder Zahler zum Kontoinhaber
     /// erklärt wird — der stünde bei einer Ausgabe nie auf dieser Seite.
     static func lerneInhaber(ausAusgabe betrag: Double, debtorName: String?, debtorIban: String?) {
-        guard betrag < 0, let name = normalisierterName(debtorName), !name.isEmpty,
+        guard betrag < 0, let name = normalisierterName(debtorName), istVollerName(name),
               let iban = normalisierteIban(debtorIban)
         else { return }
         sperre.lock(); defer { sperre.unlock() }
