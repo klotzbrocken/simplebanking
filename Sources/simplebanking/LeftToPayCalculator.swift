@@ -3,8 +3,8 @@ import Foundation
 /// Computes the sum of recurring payments that are still expected to hit the
 /// account in the current cycle (previous salary day → next salary day).
 ///
-/// Keep it dumb: only high-plausibility entries from FixedCostsAnalyzer,
-/// no prediction magic. Returns the amount the user should mentally subtract
+/// Keep it dumb: only confirmed entries from the shared list (`Verpflichtungen`, see
+/// `offen`), no prediction magic. Returns the amount the user should mentally subtract
 /// from their balance to know what's actually free to spend.
 ///
 /// Asymmetrische Toleranz:
@@ -21,67 +21,6 @@ enum LeftToPayCalculator {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
-
-    /// Sum of recurring payments expected in the current cycle and not yet charged.
-    static func compute(
-        payments: [RecurringPayment],
-        salaryDay: Int,
-        toleranceBefore: Int = 0,
-        toleranceAfter: Int = 0,
-        today: Date = Date()
-    ) -> Double {
-        countedPayments(payments: payments,
-                        salaryDay: salaryDay,
-                        toleranceBefore: toleranceBefore,
-                        toleranceAfter: toleranceAfter,
-                        today: today)
-            .reduce(0) { $0 + $1.averageAmount }
-    }
-
-    /// Die konkreten Posten, die `compute` aufsummiert — für Diagnose/Aufschlüsselung.
-    /// Selbe Prädikate wie `compute`: nicht-irregulär, Confidence ≥ 0.6, in diesem
-    /// Zyklus noch nicht gebucht (last < cycleStart) und nächste Fälligkeit **in diesem
-    /// Zyklus** (cycleStart ≤ nächste Fälligkeit ≤ cycleEnd).
-    ///
-    /// Innerhalb des Zyklus überfällig zählt weiter mit: Ein Posten, der am 25. erwartet
-    /// war und am 1. noch fehlt, kann schlicht ein paar Tage spät sein.
-    ///
-    /// Vor dem Zyklus überfällig zählt **nicht** mit — und genau das fehlte. Ein Abo,
-    /// dessen Termin schon im vorigen Zyklus verstrich, ohne dass etwas kam, ist
-    /// gekündigt, umgezogen oder eingestellt; es wird nicht mehr abgebucht. Bis 2.0.9
-    /// standen solche Posten dauerhaft in „Noch offen“ — mit jedem Monat einer mehr.
-    static func countedPayments(
-        payments: [RecurringPayment],
-        salaryDay: Int,
-        toleranceBefore: Int = 0,
-        toleranceAfter: Int = 0,
-        today: Date = Date()
-    ) -> [RecurringPayment] {
-        let cStart = cycleStart(salaryDay: salaryDay, toleranceBefore: toleranceBefore, today: today)
-        let cEnd   = cycleEnd(salaryDay: salaryDay,
-                              toleranceBefore: toleranceBefore,
-                              toleranceAfter: toleranceAfter,
-                              today: today)
-        return countedPayments(payments: payments, cycleStart: cStart, cycleEnd: cEnd)
-    }
-
-    /// Variante mit EXPLIZITEN Zyklusgrenzen (z.B. aus `cycleBounds`, wenn das
-    /// Gehalt real früher einging). Selbe Prädikate.
-    static func countedPayments(
-        payments: [RecurringPayment],
-        cycleStart cStart: Date,
-        cycleEnd cEnd: Date
-    ) -> [RecurringPayment] {
-        payments.filter { p in
-            guard p.frequency != .irregular,
-                  p.confidence >= 0.6,
-                  let last = isoFormatter.date(from: p.lastDate),
-                  last < cStart                                   // noch nicht in diesem Zyklus gebucht
-            else { return false }
-            let faellig = nextExpected(last: last, frequency: p.frequency)
-            return faellig >= cStart && faellig <= cEnd
-        }
-    }
 
     /// Tatsächliche Zyklusgrenzen für „Noch offen":
     /// - Standard = NOMINALER Gehaltszyklus (Gehaltstag → Gehaltstag, OHNE Toleranz).

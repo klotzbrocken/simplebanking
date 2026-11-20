@@ -76,7 +76,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
     func test_compute_alreadyPaidThisCycle_excluded() {
         let today = day(2026, 4, 5)
         let netflix = recurring(merchant: "Netflix", amount: 15, lastDate: "2026-04-01", frequency: .monthly)
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [netflix],
             salaryDay: 1,
             today: today
@@ -90,7 +90,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
     func test_compute_dueNextInCycle_counted() {
         let today = day(2026, 4, 14)
         let rent = recurring(merchant: "Landlord", amount: 850, lastDate: "2026-03-15", frequency: .monthly)
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [rent],
             salaryDay: 28,
             today: today
@@ -102,7 +102,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
     func test_compute_irregular_excluded() {
         let today = day(2026, 4, 14)
         let thing = recurring(merchant: "Random", amount: 40, lastDate: "2026-03-01", frequency: .irregular)
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [thing],
             salaryDay: 28,
             today: today
@@ -117,7 +117,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
             merchant: "Guessed", amount: 20, lastDate: "2026-03-15",
             frequency: .monthly, confidence: 0.55
         )
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [meh],
             salaryDay: 28,
             today: today
@@ -136,7 +136,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
     func test_compute_terminImVorigenZyklus_zaehltNicht() {
         let today = day(2026, 4, 14)
         let erloschen = recurring(merchant: "Overdue Co", amount: 99, lastDate: "2026-02-20", frequency: .monthly)
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [erloschen],
             salaryDay: 28,
             today: today
@@ -150,7 +150,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
     func test_compute_imZyklusUeberfaellig_zaehltMit() {
         let today = day(2026, 4, 14)
         let verzug = recurring(merchant: "Overdue Co", amount: 99, lastDate: "2026-03-02", frequency: .monthly)
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [verzug],
             salaryDay: 28,
             today: today
@@ -164,7 +164,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
     func test_compute_quarterlyInCycle_counted() {
         let today = day(2026, 4, 14)
         let p = recurring(merchant: "Quarterly", amount: 120, lastDate: "2026-01-15", frequency: .quarterly)
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [p],
             salaryDay: 28,
             today: today
@@ -186,7 +186,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
         // Rent: last=Mar 28 >= Mar 28 → already paid, excluded
         // Random: irregular → excluded
         // Insurance: last=Mar 30 >= Mar 28 → already paid, excluded
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: payments,
             salaryDay: 28,
             today: today
@@ -201,7 +201,7 @@ final class LeftToPayCalculatorTests: XCTestCase {
         // salary day 28 → cycle Mar 28 ... Apr 28
         // Rent last=Mar 27 < Mar 28 → NOT already paid
         // Next expected=Apr 27 <= Apr 28 → counted
-        let sum = LeftToPayCalculator.compute(
+        let sum = OffenAdapter.compute(
             payments: [rent],
             salaryDay: 28,
             today: today

@@ -43,7 +43,7 @@ final class ErloschenePostenTests: XCTestCase {
     private let ende = "2026-10-15"
 
     private func offen(_ p: [RecurringPayment]) -> [String] {
-        LeftToPayCalculator.countedPayments(payments: p,
+        OffenAdapter.countedPayments(payments: p,
                                            cycleStart: tag(start),
                                            cycleEnd: tag(ende))
             .map(\.merchant)
@@ -67,7 +67,7 @@ final class ErloschenePostenTests: XCTestCase {
         let alle = [posten("Consors Finanz", zuletzt: "2026-07-15", betrag: 31.50, konfidenz: 0.70),
                     posten("Rossmann", zuletzt: "2026-08-04", betrag: 41.67, konfidenz: 0.79),
                     posten("DisneyPlus", zuletzt: "2026-08-11", betrag: 6.99, konfidenz: 0.70)]
-        XCTAssertEqual(LeftToPayCalculator.compute(payments: alle, salaryDay: 15,
+        XCTAssertEqual(OffenAdapter.compute(payments: alle, salaryDay: 15,
                                                    today: tag("2026-10-01")),
                        0, accuracy: 0.001)
     }

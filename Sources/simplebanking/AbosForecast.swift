@@ -12,7 +12,7 @@ struct UpcomingCharge: Equatable, Identifiable {
     var isForecast: Bool = true
 }
 
-/// Projects detected recurring payments (`FixedCostsAnalyzer.analyze`) forward in time so the
+/// Projects the rows of „Abos & Verträge" (`Verpflichtungen`, mapped to `RecurringPayment`) forward in time so the
 /// subscription calendar can show what's *coming*. Pure / deterministic — all reference dates are
 /// passed in explicitly (no `Date()` inside) so it is fully testable.
 ///
