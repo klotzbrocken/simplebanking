@@ -149,7 +149,8 @@ enum LeftToPayCalculator {
     ///
     /// Gezählt wird, was bestätigt ist und einen Takt hat, in diesem Zyklus noch nicht
     /// gebucht wurde und dessen nächster Termin im Zyklus liegt. Ein Dauerauftrag der Bank
-    /// mit ihrem Termin, notfalls vom letzten Abruf aus weitergezählt.
+    /// mit ihrem Termin, notfalls vom letzten Abruf aus weitergezählt. Unter „Sparen"
+    /// nur, was von selbst rausgeht (Dauerauftrag, Lastschrift).
     /// Betrag ist der, den die Zeile zeigt. Ein Posten unter „Sparen" zählt zu `sparen`.
     static func offen(
         kandidaten: [SubscriptionCandidate],
@@ -181,6 +182,9 @@ enum LeftToPayCalculator {
             }
             guard faellig >= cStart, faellig <= cEnd else { continue }
             if Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen {
+                // Nur was von selbst rausgeht; eine selbst ausgelöste Überweisung liegt
+                // in der Hand des Nutzers (`Verpflichtungen.laeuftAutomatisch`).
+                guard Verpflichtungen.laeuftAutomatisch(k) else { continue }
                 ergebnis.sparen += abs(k.lastAmount)
             } else {
                 ergebnis.kosten += abs(k.lastAmount)

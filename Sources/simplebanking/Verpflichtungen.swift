@@ -96,6 +96,22 @@ enum Verpflichtungen {
         posten.confidence >= 10 || zuordnung.isConfirmed(posten.id)
     }
 
+    /// Geht dieser Posten von selbst vom Konto?
+    ///
+    /// Ein abgerufener Dauerauftrag, oder die letzte Buchung war eine Lastschrift oder
+    /// als Dauerauftrag gebucht. Nicht: eine Überweisung, die der Nutzer jeden Monat
+    /// selbst auslöst. „Verfügbar" zieht nur automatische Sparposten ab (Entscheidung
+    /// vom 20.11.2026): 1.000 EUR, im November noch nicht überwiesen, drückten das Konto
+    /// sonst als „überzogen" ins Minus, obwohl der Nutzer selbst entscheidet, ob sie gehen.
+    static func laeuftAutomatisch(_ posten: SubscriptionCandidate) -> Bool {
+        if posten.vonDerBank { return true }
+        guard let letzte = posten.matchedTransactions.max(by: { ($0.bookingDate ?? "") < ($1.bookingDate ?? "") })
+        else { return false }
+        return BookingType.containsStandingOrder([letzte])
+            || TransactionCategorizer.istLastschrift(bankTransactionCode: letzte.bankTransactionCode,
+                                                     additionalInformation: letzte.additionalInformation)
+    }
+
     /// Die Reiter, die als Fixkosten zählen. „Sparen" hat eine eigene Summe.
     static let fixkostenReiter: Set<SubscriptionTab> = [.abos, .vertraege, .verbindlichkeiten]
 

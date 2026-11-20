@@ -171,12 +171,35 @@ final class VerpflichtungenTests: XCTestCase {
             kandidaten: [
                 kandidat("Versicherung", betrag: 25, letzte: "2026-11-01"),              // 01.12. faellig
                 kandidat("Abo", betrag: 9.99, letzte: "2026-11-20"),                     // schon gebucht
-                kandidat("Haushaltsgeld", betrag: 1000, letzte: "2026-11-01", umbuchung: true),
+                kandidat("Haushaltsgeld", betrag: 1000, letzte: "2026-11-01", bank: true, umbuchung: true),
                 kandidat("Unsicher", betrag: 50, letzte: "2026-11-01", konfidenz: 8),    // nur moeglich
             ],
             zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
         XCTAssertEqual(o.kosten, 25, accuracy: 0.001)
         XCTAssertEqual(o.sparen, 1000, accuracy: 0.001)
+    }
+
+    /// Entscheidung vom 20.11.2026: Unter „Sparen" zieht „Verfügbar" nur ab, was von selbst
+    /// rausgeht. 1.000 EUR an die ING, jeden Monat selbst überwiesen und im November
+    /// noch nicht, machten das Konto sonst „überzogen".
+    func test_sparenNurAutomatisch() {
+        let selbst = kandidat("ING", betrag: 1000, letzte: "2026-10-15", umbuchung: true,
+                              gebucht: ["2026-09-15", "2026-10-15"])
+        let lastschrift = SubscriptionCandidate(
+            id: "quirion|1234", displayName: "quirion", averageAmount: 25, lastAmount: 25,
+            lastDate: stichtag("2026-11-06"), cadence: .monthly, occurrences: 6, confidence: 12,
+            hasCancellationLink: false, cancellationEntry: nil, category: .finance,
+            matchedTransactions: [TransactionsResponse.Transaction(
+                bookingDate: "2026-11-06", valueDate: "2026-11-06", status: "booked", endToEndId: nil,
+                amount: TransactionsResponse.Amount(currency: "EUR", amount: "-25,00"),
+                creditor: nil, debtor: nil, remittanceInformation: ["Sparrate"],
+                additionalInformation: "SEPA LASTSCHRIFT", purposeCode: nil)])
+        let o = LeftToPayCalculator.offen(
+            kandidaten: [selbst, lastschrift],
+            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+        XCTAssertEqual(o.sparen, 25, accuracy: 0.001, "die Lastschrift zaehlt, die eigene Ueberweisung nicht")
+        XCTAssertFalse(Verpflichtungen.laeuftAutomatisch(selbst))
+        XCTAssertTrue(Verpflichtungen.laeuftAutomatisch(lastschrift))
     }
 
     /// Ein Dauerauftrag der Bank zählt mit seinem Termin, auch wenn der Abruf älter ist.
