@@ -42,6 +42,8 @@
 
 ### Behoben
 
+- **Ein ausdrücklich „monatlicher" Posten über 600 EUR fiel bei kurzer Historie heraus** — für unbekannte Empfänger gilt oberhalb von 600 EUR eine Grenze, die nur ein starker Beleg aufhebt, und zwei Buchungen waren keiner. Eine solche Zahlung fehlte deshalb im CSV-Import. Sagt der Verwendungszweck selbst „monatlich" und bleibt der Betrag gleich, zählt das jetzt als Beleg.
+
 - **Ein Vertrag in zwei Schreibweisen stand zweimal da** — die Künstlersozialkasse buchte als „Kuenstlersozialkasse" und als „Künstlersozialkasse bei der …", beide unter demselben SEPA-Mandat, und die Historie zeigte drei von elf Abbuchungen. Gruppen mit demselben einzelnen Mandat und demselben ersten Namenswort werden jetzt zusammengeführt. Nie zusammengeführt werden Zahlungen über PayPal und Klarna: Dort teilen sich alle Händler ein Mandat.
 
 - **Mehrere laufende Zahlungen an denselben Empfänger verdeckten einander** — die Trennung in einzelne Verträge gab es nur für Zahlungen über PayPal und Klarna. Dadurch fehlten etwa zwei gleich hohe Gebühren am selben Tag, ein Dauerauftrag zwischen Einzelüberweisungen an dieselbe Person oder ein Abo neben einer einmaligen zweiten Bestellung. Die Trennung gilt jetzt für jeden Empfänger, nach Betragsreihe, Buchungsart (Dauerauftrag oder Einzelüberweisung) und wiederkehrender Auftragsnummer. Eine Reihe, die zuletzt monatlich läuft, gilt als monatlich, auch wenn sie unregelmäßig begann. Nicht getrennt werden Zahlungen unter einem einzigen SEPA-Mandat, denn das Mandat belegt einen Vertrag, und Buchungen, bei denen nur ein Teil eine Nummer trägt, weil dann meist bloß das Format gewechselt hat.
