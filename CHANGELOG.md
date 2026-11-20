@@ -42,6 +42,8 @@
 
 ### Behoben
 
+- **Die Abo-Statistik rechnete mit anderen Posten als die Kopfzeile** — Jahreshochrechnung, „Ø pro Monat" und Kategorienring zählten alle sichtbaren Posten, auch mögliche und die unter „Sparen", die Kopfzeile „Monatl. Fixkosten" nur bestätigte Kosten. Die beiden Zahlen liefen auseinander. Beide nehmen jetzt dieselbe Auswahl und kommen auf denselben Betrag. Der Abo-Kalender zeigt die bestätigten Posten aller Reiter, Überträge eingeschlossen, und vergleicht seine Monate mit dem Schnitt genau dieser Posten.
+
 - **Ein schon gebuchter Dauerauftrag zählte noch einmal als offen** — ein Auftrag zum 15., wegen des Sonntags am 16. gebucht, stand mit dem nächsten Termin am 15. des Folgemonats erneut in der Rechnung, weil der genau auf das Zyklusende fiel. Für erkannte Posten galt längst „in diesem Zyklus gebucht heißt erledigt"; für abgerufene Daueraufträge gilt es jetzt auch, mit fünf Tagen Vorlauf für vorgezogene Termine. Das drückte „Verfügbar" zu tief.
 
 - **„Überzogen" stand im Flyout zweimal** — bei überzogenem Konto zeigten die Modi „bis …" und „Tagesbudget" wörtlich dieselbe Zeile. Ein Tagesbudget gibt es dann nicht, der Modus wird übersprungen.
