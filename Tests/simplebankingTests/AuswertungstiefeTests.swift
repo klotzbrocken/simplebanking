@@ -52,4 +52,29 @@ final class AuswertungstiefeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tiefe, 100,
                                     "unter ~100 Tagen ist eine monatliche Zahlung nicht sicher dreimal enthalten")
     }
+
+    /// Gefunden am 20.11.2026: Die tiefe Lesung geht an die echte Datenbank, und weil die
+    /// größere Liste gewinnt, zeigte das Multi-Demo-Dashboard echte Buchungen. Für
+    /// Vorführungen, Videos und Screenshots ist das ein Datenleck. Der Demo-Fall muss
+    /// deshalb **vor** jedem Datenbankzugriff abzweigen.
+    func test_demoLiestNieDieEchteDatenbank() throws {
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("BalanceBar.swift"))
+        let rumpf = Quelltext.abschnitt(quelle, von: "private var auswertungsBuchungen", bis: "private func openDashboard")
+        XCTAssertFalse(rumpf.isEmpty, "auswertungsBuchungen nicht gefunden")
+
+        guard let demo = rumpf.range(of: "if demoMode { return txVM.transactions }"),
+              let datenbank = rumpf.range(of: "TransactionsDatabase.") else {
+            return XCTFail("Demo-Abzweig oder Datenbankzugriff fehlt in auswertungsBuchungen")
+        }
+        XCTAssertLessThan(demo.lowerBound, datenbank.lowerBound,
+                          "der Demo-Fall muss vor dem ersten Datenbankzugriff stehen")
+    }
+
+    /// `slots: nil` hieße alle Slots der Datenbank, auch Reste gelöschter Konten. Die
+    /// Auswertung liest dieselben Konten wie die Umsatzliste.
+    func test_auswertungLiestNurBekannteKonten() throws {
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("BalanceBar.swift"))
+        let rumpf = Quelltext.abschnitt(quelle, von: "private var auswertungsBuchungen", bis: "private func openDashboard")
+        XCTAssertFalse(rumpf.contains("slots: nil"))
+    }
 }

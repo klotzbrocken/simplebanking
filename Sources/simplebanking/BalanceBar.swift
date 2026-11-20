@@ -8312,10 +8312,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// liegen längst da, nur das Lesefenster war eng. Schlägt es fehl, bleibt es beim
     /// bisherigen Verhalten statt bei einer leeren Auswertung.
     private var auswertungsBuchungen: [TransactionsResponse.Transaction] {
+        // Demo zuerst, vor jedem Datenbankzugriff. Die tiefe Lesung geht an die echte
+        // Datenbank, und weil die größere Liste gewinnt, zeigte das Multi-Demo-Dashboard
+        // bis 2.3.1 echte Buchungen. Gefunden am 20.11.2026, `AuswertungsquelleTests`.
+        if demoMode { return txVM.transactions }
         let tiefe = 400
         do {
+            // Dieselben Konten wie die Umsatzliste, nicht `slots: nil`: Das wären alle
+            // Slots der Datenbank, auch Reste gelöschter Konten.
             let tief = dashboardIsUnified
-                ? try TransactionsDatabase.loadUnifiedTransactions(slots: nil, days: tiefe)
+                ? try TransactionsDatabase.loadUnifiedTransactions(
+                    slots: MultibankingStore.shared.slots.map(\.id), days: tiefe)
                 : try TransactionsDatabase.loadTransactions(days: tiefe)
             return tief.count > txVM.transactions.count ? tief : txVM.transactions
         } catch {
