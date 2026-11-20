@@ -42,6 +42,8 @@
 
 ### Behoben
 
+- **Das Demo-Dashboard konnte echte Buchungen zeigen** — die Auswertungen lesen seit dieser Version 400 Tage aus der Datenbank, und zwar aus der echten, auch im Demo-Modus. Weil die größere Liste gewinnt, standen im Multi-Demo die eigenen Umsätze im Dashboard: in einer Vorführung, einem Video oder einem Screenshot ein Datenleck. Der Demo-Modus zweigt jetzt vor jedem Datenbankzugriff ab. Außerdem liest die Auswertung nur noch die Konten, die auch in der Umsatzliste stehen, nicht alle Reste in der Datenbank. *Gefunden am 20.11.2026, bevor die Version ausgeliefert war.*
+
 - **Gekündigte Abos standen weiter in der Liste** — die Erkennung sah nur auf die Vergangenheit und fragte nie, ob seitdem noch etwas gekommen ist. Ein Dienst, der im Juli zum letzten Mal abgebucht hat, stand im November unverändert in „Abos & Verträge" und zählte in jeder Summe mit. Ein Posten verschwindet jetzt, wenn seit der letzten Buchung mehr als **zwei eigene Zahlungsabstände** vergangen sind, mindestens aber 62 Tage. Zwei Abstände statt zwei Kalendermonate, weil ein Jahresbeitrag nach vier Monaten Stille nicht beendet ist, sondern pünktlich; die Untergrenze, damit ein monatlicher Posten erst nach zwei ausgefallenen Buchungen geht und nicht schon bei einem verspäteten Einzug. Fixkosten und Abos teilen sich dieselbe Regel, zwei Fassungen derselben Schwelle laufen auseinander. *Gemeldet am 19.11.2026.*
 
 - **Eine Buchung erzeugte zwei Karten** — eine neue Lastschrift wurde zugleich als „Neue Lastschrift" und als „Erster Einkauf" gemeldet, gleicher Betrag, gleicher Tag. Bei fünf Plätzen kostet das einen anderen Hinweis. Die Lastschrift ist die stärkere Aussage und bleibt, der Händler-Hinweis schweigt dazu.
