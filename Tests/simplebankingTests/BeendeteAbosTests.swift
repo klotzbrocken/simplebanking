@@ -219,3 +219,59 @@ final class EigenesKontoAlsNameTests: XCTestCase {
         XCTAssertTrue(name.hasPrefix("Rewe"), name)
     }
 }
+
+// MARK: - Zwei Verträge beim selben Anbieter
+//
+// Gemeldet am 20.11.2026: zweimal 25 EUR monatlich bei derselben Versicherung,
+// gleicher Empfänger, gleiche IBAN, gleicher Tag. Erkannt wurde eine, und die Hälfte
+// des Geldes fehlte in jeder Summe. Unterscheidbar sind sie nur an der Vertragsnummer
+// im Verwendungszweck.
+
+final class ZweiVertraegeTests: XCTestCase {
+
+    private func beitrag(_ datum: String, _ zweck: String) -> TransactionsResponse.Transaction {
+        TransactionsResponse.Transaction(
+            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+            amount: TransactionsResponse.Amount(currency: "EUR", amount: "-25,00"),
+            creditor: TransactionsResponse.Party(name: "Provinzial", fullName: "Provinzial",
+                                                 iban: "DE02120300000061028", bic: nil),
+            debtor: nil, remittanceInformation: [zweck],
+            additionalInformation: nil, purposeCode: nil)
+    }
+
+    private let monate = ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"]
+
+    func test_vertragsnummerWirdErkannt() {
+        XCTAssertEqual(SubscriptionDetector.vertragsnummer("Basis GarantRente Vario L111505184 01.11.2026"),
+                       "L111505184")
+        XCTAssertNil(SubscriptionDetector.vertragsnummer("Beitrag 01.11.2026"),
+                     "ein Datum ist keine Vertragsnummer")
+    }
+
+    func test_zweiVertraegeWerdenGetrennt() {
+        let txs = monate.flatMap { [beitrag($0, "Basis GarantRente Vario L111505184 \($0)"),
+                                    beitrag($0, "Fondsgeb. Rentenversicherung L111505192 \($0)")] }
+        let treffer = SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-11-05"))
+
+        XCTAssertEqual(treffer.count, 2)
+        XCTAssertEqual(Set(treffer.map(\.displayName)), ["Provinzial"],
+                       "die Vertragsnummer gehoert in die Identitaet, nicht in den Namen")
+        XCTAssertEqual(Set(treffer.map(\.id)).count, 2, "zwei Identitaeten, sonst trifft Verschieben beide")
+        XCTAssertEqual(treffer.map(\.averageAmount), [25, 25])
+    }
+
+    /// Eine Nummer, die sich jeden Monat ändert, darf die Gruppe nicht zerlegen: Aus
+    /// einem erkannten Posten würde sonst gar keiner.
+    func test_wechselndeNummerTeiltNicht() {
+        let txs = monate.enumerated().map { beitrag($0.element, "Rechnung 90000\($0.offset)1 Beitrag") }
+        XCTAssertEqual(SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-11-05")).count, 1)
+    }
+
+    /// Versicherungen sind Verträge, nie Abos.
+    func test_versicherungIstEinVertrag() throws {
+        let txs = monate.map { beitrag($0, "Beitrag Vertrag L111505184") }
+        let posten = try XCTUnwrap(SubscriptionDetector.detect(in: txs, jetzt: stichtag("2026-11-05")).first)
+        XCTAssertEqual(posten.category, .insurance)
+        XCTAssertEqual(posten.defaultTab, .vertraege)
+    }
+}

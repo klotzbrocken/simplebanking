@@ -79,12 +79,21 @@ struct SubscriptionCandidate: Identifiable {
             return isFitness ? .vertraege : .abos
         case .telecom, .transport:
             return .vertraege
-        case .insurance, .utilities:
+        // Eine Versicherung ist ein **Vertrag**: kündbar, wechselbar, vergleichbar.
+        // Eine Verbindlichkeit ist etwas, das man schuldet. Bis 2.3.1 lagen beide auf
+        // demselben Reiter, und Versicherer ohne das Wort „Versicherung" im Namen
+        // (Provinzial, HanseMerkur) landeten mangels Erkennung sogar unter „Abos".
+        case .insurance:
+            return .vertraege
+        case .utilities:
             return .verbindlichkeiten
         default:
             let lower = displayName.lowercased()
+            let vertragsKeywords = ["versicherung", "krankenkasse", "aok", "barmer", "debeka"]
+            if vertragsKeywords.contains(where: { lower.contains($0) }) {
+                return .vertraege
+            }
             let verbindlichkeitenKeywords = [
-                "versicherung", "krankenkasse", "aok", "barmer", "debeka",
                 "stadtwerke", "eon ", "rwe", "vattenfall", "enpal",
                 "wohnungsbau", "mietverwaltung", "hausverwaltung", "mietvertrag",
                 "kreditrate", "kreditabrechnung", "miete",
@@ -125,6 +134,55 @@ enum SubscriptionDetector {
     }()
 
     /// Extracts a stable customer/contract reference from remittance info.
+    /// Zwei Verträge beim selben Anbieter auseinanderhalten.
+    ///
+    /// Gemeldet am 20.11.2026: zweimal 25 EUR monatlich bei derselben Versicherung,
+    /// gleicher Empfänger, gleiche IBAN, gleicher Tag. Erkannt wurde **eine**, und die
+    /// Hälfte des Geldes fehlte in jeder Summe. Unterscheidbar sind sie nur am
+    /// Verwendungszweck, dort steht je eine Vertragsnummer („L111505184" gegen
+    /// „L111505192").
+    ///
+    /// Über das SEPA-Mandat ginge es nicht, obwohl es genau dafür gedacht ist: An
+    /// denselben Buchungen gemessen tragen nur die beiden jüngsten Monate eines, die
+    /// älteren nicht, weil das Feld erst seit 2.3.1 über den Abruf kommt. Eine Trennung
+    /// danach zerrisse jede Gruppe in „neu" und „alt".
+    ///
+    /// **Geteilt wird nur, wenn jede Seite für sich wiederkehrend bliebe**, also
+    /// mindestens zwei Buchungen behält. Eine Rechnungsnummer, die sich jeden Monat
+    /// ändert, zerlegte eine Gruppe sonst in lauter Einzelstücke, und die fallen aus
+    /// der Erkennung heraus: Aus einem halb erkannten Posten würde gar keiner.
+    static func nachVertragsnummerGeteilt(
+        _ gruppen: [String: [TransactionsResponse.Transaction]]
+    ) -> [String: [TransactionsResponse.Transaction]] {
+        var ergebnis: [String: [TransactionsResponse.Transaction]] = [:]
+        for (schluessel, buchungen) in gruppen {
+            guard buchungen.count >= 4 else { ergebnis[schluessel] = buchungen; continue }
+            var nachNummer: [String: [TransactionsResponse.Transaction]] = [:]
+            for tx in buchungen {
+                guard let nr = vertragsnummer((tx.remittanceInformation ?? []).joined(separator: " "))
+                else { nachNummer = [:]; break }
+                nachNummer[nr, default: []].append(tx)
+            }
+            guard nachNummer.count >= 2, nachNummer.values.allSatisfy({ $0.count >= 2 }) else {
+                ergebnis[schluessel] = buchungen
+                continue
+            }
+            for (nr, teil) in nachNummer { ergebnis["\(schluessel)#\(nr)"] = teil }
+        }
+        return ergebnis
+    }
+
+    /// Eine Vertrags- oder Policennummer im Verwendungszweck: optionale Buchstaben,
+    /// dann mindestens sechs Ziffern. Ein Datum („01.11.2026") fällt durch, seine
+    /// Ziffern stehen nicht am Stück.
+    static func vertragsnummer(_ text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: #"\b([A-Za-z]{0,4}\d{6,})\b"#) else { return nil }
+        let bereich = NSRange(text.startIndex..., in: text)
+        guard let treffer = re.firstMatch(in: text, range: bereich), treffer.numberOfRanges > 1,
+              let r = Range(treffer.range(at: 1), in: text) else { return nil }
+        return String(text[r]).uppercased()
+    }
+
     private static func customerKey(from remittance: String) -> String? {
         let patterns = [
             #"Kd\.(\d{6,12})"#,
@@ -188,6 +246,8 @@ enum SubscriptionDetector {
             }
             grouped[key, default: []].append(tx)
         }
+
+        grouped = nachVertragsnummerGeteilt(grouped)
 
         // Die Gebührengruppe muss ihren Beleg tragen: gleicher Betrag, regelmäßiger
         // Abstand. Sonst verschwindet sie hier, bevor irgendetwas sie auswertet.
@@ -307,9 +367,11 @@ enum SubscriptionDetector {
         let isStandingOrder = BookingType.containsStandingOrder(transactions)
         guard transactions.count >= 2 || isStandingOrder else { return nil }
 
-        let merchantName = merchantKey.contains("|")
-            ? String(merchantKey.split(separator: "|", maxSplits: 1).first ?? Substring(merchantKey))
-            : merchantKey
+        // Der Schlüssel trägt zwei Zusätze, die niemand lesen will: hinter „|" die
+        // IBAN oder Kundennummer, hinter „#" die Vertragsnummer aus
+        // `nachVertragsnummerGeteilt`. Beide gehören in die Identität, nicht in den
+        // Namen — sonst steht „Provinzial#L111505192" in der Liste.
+        let merchantName = String(merchantKey.prefix(while: { $0 != "|" && $0 != "#" }))
         let lowerKey = merchantName.lowercased()
 
         // Aggregators are never candidates on their own

@@ -231,10 +231,34 @@ extension Dauerauftrag {
     /// - `matchedTransactions: []` — es gibt keine. Das ist der Gewinn des Abrufs:
     ///   Ein Auftrag, der noch nie gebucht wurde, ist für `SubscriptionDetector`
     ///   unsichtbar und steht hier trotzdem.
+    /// Wie dieser Dauerauftrag in der Liste heißen soll.
+    ///
+    /// Bei einem Übertrag aufs eigene Konto trägt die Bank den Kontoinhaber ein. Dann
+    /// benennt das Ziel die IBAN, genau wie beim erkannten Zwilling
+    /// (`MerchantResolver`, Quelle `eigenes_konto`) — sonst heißen vier Überträge auf
+    /// vier eigene Konten wieder gleich.
+    var anzeigename: String {
+        if let iban = empfaengerIban?.filter({ !$0.isWhitespace }), !iban.isEmpty,
+           OwnPartyRegistry.istEigeneSeite(name: empfaenger, iban: iban,
+                                           slotId: TransactionsDatabase.activeSlotId) {
+            return "Übertrag an \(MerchantResolver.kontobezeichnung(iban))"
+        }
+        return empfaenger
+    }
+
     func alsKandidat() -> SubscriptionCandidate {
-        SubscriptionCandidate(
-            id: "dauerauftrag|\(id)",
-            displayName: empfaenger,
+        let name = anzeigename
+        // Der Schlüssel trug bis 2.3.1 die feste Basis „dauerauftrag". `canonicalKey`
+        // schneidet am „|" ab, also hießen **alle** abgerufenen Daueraufträge kanonisch
+        // gleich: Wer einen verschob, verschob jeden. Gemeldet am 20.11.2026.
+        //
+        // Jetzt dieselbe Form wie beim erkannten Posten, Name plus die letzten acht
+        // Stellen der Empfänger-IBAN. Das führt die beiden Fassungen zusätzlich
+        // zusammen: Eine Korrektur am Dauerauftrag gilt auch für den erkannten Zwilling.
+        let zusatz = empfaengerIban?.filter({ !$0.isWhitespace }).suffix(8)
+        return SubscriptionCandidate(
+            id: zusatz.map { "\(name)|\($0)" } ?? "\(name)|da-\(id)",
+            displayName: name,
             averageAmount: betrag,
             lastAmount: betrag,
             lastDate: naechsteFaelligkeit ?? start,
@@ -243,7 +267,7 @@ extension Dauerauftrag {
             confidence: 99,
             hasCancellationLink: false,
             cancellationEntry: nil,
-            category: FixedCostsAnalyzer.categoryForMerchant(empfaenger),
+            category: FixedCostsAnalyzer.categoryForMerchant(name),
             matchedTransactions: [],
             vonDerBank: true
         )

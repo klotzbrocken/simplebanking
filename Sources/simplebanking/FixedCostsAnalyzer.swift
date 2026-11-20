@@ -327,6 +327,26 @@ enum FixedCostsAnalyzer {
         ("tk krankenkasse", "TK", .insurance),
         ("aok", "AOK", .insurance),
         ("dak", "DAK", .insurance),
+        // Versicherer ohne das Wort „Versicherung" im Namen. Ohne sie fielen sie in
+        // die Restklasse und landeten unter „Abos" — gemeldet am 20.11.2026 an
+        // Provinzial und HanseMerkur.
+        ("provinzial", "Provinzial", .insurance),
+        ("hansemerkur", "HanseMerkur", .insurance),
+        ("hanse merkur", "HanseMerkur", .insurance),
+        ("nuernberger", "Nürnberger", .insurance),
+        ("nürnberger", "Nürnberger", .insurance),
+        ("gothaer", "Gothaer", .insurance),
+        ("lvm", "LVM", .insurance),
+        ("devk", "DEVK", .insurance),
+        ("vhv", "VHV", .insurance),
+        ("wuerttembergische", "Württembergische", .insurance),
+        ("alte leipziger", "Alte Leipziger", .insurance),
+        ("continentale", "Continentale", .insurance),
+        ("hallesche", "Hallesche", .insurance),
+        ("concordia", "Concordia", .insurance),
+        ("arag", "ARAG", .insurance),
+        ("zurich", "Zurich", .insurance),
+        ("universa", "universa", .insurance),
         
         // Utilities
         ("stadtwerke", "Stadtwerke", .utilities),
