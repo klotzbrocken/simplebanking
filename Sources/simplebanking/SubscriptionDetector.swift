@@ -698,7 +698,14 @@ enum SubscriptionDetector {
         // die Bank selbst zusammenführt. Eine Preiserhöhung darf sie deshalb nicht
         // entwerten — das ist der ganze Punkt daran.
         let ueberMandat = istMandatsgruppe(transactions)
-        let strongEvidence = isStandingOrder || ueberMandat
+        // Sagt der Verwendungszweck selbst „monatlich", ist das ein Beleg, auch bei nur zwei
+        // Buchungen. Audit-Gegencheck b11c407: 970 EUR „monatlicher Unterhalt", zweimal im
+        // Abstand von 32 Tagen, scheiterten am 600-EUR-Deckel. Gleichbleibender Betrag
+        // vorausgesetzt, sonst belegt das Wort keinen festen Posten.
+        let ausdruecklichMonatlich = relVar <= 0.05 && transactions.contains {
+            ($0.remittanceInformation ?? []).joined(separator: " ").lowercased().contains("monatlich")
+        }
+        let strongEvidence = isStandingOrder || ueberMandat || ausdruecklichMonatlich
             || (transactions.count >= 3 && relVar <= 0.05)
         let amountLimit = strongEvidence ? max(baseLimit, 5000.0) : baseLimit
         guard avgAmount <= amountLimit else { return nil }

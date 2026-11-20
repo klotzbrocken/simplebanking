@@ -147,4 +147,21 @@ final class MehrereSerienJeEmpfaengerTests: XCTestCase {
         let txs = monate.flatMap { [ueberPaypal($0, 349, "Formel Skin"), ueberPaypal($0, 4.99, "Uber")] }
         XCTAssertEqual(Set(erkannt(txs).map(\.lastAmount)), [349, 4.99])
     }
+
+    /// „monatlicher Unterhalt", zweimal 970 im Abstand von 32 Tagen. Vorher verwarf der
+    /// 600-EUR-Deckel den Posten, weil zwei Buchungen allein kein starker Beleg sind.
+    func test_ausdruecklichMonatlichIstEinBeleg() throws {
+        let txs = [zahlung("2026-10-01", 970, an: "Carola Klotz-Verhulst", zweck: "monatlicher Unterhalt"),
+                   zahlung("2026-11-02", 970, an: "Carola Klotz-Verhulst", zweck: "monatlicher Unterhalt")]
+        let posten = try XCTUnwrap(erkannt(txs).first)
+        XCTAssertEqual(Verpflichtungen.monatsbetrag(posten), 970, accuracy: 0.001)
+    }
+
+    /// Ohne das Wort bleibt es beim Deckel: zwei große gleiche Überweisungen sind noch kein
+    /// Vertrag.
+    func test_ohneMonatlichBleibtDerDeckel() {
+        let txs = [zahlung("2026-10-01", 970, an: "Erika Beispiel", zweck: "Danke"),
+                   zahlung("2026-11-02", 970, an: "Erika Beispiel", zweck: "Danke")]
+        XCTAssertTrue(erkannt(txs).isEmpty)
+    }
 }
