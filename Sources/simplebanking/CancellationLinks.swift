@@ -1,7 +1,7 @@
 import Foundation
 
 /// Mapping von Merchant-Keywords → Kündigungs-URL (Fokus DE)
-/// Verwendet in FixedCostsView als "Kündigen"-Button pro erkanntem Abo.
+/// Verwendet in „Abos & Verträge" als „Kündigen"-Button pro erkanntem Abo.
 ///
 /// Hinweis: URLs können sich ändern. Stand: Februar 2026.
 /// Manche Dienste haben keinen Deep-Link direkt zur Kündigung,

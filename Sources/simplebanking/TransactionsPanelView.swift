@@ -3629,7 +3629,7 @@ private struct TransactionsPanelView: View {
                 ?? BankSlot(id: "demo-main", iban: "DE89200400600284202600", displayName: "Klotzbrocken AG", logoId: nil, nickname: "Hauptkonto")
         } else {
             guard let realSlot = multibankingStore.activeSlot else { return }
-            // Load 90 days for recurring/fixed-cost detection — same window as FixedCostsView.
+            // Load 90 days for recurring/fixed-cost detection (simple.report).
             // vm.transactions only covers fetchDays (default 60) which misses early-month
             // subscriptions and cuts off quarterly patterns entirely.
             let slotIds: [String]? = vm.isUnifiedMode
