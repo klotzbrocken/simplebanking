@@ -122,18 +122,27 @@ enum Auswertung {
         }
     }
 
+    /// „Verträge" und „vertraege" sind derselbe Reiter. Der Schnappschuss speichert den
+    /// Anzeigenamen mit Umlaut, Hilfe und Werkzeugbeschreibung nennen ihn ohne; bis
+    /// 2.3.1 fand `--tab vertraege` deshalb nie etwas.
+    static func reiterSchluessel(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: "ä", with: "ae").replacingOccurrences(of: "ö", with: "oe")
+            .replacingOccurrences(of: "ü", with: "ue").replacingOccurrences(of: "ß", with: "ss")
+    }
+
     static func zeigeAbos(slot: String?, reiter: String?, json: Bool) throws {
         let konten = try lade(slot: slot)
-        let gesucht = reiter?.lowercased()
+        let gesucht = reiter.map(reiterSchluessel)
         if json {
             druckeJSON(rohdaten(konten, feld: "subscriptions", filter: { e in
-                gesucht == nil || (e["tab"] as? String)?.lowercased() == gesucht
+                gesucht == nil || (e["tab"] as? String).map(reiterSchluessel) == gesucht
             }))
             return
         }
         for k in konten {
             var abos = k.abos.sorted { betrag($0) > betrag($1) }
-            if let gesucht { abos = abos.filter { ($0["tab"] as? String)?.lowercased() == gesucht } }
+            if let gesucht { abos = abos.filter { ($0["tab"] as? String).map(reiterSchluessel) == gesucht } }
             print(ANSIColor.bold(k.bankName) + ANSIColor.dim("  ·  Stand \(alter(k.aktualisiert))"))
             if abos.isEmpty {
                 print(ANSIColor.dim("  (nichts erkannt)"))

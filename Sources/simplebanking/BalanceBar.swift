@@ -4304,7 +4304,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         gebuehr = (gebuehr ?? 0) + g
                     }
                     sawAny = true
-                    let payments = FixedCostsAnalyzer.analyze(transactions: history)
                     let cfg = BankSlotSettingsStore.load(slotId: slot)
                     // Zyklusstart = nominaler Gehaltstag, ODER das TATSÄCHLICHE
                     // Gehalts-Eingangsdatum, falls das Gehalt diesen Monat real (auch
@@ -4335,18 +4334,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     // Daueraufträge dieses Kontos, die Zuordnungen des Nutzers.
                     let tief = (try? TransactionsDatabase.loadUnifiedTransactions(
                         slots: [slot], days: 400, bankId: "primary")) ?? history
+                    let liste = Verpflichtungen.liste(
+                        buchungen: tief,
+                        dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
+                        zuordnung: zuordnung)
                     let offen = LeftToPayCalculator.offen(
-                        kandidaten: Verpflichtungen.liste(
-                            buchungen: tief,
-                            dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
-                            zuordnung: zuordnung),
-                        zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
-                    // Für den Schnappschuss der MCP-Werkzeuge, bis der auf die Liste umzieht.
-                    let counted = LeftToPayCalculator.countedPayments(
-                        payments: payments,
-                        cycleStart: cycS,
-                        cycleEnd: cycE
-                    )
+                        kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
                     // Diagnose: jeder Posten, der in "Noch offen" einfließt — damit
                     // sich eine zu hohe Summe nachvollziehen lässt.
                     //
@@ -4373,7 +4366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         bankName: slotNamen[slot],
                         gehaltstag: cfg.effectiveSalaryDay,
                         zyklusStart: cycS, zyklusEnde: cycE,
-                        zahlungen: payments, offen: counted, historie: history)
+                        liste: liste, offen: offen, zuordnung: zuordnung)
                 }
             }
 
@@ -4407,18 +4400,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         slots: [slot], days: 90, bankId: "primary")) ?? []
                     guard !history.isEmpty else { continue }
                     let cfg = BankSlotSettingsStore.load(slotId: slot)
-                    let payments = FixedCostsAnalyzer.analyze(transactions: history)
                     let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
                         salaryDay: cfg.effectiveSalaryDay,
                         actualSalaryArrival: Self.mostRecentSalaryArrival(in: history, today: Date()))
+                    let tief = (try? TransactionsDatabase.loadUnifiedTransactions(
+                        slots: [slot], days: 400, bankId: "primary")) ?? history
+                    let liste = Verpflichtungen.liste(
+                        buchungen: tief,
+                        dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
+                        zuordnung: zuordnung)
                     MCPSchnappschuss.schreibe(
                         slotId: slot, bankName: slotNamen[slot],
                         gehaltstag: cfg.effectiveSalaryDay,
                         zyklusStart: cycS, zyklusEnde: cycE,
-                        zahlungen: payments,
-                        offen: LeftToPayCalculator.countedPayments(
-                            payments: payments, cycleStart: cycS, cycleEnd: cycE),
-                        historie: history)
+                        liste: liste,
+                        offen: LeftToPayCalculator.offen(
+                            kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE),
+                        zuordnung: zuordnung)
                 }
             }
 
