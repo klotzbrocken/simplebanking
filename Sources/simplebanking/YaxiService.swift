@@ -3365,6 +3365,21 @@ enum YaxiService {
         return true
     }
 
+    /// Ein Schritt der Freigabe ist vorbei, und die Bank liefert den nächsten. Beide
+    /// Sperren gelten dem **vorigen** Schritt und müssen weg, sonst verschluckt die App
+    /// die nächste Seite:
+    /// - `Freigabewache`: „Für dieses Konto läuft schon eine Freigabe" (gefunden von YAXI
+    ///   am 23.11.2026).
+    /// - `RedirectCoordinator`: „Seite für diesen Vorgang schon geöffnet". Der Vorgang
+    ///   ist Konto plus Ticket, und beide Seiten einer Freigabe gehören zum selben Ticket;
+    ///   290 Sekunden lang ging die zweite deshalb nie auf (gefunden von YAXI am
+    ///   27.11.2026). Banco Sabadell: Login, dann Zustimmungsseite, die nie erschien.
+    /// Der äußere Aufruf beendet die Wache danach noch einmal; das schadet nicht.
+    static func naechsterSchritt(slotId: String) async {
+        await Freigabewache.shared.beenden(slotId)
+        await RedirectCoordinator.shared.vergessen(slotId: slotId)
+    }
+
     private static func pollConfirmation(
         context: ConfirmationContext,
         delay: TimeInterval,
@@ -3418,10 +3433,14 @@ enum YaxiService {
                     } else {
                         AppLogger.log("SCA poll[\(i)]: got non-confirmation dialog: \(input)", category: "YaxiService", level: "WARN")
                     }
+                    await naechsterSchritt(slotId: slotId)
                     return await handleSCA(initial: next, client: client, ticket: ticket, slotId: slotId,
                                            confirm: confirm, respond: respond, depth: depth + 1, ausloeser: ausloeser,
                                            verfahren: verfahren)
                 default:
+                    // Ein neuer Browserschritt nach der Bestätigung (Banco Sabadell:
+                    // erst Login, dann Zustimmungsseite).
+                    await naechsterSchritt(slotId: slotId)
                     return await handleSCA(initial: next, client: client, ticket: ticket, slotId: slotId,
                                            confirm: confirm, respond: respond, depth: depth + 1, ausloeser: ausloeser,
                                            verfahren: verfahren)
@@ -3488,8 +3507,18 @@ enum YaxiService {
             if await freigabeAbgebrochen(slotId: slotId, wo: "SCA Redirect") { return .abgebrochen }
             do {
                 let next = try await confirm(ctx)
+                // Ab hier ist der Browserschritt vorbei, sobald nicht einfach weiter
+                // gewartet wird: Jede Übergabe an `handleSCA` gibt vorher beide Sperren
+                // frei (`naechsterSchritt`). Der äußere Aufruf hält sie sonst noch, und kommt danach eine
+                // weitere Browserseite, scheitert sie an genau dieser eigenen Sperre
+                // („läuft bereits – keine zweite Seite"). Gemeldet am 19.11.2026 bei
+                // Banco Sabadell. Erst kam die zweite Seite direkt hier an (gefunden von
+                // YAXI am 23.11.2026), im Protokoll vom 24.11.2026 dann auf dem Umweg
+                // über eine Bestätigung mit neuem Kontext und `pollConfirmation`. Der
+                // äußere Aufruf beendet danach noch einmal; das schadet nicht.
                 switch next {
                 case .result:
+                    await naechsterSchritt(slotId: slotId)
                     return await handleSCA(initial: next, client: client, ticket: ticket, slotId: slotId,
                                            confirm: confirm, respond: respond, ausloeser: ausloeser, verfahren: verfahren)
                 case .dialog(let input, _, _):
@@ -3503,12 +3532,14 @@ enum YaxiService {
                     // Abbruch — eine Bank, die NACH dem Browserschritt nach der TAN
                     // fragt, war damit nicht bedienbar, und die chipTAN-Anzeige lief
                     // ins Leere.
+                    await naechsterSchritt(slotId: slotId)
                     return await handleSCA(initial: next, client: client, ticket: ticket, slotId: slotId,
                                            confirm: confirm, respond: respond, ausloeser: ausloeser, verfahren: verfahren)
                 case .redirect, .redirectHandle:
                     // Ein zweiter Browserschritt. Bisher wurde nur der Kontext
                     // übernommen und weitergepollt — die neue Seite hat nie jemand
                     // geöffnet, also konnte die Freigabe nicht fertig werden.
+                    await naechsterSchritt(slotId: slotId)
                     return await handleSCA(initial: next, client: client, ticket: ticket, slotId: slotId,
                                            confirm: confirm, respond: respond, ausloeser: ausloeser, verfahren: verfahren)
                 }

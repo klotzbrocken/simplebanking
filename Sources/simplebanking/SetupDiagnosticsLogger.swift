@@ -32,6 +32,11 @@ final class SetupDiagnosticsLogger: @unchecked Sendable {
         logger.appendLine("simplebanking setup diagnostics")
         logger.appendLine("privacy: no personal data logged")
         logger.appendLine("created_at: \(timestampLineFormatter.string(from: Date()))")
+        // Ohne Build-Nummer ließ sich am 27.11.2026 nicht sagen, welche Testversion lief.
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        logger.appendLine("app: \(version) (\(build))")
         logger.appendLine("")
 
         try pruneOldLogs()
