@@ -81,7 +81,30 @@ enum OwnPartyRegistry {
         sperre.lock(); defer { sperre.unlock() }
         eintraege = [:]
         gelernteInhaber = []
+        gelernteBics = [:]
         speicher.removeObject(forKey: speicherschluessel)
+        speicher.removeObject(forKey: bicSchluessel)
+    }
+
+    /// BIC eines eigenen Kontos → dessen IBAN, gelernt aus eigenen Ausgaben, die beides
+    /// tragen. Manche Banken (ING) liefern bei einem Eingang vom eigenen Girokonto nur
+    /// Name und BIC, keine IBAN; ohne diese Zuordnung hieß der Übertrag „Unbekannt"
+    /// (gemeldet am 27.11.2026). Schlüssel sind die ersten acht Zeichen: „WELADED1SIE"
+    /// und „WELADED1XXX" bezeichnen dasselbe Institut.
+    nonisolated(unsafe) private static var gelernteBics: [String: String] =
+        (speicher.dictionary(forKey: bicSchluessel) as? [String: String]) ?? [:]
+    private static let bicSchluessel = "ownParty.gelernteBics"
+
+    private static func bicSchluessel(_ bic: String?) -> String? {
+        guard let bic = bic?.filter({ !$0.isWhitespace }).uppercased(), bic.count >= 8 else { return nil }
+        return String(bic.prefix(8))
+    }
+
+    /// Die IBAN des eigenen Kontos zu dieser BIC, falls gelernt.
+    static func eigeneIban(zuBic bic: String?) -> String? {
+        guard let schluessel = bicSchluessel(bic) else { return nil }
+        sperre.lock(); defer { sperre.unlock() }
+        return gelernteBics[schluessel]
     }
 
     /// Lernt den Kontoinhaber aus einer eigenen **Ausgabe**: Dort sind wir der Debtor.
@@ -89,12 +112,16 @@ enum OwnPartyRegistry {
     /// Nur bei Ausgaben, und nur wenn die Debtor-IBAN zu einem eingetragenen Konto
     /// gehört. Beides zusammen schließt aus, dass ein fremder Zahler zum Kontoinhaber
     /// erklärt wird — der stünde bei einer Ausgabe nie auf dieser Seite.
-    static func lerneInhaber(ausAusgabe betrag: Double, debtorName: String?, debtorIban: String?) {
-        guard betrag < 0, let name = normalisierterName(debtorName), istVollerName(name),
-              let iban = normalisierteIban(debtorIban)
-        else { return }
+    static func lerneInhaber(ausAusgabe betrag: Double, debtorName: String?, debtorIban: String?,
+                             debtorBic: String? = nil) {
+        guard betrag < 0, let iban = normalisierteIban(debtorIban) else { return }
         sperre.lock(); defer { sperre.unlock() }
         guard eintraege.values.contains(where: { $0.iban == iban }) else { return }
+        if let bic = bicSchluessel(debtorBic), gelernteBics[bic] != iban {
+            gelernteBics[bic] = iban
+            speicher.set(gelernteBics, forKey: bicSchluessel)
+        }
+        guard let name = normalisierterName(debtorName), istVollerName(name) else { return }
         // Nur bei einem neuen Namen schreiben; das passiert einmal, nicht je Buchung.
         if gelernteInhaber.insert(name).inserted {
             speicher.set(gelernteInhaber.sorted(), forKey: speicherschluessel)

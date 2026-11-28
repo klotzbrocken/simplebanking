@@ -4223,6 +4223,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             var cycleEndForDisplay: Date? = nil   // gleicher Zyklus für die Untertitel-Anzeige
             var balanceChange: BalanceChange.Anzeige = .nichts
             var balanceChangeEuro: Double = 0
+            // Balancebar: Buchungen für „Einnahmen vs. Ausgaben" (im Aggregat aller Konten)
+            // und die Zeitleiste „Bis zum Gehalt" (nur Einzelkonto). Aus denselben Daten,
+            // die hier ohnehin gelesen werden; keine zweite Rechnung.
+            var einAusBuchungen: [TransactionsResponse.Transaction] = []
+            var sparKennungen = Set<String>()
+            var bisGehalt: BisGehalt? = nil
+            let gehaltsbetrag = BankSlotSettingsStore.load(slotId: activeSlot).salaryAmount
 
             if isDemo {
                 // Generate fake history per slot profile (matches what the panel shows).
@@ -4245,11 +4252,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         guard !history.isEmpty else { perProfile.append(0); continue }
                         let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
                             salaryDay: FakeData.demoSalaryDay(slotProfile: i), actualSalaryArrival: nil)
+                        let liste = Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung)
                         let o = LeftToPayCalculator.offen(
-                            kandidaten: Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung),
-                            zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                            kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
                         perProfile.append(o.kosten)
                         perProfileSparen.append(o.sparen)
+                        if isUnified || i == activeIdx {
+                            einAusBuchungen += history
+                            sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
+                        }
+                        if !isUnified, i == activeIdx {
+                            bisGehalt = BisGehaltDaten.aus(
+                                offen: o, zuordnung: zuordnung, gehaltAm: cycE, gehaltsbetrag: gehaltsbetrag,
+                                gehaltErkannt: Self.mostRecentSalaryArrival(in: history, today: Date()) != nil)
+                        }
                     }
                     if isUnified {
                         total = perProfile.reduce(0, +)
@@ -4276,9 +4292,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     if !history.isEmpty {
                         let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
                             salaryDay: FakeData.demoSalaryDay(slotProfile: 0), actualSalaryArrival: nil)
+                        let liste = Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung)
                         let o = LeftToPayCalculator.offen(
-                            kandidaten: Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung),
-                            zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                            kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                        einAusBuchungen = history
+                        sparKennungen = EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung)
+                        bisGehalt = BisGehaltDaten.aus(
+                            offen: o, zuordnung: zuordnung, gehaltAm: cycE, gehaltsbetrag: gehaltsbetrag,
+                            gehaltErkannt: Self.mostRecentSalaryArrival(in: history, today: Date()) != nil)
                         total = o.kosten
                         totalSparen = o.sparen
                         sawAny = total > 0
@@ -4340,6 +4361,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         zuordnung: zuordnung)
                     let offen = LeftToPayCalculator.offen(
                         kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                    einAusBuchungen += tief
+                    sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
+                    if !isUnified {
+                        bisGehalt = BisGehaltDaten.aus(
+                            offen: offen, zuordnung: zuordnung, gehaltAm: cycE,
+                            gehaltsbetrag: cfg.salaryAmount, gehaltErkannt: salaryArrival != nil)
+                    }
                     // Diagnose: jeder Posten, der in "Noch offen" einfließt — damit
                     // sich eine zu hohe Summe nachvollziehen lässt.
                     //
@@ -4420,6 +4448,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 }
             }
 
+            let einAus = EinAusDaten.monate(buchungen: einAusBuchungen, sparKennungen: sparKennungen,
+                                            ohneUmbuchungen: isUnified)
+
             if Task.isCancelled { return }
             await MainActor.run { [weak self] in
                 guard let self else { return }
@@ -4435,6 +4466,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 }
                 // Vor `leftToPayAmount`: Dessen Beobachter zeichnet das Flyout neu.
                 self.txVM.offeneSparen = totalSparen
+                // Balancebar: Ein Durchlauf ohne Historie (kommt während eines Abrufs
+                // vor, gemessen am 22.11.2026 bei ING) überschreibt nicht, was für dieses
+                // Konto schon da ist; sonst stand zwei Sekunden „Noch keine Umsätze".
+                let kontext = isUnified ? TransactionsViewModel.kontextAlle : activeSlot
+                if sawAny || self.txVM.balancebarKontext != kontext {
+                    self.txVM.einAusMonate = einAus
+                    self.txVM.bisGehalt = bisGehalt
+                    self.txVM.balancebarKontext = kontext
+                }
                 self.txVM.leftToPayAmount = sawAny ? total : nil
                 self.txVM.bankgebuehr = gebuehr
                 self.txVM.leftToPayCycleEnd = cycleEndForDisplay
@@ -5230,6 +5270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         rootView.offeneSparen = txVM.offeneSparen
         rootView.bankgebuehr = txVM.bankgebuehr
         rootView.leftToPayCycleEnd = txVM.leftToPayCycleEnd
+        rootView.einAusMonate = txVM.balancebarAktuell ? txVM.einAusMonate : nil
+        rootView.bisGehalt = txVM.balancebarAktuell ? txVM.bisGehalt : nil
         let subMetricsSettings = BankSlotSettingsStore.load(
             slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy"
         )
@@ -5630,6 +5672,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         rootView.offeneSparen = txVM.offeneSparen
         rootView.bankgebuehr = txVM.bankgebuehr
         rootView.leftToPayCycleEnd = txVM.leftToPayCycleEnd
+        rootView.einAusMonate = txVM.balancebarAktuell ? txVM.einAusMonate : nil
+        rootView.bisGehalt = txVM.balancebarAktuell ? txVM.bisGehalt : nil
         let subMetricsSettings = BankSlotSettingsStore.load(
             slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy"
         )
@@ -8778,6 +8822,9 @@ private struct StatusBalanceFlyoutCardView: View {
     /// Zyklusende (nächster Gehaltseingang) aus derselben Berechnung wie leftToPay —
     /// überschreibt das vom Toleranz-Default abweichende "bis zum …"-Datum im Untertitel.
     var leftToPayCycleEnd: Date? = nil
+    /// `nil`: für dieses Konto noch nicht gerechnet.
+    var einAusMonate: [EinAusMonat]? = nil
+    var bisGehalt: BisGehalt? = nil
     var salaryDay: Int = 1                 // effective salary day for sub-metrics
     var salaryToleranceBefore: Int = 0     // darf N Tage früher kommen (z.B. 4)
     var salaryToleranceAfter: Int = 0      // darf N Tage später kommen (z.B. 1)
@@ -8940,6 +8987,12 @@ private struct StatusBalanceFlyoutCardView: View {
     }()
 
     @AppStorage("balanceSubtitleStyle.flyout") private var flyoutSubtitleStyle: Int = 0
+    @AppStorage(BalancebarAnsicht.schluessel) private var flyoutAnsicht: Int = 0
+
+    private func naechsteAnsicht(_ verfuegbar: [BalancebarAnsicht]) {
+        let jetzt = BalancebarAnsicht.wirksam(flyoutAnsicht, verfuegbar: verfuegbar)
+        flyoutAnsicht = BalancebarAnsicht.naechste(nach: jetzt, verfuegbar: verfuegbar).rawValue
+    }
 
     @ObservedObject private var roundupView = RoundupViewState.shared
 
@@ -9146,6 +9199,8 @@ private struct StatusBalanceFlyoutCardView: View {
             .padding(.top, bleedDefaultCard ? 0 : 14)
             .padding(.bottom, bleedDefaultCard ? 0 : (hasDots ? 2 : 14))
             .onTapGesture(count: 2) { onDoubleTap?() }
+            // Die Balancebar verbraucht Klicks selbst und reicht den Doppelklick weiter.
+            .environment(\.balancebarDoppelklick, onDoubleTap)
             // Ripple only on the balance card, not the dot row
             .rippleEffect(trigger: rippleTrigger, defaultOrigin: CGPoint(x: 310, y: 130),
                           enabled: ThemeChrome.rippleEnabled)
@@ -9560,6 +9615,8 @@ private struct StatusBalanceFlyoutCardView: View {
         // bekommen. PayPal hat auch in der Liste keinen Ring.
         let ringSichtbar = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled)
             && !isPayPalCard
+        let ansichten = BalancebarAnsicht.verfuegbar(alleKonten: isUnifiedMode, paypal: isPayPalCard,
+                                                     gestaltet: themed)
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -9601,6 +9658,15 @@ private struct StatusBalanceFlyoutCardView: View {
 
             // Der Ring steht neben Saldo und Untertitel, nicht neben der Kopfzeile —
             // sonst verliert „Bank · Uhrzeit" die halbe Breite und wird abgeschnitten.
+            // Diese Zeile ist Ansicht 1 der Balancebar; 2 und 3 legen sich darüber.
+            BalancebarUmschalter(
+                gemerkt: $flyoutAnsicht,
+                verfuegbar: ansichten,
+                groesse: .flyout,
+                einAus: einAusMonate,
+                bisGehalt: bisGehalt,
+                alleKonten: isUnifiedMode
+            ) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
                     // Abzeichen NEBEN der Zahl: Die feste Zeilenhöhe bleibt am
@@ -9621,6 +9687,7 @@ private struct StatusBalanceFlyoutCardView: View {
                             // Feste Zeilenhöhe im Lo-Fi-Modus — die Länge des Kontostands darf
                             // die Kartenhöhe nie verändern.
                             .frame(height: lofi ? 48 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
+                            .rippleBeiKlick()
                         BalanceChangeBadge(anzeige: balanceChange,
                                            bewegungEuro: balanceChangeEuro,
                                            detailColor: detailColor)
@@ -9637,11 +9704,25 @@ private struct StatusBalanceFlyoutCardView: View {
                                   showDispo: greenZoneShowDispo)
                 }
             }
+            } links: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(displayBalance)
+                        .accessibilityLabel(Text(Vorlesetext.betrag(displayBalance)))
+                        .font(.system(size: BalancebarGroesse.flyout.saldoSchrift, weight: .bold))
+                        .tracking(-0.4)
+                        .foregroundColor(balanceColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .rippleBeiKlick()
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 16)
+        // Klick auf die Karte wechselt die Ansicht, Klick auf den Kontostand rippelt.
+        .balancebarWechsel(aktiv: ansichten.count > 1) { naechsteAnsicht(ansichten) }
         // Randlos: Fläche füllt die Karte bis an die Flyout-Kanten (Popover rundet die
         // Ecken). Im Einzelkonto-Modus füllt die Karte die gesamte Popover-Höhe.
         .frame(maxWidth: .infinity, maxHeight: hasDots ? nil : .infinity, alignment: .topLeading)

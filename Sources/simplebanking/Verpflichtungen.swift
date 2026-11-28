@@ -25,7 +25,7 @@ enum Verpflichtungen {
         OwnPartyRegistry.sicherstellenGefuellt()
         for tx in buchungen where tx.parsedAmount < 0 {
             OwnPartyRegistry.lerneInhaber(ausAusgabe: tx.parsedAmount, debtorName: tx.debtor?.name,
-                                          debtorIban: tx.debtor?.iban)
+                                          debtorIban: tx.debtor?.iban, debtorBic: tx.debtor?.bic)
         }
         return zusammenfuehren(erkannt: SubscriptionDetector.detect(in: buchungen, bankname: bankname, jetzt: jetzt),
                         dauerauftraege: dauerauftraege, zuordnung: zuordnung, jetzt: jetzt)

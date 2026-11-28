@@ -75,7 +75,8 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
         // dahin laeuft jede Pruefung auf den eigenen Namen leer.
         OwnPartyRegistry.lerneInhaber(ausAusgabe: transaction.parsedAmount,
                                       debtorName: transaction.debtor?.fullName ?? transaction.debtor?.name,
-                                      debtorIban: transaction.debtor?.iban)
+                                      debtorIban: transaction.debtor?.iban,
+                                      debtorBic: transaction.debtor?.bic)
         let resolution = MerchantResolver.resolve(transaction: transaction)
         let slotIdForCategory = transaction.slotId ?? TransactionsDatabase.activeSlotId
         let category = TransactionCategorizer.category(

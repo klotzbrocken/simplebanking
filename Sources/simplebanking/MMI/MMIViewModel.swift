@@ -83,15 +83,8 @@ final class MMIViewModel: ObservableObject {
         }
 
         let income   = recent.filter { $0.mmiKind == .income  }.reduce(0.0) { $0 + $1.parsedAmount }
-        // Geparkt: Übertrag auf ein eigenes Konto außerhalb der App, wenn das Ziel eine
-        // Spar- oder Anlagemarke ist (BISON, quirion, Trade Republic …). Auch einmalig.
-        // Alles andere dorthin ist verbraucht: Gemessen am 20.11.2026 gingen 2.600 EUR an
-        // die eigene Kreditkarte, und das zu begleichen ist Konsum, kein Sparen.
-        let geparkt: (TransactionsResponse.Transaction) -> Bool = { tx in
-            TransactionCategorizer.istAbgangNachAussen(tx)
-                && FixedCostsAnalyzer.categoryForMerchant(
-                    MerchantResolver.resolve(transaction: tx).effectiveMerchant) == .finance
-        }
+        // Geparkt: Übertrag an eine Spar- oder Anlagemarke außerhalb der App. Auch einmalig.
+        let geparkt = TransactionCategorizer.istGeparkt
         let expenses = recent.filter { $0.mmiKind == .expense && !isTaggedSavings($0) && !geparkt($0) }
             .reduce(0.0) { $0 + abs($1.parsedAmount) }
         let includeSavings = UserDefaults.standard.object(forKey: "mmiIncludeSavings") as? Bool ?? true
@@ -143,14 +136,7 @@ final class MMIViewModel: ObservableObject {
         // „Abos & Verträge".
         let assignments = RecurringAssignments.current()
         let candidates = Verpflichtungen.liste(buchungen: transactions, dauerauftraege: [], zuordnung: assignments)
-        var set = Set<String>()
-        for c in candidates {
-            guard Verpflichtungen.reiter(c, zuordnung: assignments) == .sparen else { continue }
-            for tx in c.matchedTransactions {
-                set.insert(savingsKey(for: tx))
-            }
-        }
-        return set
+        return EinAusDaten.sparKennungen(liste: candidates, zuordnung: assignments)
     }
 
 }

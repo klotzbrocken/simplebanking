@@ -59,7 +59,7 @@ enum TransactionsDatabase {
         return formatter
     }()
 
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_transactions") { db in
             try db.execute(sql: """
@@ -487,6 +487,33 @@ enum TransactionsDatabase {
             //    verschwaende die monatliche Rate aus Kategorie und Fixkosten.
             //
             // Erst Haendler, dann Kategorien: Der Haendler ist Teil des Heuhaufens.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
+        migrator.registerMigration("v29_filialnummer_und_stripe") { db in
+            // Gemeldet am 27.11.2026: „00956 McDonalds//Freudenberg/DE" hieß je Filiale
+            // anders, und hinter „Stripe" stand nie der eigentliche Händler. Beides löst
+            // der Resolver jetzt auf; die gespeicherten Namen ziehen hier nach, weil CLI
+            // und MCP die Spalte lesen. Erst Händler, dann Kategorien.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
+        migrator.registerMigration("v30_eigenes_konto_ohne_iban") { db in
+            // Gemeldet am 27.11.2026: ING liefert bei Eingängen vom eigenen Girokonto
+            // keine IBAN, nur Name und BIC, und der Übertrag hieß „Unbekannt". Der
+            // Backfill lernt die BICs der eigenen Konten in seinem ersten Durchlauf und
+            // benennt solche Überträge dann nach dem Konto.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
+        migrator.registerMigration("v31_mcdonalds_ein_name") { db in
+            // „McDonalds" und „Mcdonalds" waren zwei Händler, „McD 00956" ein dritter.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
+        migrator.registerMigration("v32_institut_aus_bic") { db in
+            // Ein Übertrag an das eigene Konto bei Bank Norwegian hieß „Konto 5724":
+            // Das Institut kommt jetzt auch aus der BIC (gemeldet am 28.11.2026).
             try backfillMerchantColumns(db: db)
             try backfillCategoryColumn(db: db)
         }
@@ -1670,7 +1697,7 @@ enum TransactionsDatabase {
         try db.execute(sql: "ALTER TABLE \(table) ADD COLUMN \(column) \(definition)")
     }
 
-    private static func backfillMerchantColumns(db: Database) throws {
+    static func backfillMerchantColumns(db: Database) throws {
         // Slot-scoped Migration: seit v6 existiert die `slot_id`-Spalte und ab
         // v19 ist (tx_id, slot_id) Composite-PK. Frühe Migrationen (v2/v3)
         // rufen diesen Backfill noch ohne slot_id-Spalte auf — wir branchen.
@@ -1713,7 +1740,8 @@ enum TransactionsDatabase {
             OwnPartyRegistry.lerneInhaber(
                 ausAusgabe: (row["betrag"] as Double?) ?? 0,
                 debtorName: (debtor["fullName"] as? String) ?? (debtor["name"] as? String),
-                debtorIban: debtor["iban"] as? String)
+                debtorIban: debtor["iban"] as? String,
+                debtorBic: debtor["bic"] as? String)
         }
 
         for row in rows {
@@ -1725,20 +1753,24 @@ enum TransactionsDatabase {
             let additionalInformation: String? = row["additional_information"]
             let iban: String? = row["iban"]
             let betrag: Double? = row["betrag"]
-            let ultimate: String? = {
-                guard let roh: String = row["raw_json"],
-                      let daten = roh.data(using: .utf8),
-                      let objekt = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
-                      let creditor = objekt["creditor"] as? [String: Any]
-                else { return nil }
-                return creditor["ultimate"] as? String
+            let objekt: [String: Any]? = {
+                guard let roh: String = row["raw_json"], let daten = roh.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: daten) as? [String: Any]
             }()
+            let creditor = objekt?["creditor"] as? [String: Any]
+            let debtor = objekt?["debtor"] as? [String: Any]
+            let ultimate = creditor?["ultimate"] as? String
 
             let resolverSlotId = slotId ?? TransactionsDatabase.activeSlotId
-            // Die Tabelle führt nur EINE IBAN-Spalte (`creditor?.iban ?? debtor?.iban`).
-            // Sie für beide Seiten durchzureichen ist unschädlich: Ist ein Creditor da,
-            // ist es dessen fremde IBAN; fehlt er, ist es die eigene — in beiden Fällen
-            // beschreibt sie genau die Partei, die hier zur Debatte steht.
+            // Beide IBANs aus dem Rohdatensatz. Die Tabelle führt nur EINE Spalte
+            // (`creditor?.iban ?? debtor?.iban`), und die für beide Seiten durchzureichen
+            // war falsch: Bei einem Eingang ist der Creditor man selbst, die Spalte trägt
+            // also die eigene IBAN, und jeder Absender galt als eigenes Konto. Gemessen
+            // am 27.11.2026: Überweisungen von Privatpersonen und Kunden hießen in der
+            // Spalte „Sparkasse Siegen". Die Umsatzliste rechnet aus `raw_json` und zeigte
+            // es richtig, CLI und MCP lesen die Spalte. Ohne Rohdatensatz wie bisher.
+            let empfaengerIban = (creditor?["iban"] as? String) ?? (objekt == nil ? iban : nil)
+            let absenderIban = (debtor?["iban"] as? String) ?? (objekt == nil ? iban : nil)
             let resolution = MerchantResolver.resolve(
                 txID: txID,
                 slotId: resolverSlotId,
@@ -1747,9 +1779,11 @@ enum TransactionsDatabase {
                 verwendungszweck: verwendungszweck,
                 additionalInformation: additionalInformation,
                 direction: betrag.map { $0 < 0 ? .outgoing : ($0 > 0 ? .incoming : .unknown) } ?? .unknown,
-                empfaengerIban: iban,
-                absenderIban: iban,
-                empfaengerUltimate: ultimate
+                empfaengerIban: empfaengerIban,
+                absenderIban: absenderIban,
+                empfaengerUltimate: ultimate,
+                empfaengerBic: creditor?["bic"] as? String,
+                absenderBic: debtor?["bic"] as? String
             )
             if let slotId {
                 try db.execute(

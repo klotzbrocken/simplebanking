@@ -172,3 +172,16 @@ struct TransactionsResponse: Codable, Sendable {
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
+
+extension TransactionsResponse.Transaction {
+    /// Die Buchung so, wie die Bank sie geliefert hat, als lesbares JSON. Für die
+    /// Buchungsdetails: Daraus sieht man, aus welchem Feld ein Händlername stammt.
+    var rohdatensatz: String {
+        let kodierer = JSONEncoder()
+        kodierer.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let daten = try? kodierer.encode(self), let text = String(data: daten, encoding: .utf8)
+        else { return "–" }
+        return text
+    }
+}
+

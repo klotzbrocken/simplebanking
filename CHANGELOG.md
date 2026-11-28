@@ -4,7 +4,18 @@
 
 ### Neu
 
+- **Kontogruppen in der Seitenleiste.** Über das Kontextmenü eines Kontos legt man eine Gruppe an („Neue Gruppe mit diesem Konto …") oder verschiebt es in eine bestehende, etwa um geschäftliche und private Konten zu trennen. Ein Klick auf den Gruppenkopf klappt sie ein und aus, daneben steht die Summe der Salden. Umbenennen und Auflösen über das Kontextmenü des Gruppenkopfs. Konten lassen sich per Drag & Drop umsortieren: auf ein anderes Konto gezogen, landen sie davor und in dessen Gruppe, auf einen Gruppenkopf gezogen in diese Gruppe. Die Logos der Banken erscheinen dort jetzt sofort, nicht erst nach einem Klick auf das Konto. Die Gruppe ordnet nur die Anzeige; Abruf und Auswertungen bleiben, wie sie sind.
+
 - **Das Einrichtungsprotokoll nennt Version und Build.** Die Kopfzeile trägt jetzt `app: 2.3.1 (20261127…)`. Bis dahin ließ sich an einem eingeschickten Protokoll nicht ablesen, welche Testversion lief.
+
+- **Rohdatensatz in den Buchungsdetails.** Eingeklappt unter den Angaben zur Gegenseite steht, was die Bank zu dieser Buchung wirklich geliefert hat. Daran sieht man, aus welchem Feld ein Name stammt.
+
+- **Die Balancebar hat drei Ansichten.** Ein Klick irgendwo auf die Leiste wechselt, was neben dem Kontostand steht; ein Klick auf den Kontostand selbst löst wie bisher den Ripple aus. Der Kontostand bleibt immer sichtbar, die Höhe der Leiste ändert sich nie. In Ansicht 2 und 3 entfällt die Unterzeile unter dem Kontostand.
+  1. **Gehalt und Kalender**, wie bisher.
+  2. **Einnahmen vs. Ausgaben**: Balken je Monat, drei im Flyout und in der schmalen Liste, sechs in der großen mit dem Saldo jedes Monats. Sparraten an BISON, quirion und andere Anlagemarken zählen nicht als Ausgabe, das Begleichen der eigenen Kreditkarte schon. Beim einzelnen Konto zählt jede Überweisung von und zu eigenen Konten, denn ein Ausgabenkonto lebt davon; bei „Alle Konten" fallen sie heraus, sonst zählten sie doppelt.
+  3. **Bis zum Geldeingang**: die offenen Abbuchungen als Punkte auf einer Zeitleiste bis zum nächsten regelmäßigen Geldeingang. „Geldeingang", nicht „Gehalt": Nicht alle bekommen Gehalt, aber fast alle regelmäßig Geld. Liegen Namen zu dicht, behält nur der größte Betrag seinen. Die Summe ist dieselbe Zahl wie „Fixkosten offen", aus derselben Rechnung. Posten unter „Sparen" stehen grau dabei und zählen nicht mit. Den Betrag des Eingangs zeigt sie nur, wenn er in den Kontoeinstellungen eingetragen ist. Bei „Alle Konten" und PayPal gibt es diese Ansicht nicht: Dort fehlt ein gemeinsamer Gehaltstag.
+
+  Flyout und Umsatzliste zeigen immer dieselbe Ansicht. Nach einem Kontowechsel bleibt die Zone leer, bis die Zahlen des neuen Kontos da sind, statt kurz die des vorigen zu zeigen. In gestalteten Themes (BTX und andere) bleibt es vorerst bei Ansicht 1, im Flyout bei „Alle Konten" ebenso.
 
 - **Überträge auf eigene Konten heißen wie das Konto** — „bunq", „ING", „C24 Bank", und für Konten außerhalb der App die Marke aus dem Verwendungszweck („BISON", „quirion"). Kein „Übertrag an" davor: Der Reiter „Sparen" sagt schon, was es ist. Damit ein Übertrag aufs C24-Konto trotzdem nicht mit den Abbuchungen der C24 Bank zusammenfällt, trägt sein Schlüssel einen unsichtbaren Zusatz, den der kanonische Schlüssel behält.
 
@@ -43,6 +54,20 @@
   Sie erscheint nur, wenn der Satz stimmt: unter 100 EUR lohnt die Mühe nicht, unter acht unbekannten Händlern ordnet man ohnehin alle zu, und tragen die fünf Größten nicht mindestens die Hälfte, ist das Geld zu breit verteilt und „zuordnen und fertig" wäre ein falsches Versprechen.
 
 ### Behoben
+
+- **Nach dem Umsortieren der Konten war ein anderes Konto aktiv.** Die Reihenfolge in den Einstellungen änderte sich, der Zeiger auf das aktive Konto nicht; er zeigte danach auf das Konto, das nun an dieser Stelle stand. Das aktive Konto bleibt jetzt aktiv.
+
+- **Überträge vom eigenen Konto hießen bei ING „Unbekannt".** ING liefert bei einem Eingang vom eigenen Girokonto nur Name und BIC, keine IBAN. Die App lernt jetzt aus eigenen Ausgaben, welche BIC zu welchem Konto gehört, und benennt den Übertrag nach dem Konto („Sparkasse Siegen"); ohne gelernte BIC heißt er „Eigenes Konto". *Gemeldet am 27.11.2026.*
+
+- **Händlernamen ohne Filialnummer, Ort und Abwickler.** „00956 McDonalds//Freudenberg/DE" heißt jetzt „McDonalds", und alle Filialen sind ein Händler statt vieler. Eine Zahl, die am Wort hängt („25hours Hotel", „7eleven") oder zu einer Marke gehört („1822 direkt"), bleibt. Hinter „Stripe" steht jetzt der eigentliche Händler: bei Kartenzahlungen aus dem Feld für den letztlichen Empfänger, bei Auszahlungen aus dem Verwendungszweck („Gumroad"). Namen, die man selbst vergeben hat, bleiben unberührt. *Gemeldet am 27.11.2026.*
+
+- **CLI und MCP nannten bei Geldeingängen oft die eigene Bank statt des Absenders.** Die Neuberechnung der gespeicherten Händlernamen reichte die einzige IBAN-Spalte für beide Seiten durch; bei einem Eingang ist das die eigene IBAN, und jeder Absender galt als eigenes Konto. Gemessen an echten Daten standen Überweisungen von Privatpersonen und Kunden als „Sparkasse Siegen" in der Spalte, Kartenzahlungen eines Zweitkontos als „C24 Bank". Die Umsatzliste war nicht betroffen, sie rechnet aus den Rohdaten. Die Neuberechnung liest beide IBANs jetzt aus dem Rohdatensatz und läuft beim nächsten Start einmal.
+
+- **Ein Übertrag aufs eigene Konto bei Bank Norwegian hieß „Konto 5724".** Das Institut erkannte die App nur an einer deutschen Bankleitzahl. Jetzt hilft auch die BIC, für Bank Norwegian, Revolut, bunq, Wise und Klarna.
+
+- **Dieselbe Kategorieregel lag 25-mal vor.** Jeder Klick in den Buchungsdetails legte eine neue an, auch wenn es sie schon gab. Eine Regel mit denselben Bedingungen ersetzt jetzt ihre Vorgängerin; was die neue nicht festlegt, etwa eine Abo-Markierung, behält sie.
+
+- **Kategorie und Abo-Zuordnung in den Buchungsdetails neu geordnet.** Wer die Kategorie ändert, bekommt daneben „Als Regel übernehmen" und „Standard wiederherstellen" (vorher „Automatik verwenden"). Die Karte darunter heißt „Abos & Verträge" und zeigt, wo der Händler gerade steht: automatisch, Abo, Vertrag, Sparen, Verbindlichkeit oder kein Abo. Der Rohdatensatz hat einen Kopierknopf.
 
 - **Banken mit zwei Browserschritten ließen sich nicht verbinden.** Gemeldet bei Banco Sabadell: erst der Login, dann die Zustimmung auf einer zweiten Seite. Die zweite Seite ging nie auf; nach rund 50 Sekunden hieß es „Für dieses Konto läuft gerade schon eine Freigabe". Die App sperrte sich dabei gleich zweimal selbst: Sie hielt den ersten Schritt noch für offen („läuft schon eine Freigabe"), und eine zweite Sperre gegen doppelt geöffnete Seiten hielt die Zustimmungsseite für dieselbe wie die Anmeldung, weil beide zum selben Vorgang gehören. Beide Sperren fallen jetzt, sobald die Bank den nächsten Schritt liefert, gleich auf welchem Weg er kommt. Gefunden von YAXI am 23. und 27.11.2026; nur die Mac-App war betroffen.
 

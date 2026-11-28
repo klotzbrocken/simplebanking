@@ -1,0 +1,62 @@
+import XCTest
+@testable import simplebanking
+
+// MARK: - Übertrag vom eigenen Konto, ohne IBAN
+//
+// Gemeldet am 27.11.2026: ING liefert bei einem Eingang vom eigenen Girokonto nur Name und
+// BIC („MAIK KLOTZ", „WELADED1SIE"), keine IBAN. Die App erkannte den Namen als eigene
+// Seite, wusste aber nicht, welches Konto es ist, und schrieb „Unbekannt".
+
+final class EigenesKontoOhneIbanTests: XCTestCase {
+
+    private let sparkasse = "DE83460500010001808336"
+
+    override func setUp() {
+        super.setUp()
+        OwnPartyRegistry.leeren()
+        OwnPartyRegistry.ersetzen([(slotId: "spk", iban: sparkasse, inhaber: "Maik Klotz")])
+    }
+
+    override func tearDown() {
+        OwnPartyRegistry.leeren()
+        super.tearDown()
+    }
+
+    private func eingang(von name: String, bic: String?) -> MerchantResolution {
+        MerchantResolver.resolve(empfaenger: nil, absender: name, verwendungszweck: "Gehalt",
+                                 additionalInformation: "Gutschrift", direction: .incoming,
+                                 absenderBic: bic)
+    }
+
+    /// Ohne gelernte BIC: wenigstens „Eigenes Konto", nicht „Unbekannt".
+    func test_ohneGelernteBicEigenesKonto() {
+        let a = eingang(von: "MAIK KLOTZ", bic: "INGDDEFFXXX")
+        XCTAssertEqual(a.source, MerchantResolver.eigenesKontoQuelle)
+        XCTAssertNotEqual(a.effectiveMerchant, "Unbekannt")
+    }
+
+    /// Mit gelernter BIC: das Konto selbst. Gelernt aus einer eigenen Ausgabe, die
+    /// IBAN und BIC trägt (bei der Sparkasse jede Kartenzahlung).
+    func test_gelernteBicNenntDasKonto() {
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -12.5, debtorName: "MAIK KLOTZ",
+                                      debtorIban: sparkasse, debtorBic: "WELADED1SIE")
+        XCTAssertEqual(OwnPartyRegistry.eigeneIban(zuBic: "WELADED1XXX"), sparkasse,
+                       "die ersten acht Zeichen bezeichnen das Institut")
+        let a = eingang(von: "MAIK KLOTZ", bic: "WELADED1SIE")
+        XCTAssertEqual(a.source, MerchantResolver.eigenesKontoQuelle)
+        XCTAssertTrue(a.effectiveMerchant.contains("Sparkasse"), a.effectiveMerchant)
+    }
+
+    /// Eine fremde BIC an einer fremden IBAN wird nicht gelernt.
+    func test_fremdeAusgabeLerntNichts() {
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -12.5, debtorName: "Jemand Anders",
+                                      debtorIban: "DE02120300000000202051", debtorBic: "BYLADEM1001")
+        XCTAssertNil(OwnPartyRegistry.eigeneIban(zuBic: "BYLADEM1001"))
+    }
+
+    /// Ein fremder Absender ohne IBAN bleibt beim Namen.
+    func test_fremderAbsenderOhneIbanBleibtName() {
+        let a = eingang(von: "Jule Klotz", bic: "WELADED1SIE")
+        XCTAssertEqual(a.effectiveMerchant, "Jule Klotz")
+    }
+}

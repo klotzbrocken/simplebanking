@@ -337,6 +337,11 @@ enum MerchantResolver {
         ("hello fresh", "HelloFresh"),
         ("wolt", "Wolt"),
         ("mcdonald", "McDonalds"),
+        // Wortgrenzen: „mcdonald" trifft „McDonalds" nicht, „mcd" nur allein („McD
+        // 00956" bei bunq). Vorher hieß dieselbe Kette mal „McDonalds", mal „Mcdonalds"
+        // (gemessen am 27.11.2026).
+        ("mcdonalds", "McDonalds"),
+        ("mcd", "McDonalds"),
         ("starbucks", "Starbucks"),
         ("uber eats", "Uber Eats"),
         ("uber", "Uber"),
@@ -720,7 +725,9 @@ enum MerchantResolver {
             direction: .from(amount: transaction.amount?.amount),
             empfaengerIban: transaction.creditor?.iban,
             absenderIban: transaction.debtor?.iban,
-            empfaengerUltimate: transaction.creditor?.ultimate
+            empfaengerUltimate: transaction.creditor?.ultimate,
+            empfaengerBic: transaction.creditor?.bic,
+            absenderBic: transaction.debtor?.bic
         )
     }
 
@@ -735,7 +742,9 @@ enum MerchantResolver {
         direction: TransactionDirection = .unknown,
         empfaengerIban: String? = nil,
         absenderIban: String? = nil,
-        empfaengerUltimate: String? = nil
+        empfaengerUltimate: String? = nil,
+        empfaengerBic: String? = nil,
+        absenderBic: String? = nil
     ) -> MerchantResolution {
         let payee = clean(empfaenger)
         let payer = clean(absender)
@@ -811,13 +820,24 @@ enum MerchantResolver {
         let gegenseite: String?
         let gegenseiteQuelle: String
         let gegenseiteIban: String?
+        let gegenseiteBic: String?
         switch direction {
-        case .outgoing: gegenseite = payee; gegenseiteQuelle = "empfaenger"; gegenseiteIban = empfaengerIban
-        case .incoming: gegenseite = payer; gegenseiteQuelle = "absender";   gegenseiteIban = absenderIban
+        case .outgoing: gegenseite = payee; gegenseiteQuelle = "empfaenger"; gegenseiteIban = empfaengerIban; gegenseiteBic = empfaengerBic
+        case .incoming: gegenseite = payer; gegenseiteQuelle = "absender";   gegenseiteIban = absenderIban; gegenseiteBic = absenderBic
         case .unknown:
             // Ohne Vorzeichen wie bisher: Empfänger vor Absender.
-            if let payee, !payee.isEmpty { gegenseite = payee; gegenseiteQuelle = "empfaenger"; gegenseiteIban = empfaengerIban }
-            else { gegenseite = payer; gegenseiteQuelle = "absender"; gegenseiteIban = absenderIban }
+            if let payee, !payee.isEmpty { gegenseite = payee; gegenseiteQuelle = "empfaenger"; gegenseiteIban = empfaengerIban; gegenseiteBic = empfaengerBic }
+            else { gegenseite = payer; gegenseiteQuelle = "absender"; gegenseiteIban = absenderIban; gegenseiteBic = absenderBic }
+        }
+
+        // Stripe ist nur der Abwickler. Der eigentliche Händler steht im `ultimate` (eine
+        // Kartenzahlung bei „SMASHCALY.DE") oder im Verwendungszweck (Auszahlungen für
+        // „GUMROAD"). Gemeldet am 27.11.2026.
+        if let gegenseite, gegenseite.lowercased().contains("stripe") {
+            if let letztlich { return letztlich }
+            if let zweck = stripeZweck(purpose) {
+                return makeResolution(merchant: zweck, source: "stripe_zweck", confidence: 0.8)
+            }
         }
 
         if let gegenseite, !gegenseite.isEmpty,
@@ -848,12 +868,28 @@ enum MerchantResolver {
         if let gegenseite, !gegenseite.isEmpty,
            let eigeneIban = gegenseiteIban?.filter({ !$0.isWhitespace }), !eigeneIban.isEmpty,
            OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: eigeneIban, slotId: slotId) {
-            let name = eigenesKontoName(iban: eigeneIban, zweck: purpose)
+            let name = eigenesKontoName(iban: eigeneIban, zweck: purpose, bic: gegenseiteBic)
             // Ohne `makeResolution`: Der Name kommt aus der App, nicht von der Bank, und
             // `normalizeWordCasing` nähme „bunq" seine Schreibweise.
             return MerchantResolution(effectiveMerchant: name,
                                       normalizedMerchant: normalizeForSearch(name),
                                       source: eigenesKontoQuelle, confidence: 0.7)
+        }
+
+        // Die eigene Seite **ohne** IBAN. ING liefert bei einem Eingang vom eigenen
+        // Girokonto nur Name und BIC; bis 2.3.1 hieß das „Unbekannt" (gemeldet am
+        // 27.11.2026). Über die gelernte BIC wird es das Konto selbst, sonst „Eigenes
+        // Konto". Ein Name allein reicht hier, weil vorher schon jede Partei mit
+        // fremder IBAN oder fremdem Namen ihren Weg gefunden hat.
+        if let gegenseite, !gegenseite.isEmpty,
+           (gegenseiteIban?.filter({ !$0.isWhitespace }) ?? "").isEmpty,
+           OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: nil, slotId: slotId) {
+            let name = OwnPartyRegistry.eigeneIban(zuBic: gegenseiteBic)
+                .map { eigenesKontoName(iban: $0, zweck: purpose) }
+                ?? L10n.t("Eigenes Konto", "Own account")
+            return MerchantResolution(effectiveMerchant: name,
+                                      normalizedMerchant: normalizeForSearch(name),
+                                      source: eigenesKontoQuelle, confidence: 0.6)
         }
 
         // Keine brauchbare Gegenseite → im Verwendungszweck nachsehen. Bei Kartenzahlungen
@@ -875,6 +911,16 @@ enum MerchantResolver {
         return makeResolution(merchant: unknownMerchant, source: "unknown", confidence: 0.1)
     }
 
+    /// Der Händler hinter einer Stripe-Buchung, aus dem Verwendungszweck. `nil`, wenn
+    /// dort nur Kartendaten stehen („2026-09-27T11:06 Debitk.34 2028-12").
+    static func stripeZweck(_ zweck: String?) -> String? {
+        guard let name = cleanMerchantName(zweck) else { return nil }
+        let buchstaben = name.filter(\.isLetter).count
+        guard buchstaben >= 3, name.first?.isLetter == true,
+              !name.lowercased().contains("stripe") else { return nil }
+        return name
+    }
+
     /// Der Name eines eigenen Kontos, wenn Geld dorthin geht oder von dort kommt.
     ///
     /// Reihenfolge: der Name des Kontos in der App („bunq"), das Institut hinter der
@@ -884,7 +930,7 @@ enum MerchantResolver {
     /// **Absichtlich nicht optional.** Die Vorgängerin lieferte `String?`, und eine
     /// Interpolation daraus schrieb wörtlich „Optional("bunq")" und „nil" in die Liste.
     /// Swift warnt dabei nur, es bricht nicht ab. Gemeldet am 20.11.2026.
-    static func eigenesKontoName(iban: String, zweck: String?) -> String {
+    static func eigenesKontoName(iban: String, zweck: String?, bic: String? = nil) -> String {
         let sauber = iban.filter { !$0.isWhitespace }.uppercased()
         if let slot = MultibankingStore.gespeicherteSlots().first(where: {
             ($0.iban ?? "").filter({ !$0.isWhitespace }).uppercased() == sauber
@@ -894,11 +940,29 @@ enum MerchantResolver {
         if let marke = BankLogoAssets.resolve(displayName: nil, logoID: nil, iban: sauber) {
             return marke.displayName
         }
+        if let institut = institutAusBic(bic) { return institut }
         let text = (zweck ?? "").lowercased()
         for alias in merchantAliases where MerchantLogoService.wordContains(text, alias.needle) {
             return alias.canonical
         }
         return "Konto \(sauber.suffix(4))"
+    }
+
+    /// Institute außerhalb Deutschlands, deren IBAN keine deutsche Bankleitzahl trägt.
+    /// Schlüssel: Bankkürzel und Land, die ersten sechs Zeichen der BIC. Gemeldet am
+    /// 28.11.2026: Ein Übertrag an Bank Norwegian (`NORWNOK1`) hieß „Konto 5724".
+    /// shortcut: nur bekannte Direktbanken; weitere bei Bedarf ergänzen.
+    static let auslaendischeInstitute: [String: String] = [
+        "NORWNO": "Bank Norwegian",
+        "REVOLT": "Revolut",
+        "BUNQNL": "bunq",
+        "TRWIBE": "Wise",
+        "KLRNSE": "Klarna",
+    ]
+
+    static func institutAusBic(_ bic: String?) -> String? {
+        guard let bic = bic?.filter({ !$0.isWhitespace }).uppercased(), bic.count >= 6 else { return nil }
+        return auslaendischeInstitute[String(bic.prefix(6))]
     }
 
     static func buildSearchText(
@@ -1149,7 +1213,9 @@ enum MerchantResolver {
     }
 
     private static func makeResolution(merchant: String, source: String, confidence: Double) -> MerchantResolution {
-        let cleaned = cleanMerchantName(merchant) ?? unknownMerchant
+        // Namen, die der Nutzer selbst vergeben hat, bleiben, wie er sie geschrieben hat.
+        let vomNutzer = source == "tx_override" || source == "user_rule"
+        let cleaned = cleanMerchantName(vomNutzer ? merchant : ohneOrtUndFilialnummer(merchant)) ?? unknownMerchant
         let canonical = canonicalMerchant(for: cleaned)
         return MerchantResolution(
             effectiveMerchant: canonical,
@@ -1334,6 +1400,36 @@ enum MerchantResolver {
         result = normalizeDisplayCasing(result)
         return result.isEmpty ? nil : result
     }
+
+    /// „00956 McDonalds//Freudenberg/DE": Filialnummer vorn, Ort hinten. Beides gehört
+    /// nicht zum Namen, und mit beidem hieß derselbe Laden je Filiale anders.
+    static func ohneOrtUndFilialnummer(_ name: String) -> String {
+        var rest = name
+        if let ort = rest.range(of: "//") {
+            rest = String(rest[..<ort.lowerBound])
+        }
+        return ohneFilialnummer(rest.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// Eine vorangestellte Nummer fällt weg, wenn sie allein steht: „00956 McDonalds",
+    /// „4008-11101 Dortmund", „93000123 Berlin" (Filial- und Terminalnummern, gemeldet
+    /// am 27.11.2026). Sie bleibt, wenn sie am Wort hängt („25hours Hotel", „7eleven")
+    /// oder mit dem nächsten Wort eine bekannte Marke ist („1822 direkt").
+    static func ohneFilialnummer(_ name: String) -> String {
+        var teile = name.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        while teile.count > 1, let erstes = teile.first,
+              erstes.contains(where: \.isNumber),
+              erstes.allSatisfy({ $0.isNumber || $0 == "-" || $0 == "." }) {
+            let zusammen = (erstes + teile[1]).lowercased()
+            let mitLeer = (erstes + " " + teile[1]).lowercased()
+            if nummernMarken.contains(where: { zusammen.hasPrefix($0) || mitLeer.hasPrefix($0) }) { break }
+            teile.removeFirst()
+        }
+        return teile.joined(separator: " ")
+    }
+
+    /// Marken, deren Name mit einer frei stehenden Zahl beginnt.
+    private static let nummernMarken: [String] = ["1822direkt", "1822 direkt", "1&1", "4711", "1komma5"]
 
     private static func clean(_ value: String?) -> String? {
         guard let value else { return nil }

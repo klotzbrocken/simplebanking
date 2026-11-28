@@ -539,6 +539,32 @@ enum TransactionCategorizer {
                                                            additionalInformation: tx.additionalInformation))
     }
 
+    /// Ein Übertrag zwischen eigenen Konten, der in keine Auswertung gehört: weder
+    /// Einnahme noch Ausgabe. Ein Abgang auf ein eigenes Konto **außerhalb** der App
+    /// bleibt drin (`istAbgangNachAussen`).
+    ///
+    /// Gemeinsam genutzt von Dashboard und Balancebar (Einnahmen vs. Ausgaben), damit
+    /// beide dieselben Buchungen auslassen.
+    static func istInterneUmbuchung(_ tx: TransactionsResponse.Transaction) -> Bool {
+        !istAbgangNachAussen(tx) && istUmbuchung(
+            amount: tx.parsedAmount,
+            empfaenger: tx.creditor?.name,
+            absender: tx.debtor?.name,
+            gegenseiteIban: tx.parsedAmount < 0 ? tx.creditor?.iban : tx.debtor?.iban,
+            istLastschrift: istLastschrift(bankTransactionCode: tx.bankTransactionCode,
+                                           additionalInformation: tx.additionalInformation))
+    }
+
+    /// Geparkt: ein Abgang auf ein eigenes Konto außerhalb der App, dessen Ziel eine
+    /// Spar- oder Anlagemarke ist (BISON, quirion, Trade Republic …). Kein Konsum.
+    /// Alles andere dorthin ist verbraucht: Gemessen am 20.11.2026 gingen 2.600 EUR an
+    /// die eigene Kreditkarte, und das zu begleichen ist Konsum, kein Sparen.
+    static func istGeparkt(_ tx: TransactionsResponse.Transaction) -> Bool {
+        istAbgangNachAussen(tx)
+            && FixedCostsAnalyzer.categoryForMerchant(
+                MerchantResolver.resolve(transaction: tx).effectiveMerchant) == .finance
+    }
+
     static func istLastschrift(bankTransactionCode: String?, additionalInformation: String?) -> Bool {
         let code = (bankTransactionCode ?? "").uppercased()
         if code.contains("RDDT") || code.contains("ESDD") || code.contains("DDT") { return true }
