@@ -267,6 +267,8 @@ enum WhatsNewContent {
     /// — dann zeigt der Trigger keine Sheet (still update).
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
+        case "2.4.0":
+            return v240
         case "2.3.0":
             return v230
         case "2.2.2":
@@ -295,6 +297,81 @@ enum WhatsNewContent {
             return nil
         }
     }
+
+    /// 2.4.0. Sieben Einträge, kurz wie seit 2.3.0. Bank-Themen stehen als
+    /// Fehlerbehebung bei der Bank, nicht als Geschichte eines Nutzers.
+    private static let v240: [WhatsNewItem] = [
+        WhatsNewItem(
+            icon: "rectangle.split.3x1",
+            tint: .sbBlueStrong,
+            title: L10n.t("Die Balancebar zeigt mehr",
+                          "The balance bar shows more"),
+            description: L10n.t(
+                "Ein Klick auf die Leiste neben dem Kontostand wechselt zwischen drei Ansichten: Gehalt und Kalender wie bisher, Einnahmen gegen Ausgaben je Monat und die offenen Abbuchungen bis zum nächsten Geldeingang. Ein Klick auf den Kontostand selbst löst weiter den Ripple aus.",
+                "A click on the bar next to your balance switches between three views: salary and calendar as before, income against spending per month, and the open debits until the next money comes in. A click on the balance itself still triggers the ripple."
+            )
+        ),
+        WhatsNewItem(
+            icon: "folder",
+            tint: .sbBlueStrong,
+            title: L10n.t("Konten in Gruppen",
+                          "Accounts in groups"),
+            description: L10n.t(
+                "In der Seitenleiste lassen sich Konten gruppieren, etwa privat und geschäftlich: Rechtsklick auf ein Konto, \u{201E}Neue Gruppe mit diesem Konto\u{201C}. Gruppen klappen auf und zu und zeigen ihre Summe. Die Reihenfolge der Konten änderst du per Drag & Drop.",
+                "Group accounts in the sidebar, say private and business: right-click an account, \u{201C}New group with this account\u{201D}. Groups fold open and shut and show their total. Reorder accounts by drag and drop."
+            )
+        ),
+        WhatsNewItem(
+            icon: "repeat",
+            tint: .sbGreenStrong,
+            title: L10n.t("Abos & Verträge erkennen genauer",
+                          "Subscriptions and contracts, recognised more precisely"),
+            description: L10n.t(
+                "Zwei Verträge beim selben Anbieter stehen jetzt getrennt, gekündigte Abos verschwinden aus der Liste. Versicherungen landen unter \u{201E}Verträge\u{201C}, Kreditraten unter \u{201E}Verbindlichkeiten\u{201C}. Überträge auf eigene Konten stehen unter \u{201E}Sparen\u{201C} und zählen nicht als Ausgabe.",
+                "Two contracts with the same provider now stand apart, and cancelled subscriptions leave the list. Insurance goes under \u{201C}Contracts\u{201D}, loan payments under \u{201C}Liabilities\u{201D}. Transfers to your own accounts sit under \u{201C}Savings\u{201D} and do not count as spending."
+            )
+        ),
+        WhatsNewItem(
+            icon: "text.magnifyingglass",
+            tint: .sbGreenStrong,
+            title: L10n.t("Lesbare Händlernamen",
+                          "Readable merchant names"),
+            description: L10n.t(
+                "\u{201E}00956 McDonalds//Freudenberg/DE\u{201C} heißt jetzt einfach McDonalds. Hinter Stripe steht der eigentliche Laden, und Überträge auf eigene Konten tragen den Namen des Kontos statt \u{201E}Unbekannt\u{201C}. Woher ein Name kommt, zeigt der Rohdatensatz in den Buchungsdetails.",
+                "\u{201C}00956 McDonalds//Freudenberg/DE\u{201D} is now simply McDonalds. Behind Stripe you see the actual shop, and transfers to your own accounts carry the account's name instead of \u{201C}Unknown\u{201D}. Where a name comes from is shown by the raw record in the transaction details."
+            )
+        ),
+        WhatsNewItem(
+            icon: "tag",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Kategorie einmal ändern, immer richtig",
+                          "Change a category once, right every time"),
+            description: L10n.t(
+                "Wer in den Buchungsdetails die Kategorie ändert, kann die Wahl direkt als Regel für alle Buchungen dieses Händlers übernehmen oder den Standard wiederherstellen. Doppelte Regeln entstehen dabei nicht mehr.",
+                "Change the category in the transaction details and you can turn your choice into a rule for every transaction from this merchant, or restore the default. Duplicate rules no longer pile up."
+            )
+        ),
+        WhatsNewItem(
+            icon: "tablecells",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Ältere Umsätze aus der CSV-Datei der Bank",
+                          "Older transactions from your bank's CSV file"),
+            description: L10n.t(
+                "Über die Schnittstelle liefern die meisten Banken nur rund 90 Tage. Ältere Umsätze holst du jetzt aus dem CSV-Export deiner Bank: Einstellungen, Konto, \u{201E}Umsätze importieren\u{201C}.",
+                "Over their interface most banks only hand out about 90 days. Older transactions now come from your bank's CSV export: Settings, account, \u{201C}Import transactions\u{201D}."
+            )
+        ),
+        WhatsNewItem(
+            icon: "building.columns",
+            tint: .sbBlueStrong,
+            title: L10n.t("Banco Sabadell verbindet sich",
+                          "Banco Sabadell connects"),
+            description: L10n.t(
+                "Bei Banken, die nach der Anmeldung eine zweite Seite für die Zustimmung öffnen, blieb die Einrichtung hängen, etwa bei Banco Sabadell. Die zweite Seite ging nie auf. Das ist behoben.",
+                "With banks that open a second page for consent after you log in, such as Banco Sabadell, setup got stuck: the second page never opened. That is fixed."
+            )
+        ),
+    ]
 
     /// 2.2.2. Eine Karte, ein Fehler — aber einer, der jeden traf, der Historie
     /// importiert hat, und zwar unsichtbar: Es gab keine Fehlermeldung, nur keine

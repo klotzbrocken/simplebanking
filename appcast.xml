@@ -49,6 +49,35 @@
             Gültig für: simplebanking-20260726-100455.dmg (Build 20260726541).
         -->
         <item>
+            <title>2.4.0</title>
+            <pubDate>Sat, 28 Nov 2026 06:01:22 +0100</pubDate>
+            <sparkle:version>20261128836</sparkle:version>
+            <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:informationalUpdate>
+                <sparkle:belowVersion>20260725535</sparkle:belowVersion>
+            </sparkle:informationalUpdate>
+            <enclosure url="https://github.com/klotzbrocken/simplebanking/releases/download/v2.4.0/simplebanking-2.4.0.dmg" length="37061372" type="application/octet-stream" sparkle:edSignature="iSwDdMUcPBbC88RSO50TbfGfwbMQxiCIU+H8iU08psflhlyTOmZjQ8trL/JjI2D8iRG13eE7HzHCtn3nupzdDg=="/>
+            <link>https://github.com/klotzbrocken/simplebanking/releases/latest</link>
+            <description><![CDATA[
+                <h2>simplebanking 2.4.0</h2>
+                <h3>Neu</h3>
+                <ul>
+                    <li><strong>Die Balancebar zeigt mehr.</strong> Ein Klick auf die Leiste neben dem Kontostand wechselt zwischen drei Ansichten: Gehalt und Kalender wie bisher, Einnahmen gegen Ausgaben je Monat und die offenen Abbuchungen bis zum n&#228;chsten Geldeingang. Ein Klick auf den Kontostand selbst l&#246;st weiter den Ripple aus.</li>
+                    <li><strong>Konten in Gruppen.</strong> In der Seitenleiste lassen sich Konten gruppieren, etwa privat und gesch&#228;ftlich: Rechtsklick auf ein Konto, &#8222;Neue Gruppe mit diesem Konto&#8220;. Gruppen klappen auf und zu und zeigen ihre Summe. Die Reihenfolge der Konten &#228;nderst du per Drag &amp; Drop.</li>
+                    <li><strong>&#196;ltere Ums&#228;tze aus der CSV-Datei der Bank.</strong> &#220;ber die Schnittstelle liefern die meisten Banken nur rund 90 Tage. &#196;ltere Ums&#228;tze holst du jetzt aus dem CSV-Export deiner Bank: Einstellungen, Konto, &#8222;Ums&#228;tze importieren&#8220;.</li>
+                    <li><strong>Kategorie einmal &#228;ndern, immer richtig.</strong> Wer in den Buchungsdetails die Kategorie &#228;ndert, kann die Wahl direkt als Regel f&#252;r alle Buchungen dieses H&#228;ndlers &#252;bernehmen oder den Standard wiederherstellen. Der Rohdatensatz zeigt, was die Bank zu einer Buchung geliefert hat.</li>
+                </ul>
+                <h3>Behoben</h3>
+                <ul>
+                    <li><strong>Abos & Vertr&#228;ge erkennen genauer.</strong> Zwei Vertr&#228;ge beim selben Anbieter stehen jetzt getrennt, gek&#252;ndigte Abos verschwinden aus der Liste. Versicherungen landen unter &#8222;Vertr&#228;ge&#8220;, Kreditraten unter &#8222;Verbindlichkeiten&#8220;. &#220;bertr&#228;ge auf eigene Konten stehen unter &#8222;Sparen&#8220; und z&#228;hlen nicht als Ausgabe.</li>
+                    <li><strong>Lesbare H&#228;ndlernamen.</strong> &#8222;00956 McDonalds//Freudenberg/DE&#8220; hei&#223;t jetzt einfach McDonalds. Hinter Stripe steht der eigentliche Laden, und &#220;bertr&#228;ge auf eigene Konten tragen den Namen des Kontos statt &#8222;Unbekannt&#8220;.</li>
+                    <li><strong>Banco Sabadell verbindet sich.</strong> Bei Banken, die nach der Anmeldung eine zweite Seite f&#252;r die Zustimmung &#246;ffnen, blieb die Einrichtung h&#228;ngen. Die zweite Seite ging nie auf. Das ist behoben.</li>
+                    <li><strong>Doppelte Regeln und ein Fenster, das zuging.</strong> Eine Kategorieregel entstand bei jedem Klick neu, und nach einer Kategorie&#228;nderung schloss sich das Detailfenster. Beides ist behoben.</li>
+                </ul>
+            ]]></description>
+        </item>
+        <item>
             <title>2.3.0</title>
             <pubDate>Wed, 18 Nov 2026 04:29:15 +0100</pubDate>
             <sparkle:version>20261118785</sparkle:version>

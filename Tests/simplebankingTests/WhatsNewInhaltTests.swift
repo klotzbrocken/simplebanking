@@ -89,13 +89,19 @@ final class WhatsNewInhaltTests: XCTestCase {
     /// Update auf und wird gelesen, nicht studiert. Die älteren Einträge stammen aus der
     /// Zeit davor und bleiben, wie sie sind.
     func test_neueTexteBleibenKurz() throws {
-        let items = try XCTUnwrap(WhatsNewContent.highlights(for: "2.3.0"))
-        XCTAssertFalse(items.isEmpty)
-        for item in items {
-            XCTAssertLessThanOrEqual(
-                item.description.count, 300,
-                "\(item.title): \(item.description.count) Zeichen")
+        for version in ["2.3.0", "2.4.0"] {
+            let items = try XCTUnwrap(WhatsNewContent.highlights(for: version))
+            XCTAssertFalse(items.isEmpty)
+            for item in items {
+                XCTAssertLessThanOrEqual(
+                    item.description.count, 300,
+                    "\(version) \(item.title): \(item.description.count) Zeichen")
+            }
         }
+    }
+
+    func test_240_hatSiebenEintraege() throws {
+        XCTAssertEqual(try XCTUnwrap(WhatsNewContent.highlights(for: "2.4.0")).count, 7)
     }
 
     /// Jeder Eintrag von 2.3.0 trägt Symbol, Titel und beide Sprachen.

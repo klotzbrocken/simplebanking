@@ -1,12 +1,12 @@
 # Changelog — simplebanking
 
-## [Unreleased] — wird 2.3.1
+## [2.4.0] — 2026-11-28
 
 ### Neu
 
 - **Kontogruppen in der Seitenleiste.** Über das Kontextmenü eines Kontos legt man eine Gruppe an („Neue Gruppe mit diesem Konto …") oder verschiebt es in eine bestehende, etwa um geschäftliche und private Konten zu trennen. Ein Klick auf den Gruppenkopf klappt sie ein und aus, daneben steht die Summe der Salden. Umbenennen und Auflösen über das Kontextmenü des Gruppenkopfs. Konten lassen sich per Drag & Drop umsortieren: auf ein anderes Konto gezogen, landen sie davor und in dessen Gruppe, auf einen Gruppenkopf gezogen in diese Gruppe. Die Logos der Banken erscheinen dort jetzt sofort, nicht erst nach einem Klick auf das Konto. Die Gruppe ordnet nur die Anzeige; Abruf und Auswertungen bleiben, wie sie sind.
 
-- **Das Einrichtungsprotokoll nennt Version und Build.** Die Kopfzeile trägt jetzt `app: 2.3.1 (20261127…)`. Bis dahin ließ sich an einem eingeschickten Protokoll nicht ablesen, welche Testversion lief.
+- **Das Einrichtungsprotokoll nennt Version und Build.** Die Kopfzeile trägt jetzt `app: 2.4.0 (20261128…)`. Bis dahin ließ sich an einem eingeschickten Protokoll nicht ablesen, welche Testversion lief.
 
 - **Rohdatensatz in den Buchungsdetails.** Eingeklappt unter den Angaben zur Gegenseite steht, was die Bank zu dieser Buchung wirklich geliefert hat. Daran sieht man, aus welchem Feld ein Name stammt.
 
