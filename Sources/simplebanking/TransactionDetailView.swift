@@ -89,6 +89,12 @@ struct TransactionDetailView: View {
     @State private var categoryEditStatus: String = ""
     @State private var categorySelectionReady: Bool = false
     @State private var ruleStatus: String = ""
+    @State private var recurringMark: String = ""
+    /// Die Umsatzliste erfährt eine geänderte Kategorie erst beim Schließen. Ihre
+    /// Meldung baut die Liste neu auf (`.id(themeRevision)`), und mit der Zeile ging
+    /// das offene Detailfenster zu (gemeldet am 28.11.2026).
+    @State private var kategorieGeaendert = false
+    @State private var recurringStatus: String = ""
     @State private var showRulesManager: Bool = false
     // Enrichment state
     @State private var noteText: String = ""
@@ -260,6 +266,7 @@ struct TransactionDetailView: View {
         guard !categorySelectionReady else { return }
         selectedCategory = TransactionCategorizer.category(for: transaction)
         hasCategoryOverride = TransactionCategorizer.hasOverride(txID: txFingerprint, slotId: txSlotId)
+        recurringMark = Self.markierung(RecurringAssignments.current().assignment(for: recurringKey))
         categorySelectionReady = true
     }
 
@@ -300,11 +307,10 @@ struct TransactionDetailView: View {
                 // Update only this transaction's category row instead of rebuilding all.
                 try TransactionsDatabase.updateKategorie(txID: txID, slotId: capturedSlotId, kategorie: newCategory.displayName)
                 await MainActor.run {
-                    NotificationCenter.default.post(name: Notification.Name("TransactionCategoriesChanged"), object: nil)
+                    kategorieGeaendert = true
                     hasCategoryOverride = TransactionCategorizer.hasOverride(txID: txID, slotId: capturedSlotId)
-                    categoryEditStatus = hasCategoryOverride
-                        ? "Kategorie überschrieben."
-                        : "Automatische Kategorie aktiv."
+                    // Eine eigene Wahl erklärt die Zeile darunter schon.
+                    categoryEditStatus = hasCategoryOverride ? "" : "Standard wiederhergestellt."
                     isApplyingCategoryChange = false
                 }
             } catch {
@@ -420,28 +426,32 @@ struct TransactionDetailView: View {
     /// Kanonischer Recurring-Key dieser Buchung (gleiche Merchant-Basis wie beide Engines).
     private var recurringKey: String { FixedCostsAnalyzer.merchantName(for: transaction) }
 
-    private func markRecurring(_ tab: SubscriptionTab) {
-        RecurringAssignments.current().setting(recurringKey) { a in
-            a.tab = tab.rawValue
-            if a.state != .excluded { a.state = .confirmed }
-        }.save()
-        ruleStatus = "Als \(tab.rawValue) markiert."
+    static let keinAbo = "__kein_abo"
+
+    /// Die Markierung des Händlers, wie der Picker sie zeigt: Reiter, „Kein Abo" oder leer.
+    static func markierung(_ a: RecurringAssignment) -> String {
+        switch a.state {
+        case .excluded:  return keinAbo
+        case .confirmed: return a.tab ?? ""
+        case .neutral:   return ""
+        }
     }
 
-    private func excludeRecurring() {
+    private func setRecurringMark(_ wert: String) {
+        guard wert != recurringMark else { return }
+        recurringMark = wert
         RecurringAssignments.current().setting(recurringKey) { a in
-            a.state = .excluded
-            a.tab = nil
+            switch wert {
+            case "":           a.state = .neutral;   a.tab = nil
+            case Self.keinAbo: a.state = .excluded;  a.tab = nil
+            default:           a.state = .confirmed; a.tab = wert
+            }
         }.save()
-        ruleStatus = "Als kein Abo/Fixkost ausgeschlossen."
-    }
-
-    private func clearRecurringMark() {
-        RecurringAssignments.current().setting(recurringKey) { a in
-            a.state = .neutral
-            a.tab = nil
-        }.save()
-        ruleStatus = "Markierung entfernt."
+        switch wert {
+        case "":           recurringStatus = "Wieder automatisch erkannt."
+        case Self.keinAbo: recurringStatus = "Kein Abo, keine Fixkosten."
+        default:           recurringStatus = "Unter \(wert) eingetragen."
+        }
     }
 
     private func removeSingleOverride() {
@@ -747,6 +757,26 @@ struct TransactionDetailView: View {
                                 : (transaction.debtor?.bic ?? transaction.creditor?.bic ?? ""),
                             singleLine: true
                         )
+
+                        Divider()
+
+                        // Eingeklappt: Wer wissen will, woher ein Name kommt, sieht hier,
+                        // was die Bank wirklich geliefert hat (Wunsch vom 27.11.2026).
+                        DisclosureGroup {
+                            Text(transaction.rohdatensatz)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 6)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(L10n.t("Rohdatensatz", "Raw record"))
+                                KopierKnopf(text: transaction.rohdatensatz)
+                            }
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.secondary)
                     }
                     .padding(16)
                     .background(
@@ -754,11 +784,12 @@ struct TransactionDetailView: View {
                             .fill(Color.cardBackground)
                     )
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 6) {
+                    // Kategorie und Abo-Zuordnung in einer Karte, je eine Zeile mit
+                    // Bezeichnung links und Auswahl rechts (überarbeitet am 28.11.2026).
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
                             Text("Kategorie")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.secondary)
+                                .font(.system(size: 13))
                             // Der Weg zu den eigenen Kategorien — dort, wo man
                             // kategorisiert. Ein Menü kann keinen Eintrag mit Aktion
                             // tragen, also steht er daneben.
@@ -777,9 +808,10 @@ struct TransactionDetailView: View {
                             .accessibilityLabel(Text(L10n.t(
                                 "Eigene Kategorien verwalten",
                                 "Manage your own categories")))
-                        }
-
-                        HStack(spacing: 8) {
+                            Spacer()
+                            if isApplyingCategoryChange {
+                                ProgressView().controlSize(.small)
+                            }
                             Picker("", selection: $selectedCategory) {
                                 ForEach(TransactionCategory.allCases, id: \.self) { category in
                                     Label(category.displayName, systemImage: category.icon)
@@ -790,76 +822,71 @@ struct TransactionDetailView: View {
                             .labelsHidden()
                             .fixedSize()
                             .disabled(isApplyingCategoryChange)
-                            Spacer()
-
-                            if hasCategoryOverride {
-                                Button("Automatik verwenden") {
-                                    resetCategoryOverride()
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(isApplyingCategoryChange)
-                            }
                         }
 
-                        if isApplyingCategoryChange {
+                        // Erst nach einer eigenen Wahl gibt es etwas zu übernehmen oder
+                        // zurückzunehmen.
+                        if hasCategoryOverride {
                             HStack(spacing: 8) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text("Speichere Kategorie...")
+                                Text("Nur für diese Buchung geändert.")
                                     .font(.system(size: 11))
                                     .foregroundColor(.secondary)
+                                Spacer()
+                                Button("Standard wiederherstellen") { resetCategoryOverride() }
+                                    .controlSize(.small)
+                                    .disabled(isApplyingCategoryChange)
+                                Button("Als Regel übernehmen") { saveCategoryRule() }
+                                    .controlSize(.small)
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(isApplyingCategoryChange)
+                                    .help("Alle Buchungen mit \(rulePatternInput) bekommen \(selectedCategory.displayName)")
                             }
                         }
 
-                        if !categoryEditStatus.isEmpty {
-                            Text(categoryEditStatus)
+                        if let meldung = [categoryEditStatus, ruleStatus].last(where: { !$0.isEmpty }) {
+                            Text(meldung)
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                         }
-                    }
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.cardBackground)
-                    )
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Zuordnung & Regeln")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary)
+                        Divider()
 
                         HStack(spacing: 8) {
-                            Button("Kategorie-Regel erstellen") { saveCategoryRule() }
-                                .buttonStyle(.bordered)
-                                .help("Wiederverwendbare Regel: \(rulePatternInput) zu \(selectedCategory.displayName)")
-
-                            Menu("Als wiederkehrend markieren") {
-                                Button("Abo") { markRecurring(.abos) }
-                                Button("Vertrag") { markRecurring(.vertraege) }
-                                Button("Sparen") { markRecurring(.sparen) }
-                                Button("Verbindlichkeit") { markRecurring(.verbindlichkeiten) }
-                                Divider()
-                                Button("Kein Abo / ausschließen", role: .destructive) { excludeRecurring() }
-                                Button("Markierung entfernen") { clearRecurringMark() }
-                            }
-                            .menuStyle(.borderlessButton)
-                            .fixedSize()
-
+                            Text("Abos & Verträge")
+                                .font(.system(size: 13))
                             Spacer()
+                            Picker("", selection: Binding(
+                                get: { recurringMark },
+                                set: setRecurringMark
+                            )) {
+                                Text("Automatisch").tag("")
+                                Text("Abo").tag(SubscriptionTab.abos.rawValue)
+                                Text("Vertrag").tag(SubscriptionTab.vertraege.rawValue)
+                                Text("Sparen").tag(SubscriptionTab.sparen.rawValue)
+                                Text("Verbindlichkeit").tag(SubscriptionTab.verbindlichkeiten.rawValue)
+                                Divider()
+                                Text("Kein Abo").tag(Self.keinAbo)
+                            }
+                            .pickerStyle(MenuPickerStyle())
+                            .labelsHidden()
+                            .fixedSize()
+                        }
 
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(recurringStatus.isEmpty
+                                 ? "Gilt für alle Buchungen dieses Händlers."
+                                 : recurringStatus)
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                            Spacer()
                             Button("Regeln verwalten…") { showRulesManager = true }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 12))
                                 .foregroundColor(.sbBlueMid)
                         }
-
-                        if !ruleStatus.isEmpty {
-                            Text(ruleStatus)
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                        }
                     }
                     .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 12)
                             .fill(Color.cardBackground)
@@ -1117,6 +1144,11 @@ struct TransactionDetailView: View {
             guard categorySelectionReady else { return }
             applyCategorySelection(newCategory)
         }
+        .onDisappear {
+            if kategorieGeaendert {
+                NotificationCenter.default.post(name: Eigenkategorien.aenderungsmeldung, object: nil)
+            }
+        }
         .sheet(isPresented: $showReminderPicker) {
             ReminderPickerSheet(
                 date: $reminderPickerDate,
@@ -1204,8 +1236,6 @@ private struct DetailRow: View {
     /// Kennungen wie IBAN und BIC bleiben auf einer Zeile: Ziffern in fester Breite,
     /// bei Platznot leicht verkleinert statt umgebrochen.
     var singleLine: Bool = false
-    @State private var copyHovered: Bool = false
-    @State private var showCopiedToast: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1220,23 +1250,34 @@ private struct DetailRow: View {
                     .lineLimit(singleLine ? 1 : nil)
                     .minimumScaleFactor(singleLine ? 0.8 : 1)
                 if !value.isEmpty {
-                    Button(action: copyToPasteboard) {
-                        Image(systemName: showCopiedToast ? "checkmark.circle.fill" : "doc.on.doc")
-                            .font(.system(size: 11))
-                            .foregroundColor(showCopiedToast ? .green : (copyHovered ? .accentColor : .secondary))
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .onHover { copyHovered = $0 }
-                    .help("Kopieren")
+                    KopierKnopf(text: value)
                 }
             }
         }
+    }
+}
+
+/// Kopiert `text` und zeigt kurz einen Haken.
+private struct KopierKnopf: View {
+    let text: String
+    @State private var copyHovered: Bool = false
+    @State private var showCopiedToast: Bool = false
+
+    var body: some View {
+        Button(action: copyToPasteboard) {
+            Image(systemName: showCopiedToast ? "checkmark.circle.fill" : "doc.on.doc")
+                .font(.system(size: 11))
+                .foregroundColor(showCopiedToast ? .green : (copyHovered ? .accentColor : .secondary))
+        }
+        .buttonStyle(PlainButtonStyle())
+        .onHover { copyHovered = $0 }
+        .help("Kopieren")
     }
 
     private func copyToPasteboard() {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(value, forType: .string)
+        pb.setString(text, forType: .string)
         showCopiedToast = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             showCopiedToast = false

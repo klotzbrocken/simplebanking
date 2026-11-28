@@ -204,6 +204,12 @@ private struct TransactionsPanelView: View {
     }()
 
     @AppStorage("balanceSubtitleStyle.panel") private var panelSubtitleStyle: Int = 0
+    @AppStorage(BalancebarAnsicht.schluessel) private var panelAnsicht: Int = 0
+
+    private func naechsteAnsicht(_ verfuegbar: [BalancebarAnsicht]) {
+        let jetzt = BalancebarAnsicht.wirksam(panelAnsicht, verfuegbar: verfuegbar)
+        panelAnsicht = BalancebarAnsicht.naechste(nach: jetzt, verfuegbar: verfuegbar).rawValue
+    }
 
     // MARK: PayPal-Untertitel (Umsatzliste): Toggle letzte Buchung / Monatsausgaben
     @State private var paypalSubtitleRange: Int = 0
@@ -644,9 +650,8 @@ private struct TransactionsPanelView: View {
         let uWash = BalanceWash.colors(level: uLevel, style: uStyle, dark: uDark)
         let totalSignalColor: Color = uWash.balance
 
-        let leftContent = VStack(alignment: .leading, spacing: 8) {
-            // Row 1: „Alle Konten"-Header (harmonisiert mit der Einzelkarte —
-            // keine Konten-Aufschlüsselung/Pillen mehr, nur der Gesamt-Saldo).
+        // Kopfzeile, auch für Ansicht 2 der Balancebar.
+        @ViewBuilder func kopfzeile() -> some View {
             HStack(spacing: 8) {
                 // Aggregat-Kopf folgt dem Theme (BTX: Mosaik-Block statt Stapel-Symbol).
                 // Ein Mosaik-Block ist kein Textkommando, deshalb hängt er an
@@ -669,6 +674,11 @@ private struct TransactionsPanelView: View {
                     .foregroundColor(themed ? Color.themedInk.opacity(0.9) : Color(NSColor.secondaryLabelColor))
                 Spacer()
             }
+        }
+        let leftContent = VStack(alignment: .leading, spacing: 8) {
+            // Row 1: „Alle Konten"-Header (harmonisiert mit der Einzelkarte —
+            // keine Konten-Aufschlüsselung/Pillen mehr, nur der Gesamt-Saldo).
+            kopfzeile()
 
             // Row 2: aggregated balance — same size as single-account card
             if let total = totalBalance {
@@ -685,6 +695,7 @@ private struct TransactionsPanelView: View {
                     .minimumScaleFactor(0.6)
                     .scaleEffect(x: 1, y: lofi ? 1.15 : 1.0, anchor: .leading)
                     .frame(height: lofi ? 58 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
+                    .rippleBeiKlick()
             } else if slotBalances.isEmpty || slotBalances.allSatisfy({ $0.balance == nil }) {
                 Text("--,-- €")
                     .font(themed ? ThemeFonts.flyoutHeading(size: 32, weight: .bold)
@@ -715,7 +726,17 @@ private struct TransactionsPanelView: View {
 
         let ringVisible = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled)
             && !vm.isUnifiedMode
-        return Group {
+        let ansichten = BalancebarAnsicht.verfuegbar(alleKonten: true, paypal: false, gestaltet: themed)
+        let groesse: BalancebarGroesse = panelIsWide ? .gross : .schmal
+        return BalancebarUmschalter(
+            gemerkt: $panelAnsicht,
+            verfuegbar: ansichten,
+            groesse: groesse,
+            einAus: vm.balancebarAktuell ? vm.einAusMonate : nil,
+            bisGehalt: nil,
+            alleKonten: true
+        ) {
+        Group {
             if panelIsWide {
                 HStack(alignment: .center, spacing: 0) {
                     leftContent
@@ -742,9 +763,24 @@ private struct TransactionsPanelView: View {
                 }
             }
         }
+        } links: {
+            VStack(alignment: .leading, spacing: 8) {
+                kopfzeile()
+                if let total = totalBalance {
+                    Text(formatBalance(total, currency: displayCurrency))
+                        .font(.system(size: groesse.saldoSchrift, weight: .bold))
+                        .tracking(-0.4)
+                        .foregroundColor(themed ? (total < 0 ? .themedExpense : .themedInk) : totalSignalColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .rippleBeiKlick()
+                }
+            }
+        }
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 8)
+        .balancebarWechsel(aktiv: ansichten.count > 1) { naechsteAnsicht(ansichten) }
         // Randlose Money-Heat wie die Einzelkonto-Karte (Aggregat-Temperatur), oben bis
         // hinter die Titelleiste, unten weicher Fade in den Listen-Hintergrund.
         .background(
@@ -792,7 +828,9 @@ private struct TransactionsPanelView: View {
                                                    iban: vm.connectedBankIBAN)
         let isPayPal = multibankingStore.activeSlot?.isPayPal == true
         let headerName = isPayPal ? "PayPal" : vm.connectedBankDisplayName
-        let leftContent = VStack(alignment: .leading, spacing: 8) {
+        // Kopfzeile, auch für Ansicht 2 und 3 der Balancebar. Dort in der schmalen Liste
+        // ohne Uhrzeit: Die linke Spalte hat nur 128 pt.
+        @ViewBuilder func kopfzeile(mitZeit: Bool) -> some View {
             HStack(spacing: 8) {
                 if !ThemeChrome.bankLogosEnabled {
                     // BTX: keine Bildmarke über dem Kontostand — neutraler Mosaik-Block.
@@ -816,18 +854,22 @@ private struct TransactionsPanelView: View {
                 Text(formatBankHeader(
                     nickname: vm.connectedBankNickname,
                     bankName: headerName,
-                    date: vm.currentBalanceFetchedAt
+                    date: mitZeit ? vm.currentBalanceFetchedAt : nil
                 ))
                     .font(headerFont)
                     .textCase(ThemeChrome.textCase)
                     .foregroundColor(headerColor)
+                    .lineLimit(1)
                 // BTX: blinkendes Telefon-Steuerzeichen neben der Bank (wie Demo-Kopf).
                 // Zierrat, kein Bedienelement — folgt `lofiTypography`.
                 if ThemeChrome.lofi {
                     BTXBlinkingPhone(size: 14)
                 }
-                Spacer()
+                Spacer(minLength: 0)
             }
+        }
+        let leftContent = VStack(alignment: .leading, spacing: 8) {
+            kopfzeile(mitZeit: true)
 
             // Das Abzeichen sitzt NEBEN der Zahl, nicht in ihr: Die feste Zeilenhöhe
             // bleibt am Betrags-Text, sonst würde das Abzeichen mitskaliert und die
@@ -844,6 +886,7 @@ private struct TransactionsPanelView: View {
                     // Feste Zeilenhöhe im Lo-Fi-Modus: minimumScaleFactor darf die
                     // Layout-Höhe NIE von der Länge des Kontostands abhängen lassen.
                     .frame(height: lofi ? 58 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
+                    .rippleBeiKlick()
                 BalanceChangeBadge(anzeige: vm.balanceChange,
                                    bewegungEuro: vm.balanceChangeEuro,
                                    detailColor: detailColor)
@@ -859,7 +902,18 @@ private struct TransactionsPanelView: View {
         // es keinen gemeinsamen Gehaltstag, und PayPal hat gar keinen.
         let ringVisible = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled)
             && !vm.isUnifiedMode && !isPayPal
-        return HStack(alignment: .center, spacing: 0) {
+        let ansichten = BalancebarAnsicht.verfuegbar(alleKonten: vm.isUnifiedMode, paypal: isPayPal,
+                                                     gestaltet: themed)
+        let groesse: BalancebarGroesse = panelIsWide ? .gross : .schmal
+        return BalancebarUmschalter(
+            gemerkt: $panelAnsicht,
+            verfuegbar: ansichten,
+            groesse: groesse,
+            einAus: vm.balancebarAktuell ? vm.einAusMonate : nil,
+            bisGehalt: vm.balancebarAktuell ? vm.bisGehalt : nil,
+            alleKonten: vm.isUnifiedMode
+        ) {
+        HStack(alignment: .center, spacing: 0) {
             leftContent
                 // Oben ausgerichtet, damit Header/Betrag NICHT springen, wenn der
                 // Inhalt unterschiedlich hoch ist (Bank-Untertitel vs. Händler-Toggle).
@@ -879,14 +933,28 @@ private struct TransactionsPanelView: View {
                 GreenZoneRing(fraction: greenZoneFraction,
                               balance: parsedBalance,
                               dispoLimit: activeSlotSettings.dispoLimit)
-                    .padding(.leading, 12)
-                    .transition(.opacity)
+                .padding(.leading, 12)
+                .transition(.opacity)
+            }
+        }
+        } links: {
+            VStack(alignment: .leading, spacing: 8) {
+                kopfzeile(mitZeit: groesse == .gross)
+                Text(displayBalance)
+                    .font(.system(size: groesse.saldoSchrift, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundColor(balanceColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .rippleBeiKlick()
             }
         }
         .animation(.easeInOut(duration: 0.2), value: panelIsWide)
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 8)
+        // Klick auf die Karte wechselt die Ansicht, Klick auf den Kontostand rippelt.
+        .balancebarWechsel(aktiv: ansichten.count > 1) { naechsteAnsicht(ansichten) }
         // Randlose Fläche bis an ALLE Fensterkanten — oben hinter der Titelleiste
         // (Ampel/Icons sitzen darauf). Unten läuft sie als 3-Stop-Verlauf weich in den
         // Listen-Hintergrund aus → fließender Übergang zur Umsatzliste (kein harter Rand).
@@ -2157,7 +2225,10 @@ private struct TransactionsPanelView: View {
         HStack(spacing: 0) {
             if seitenleisteOffen {
                 seitenleiste
+                // Bis unter die Titelleiste, wie die Fläche der Leiste selbst; sonst
+                // endete die Linie unter den Ampelknöpfen (gemeldet am 27.11.2026).
                 Divider()
+                    .ignoresSafeArea(.container, edges: .top)
             }
             Group {
             if seitenleisteOffen, case .auswertung(let art) = hauptansicht {

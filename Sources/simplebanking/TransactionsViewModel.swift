@@ -131,6 +131,20 @@ final class TransactionsViewModel: ObservableObject {
     /// Ende des aktuellen Gehaltszyklus (= nächster erwarteter Gehaltseingang) — derselbe
     /// Zyklus, den `leftToPayAmount` nutzt. Treibt das "bis zum …"-Datum im Untertitel.
     @Published var leftToPayCycleEnd: Date? = nil
+    /// Balancebar, Ansicht 2: Monatspaare der letzten sechs Monate, ohne Umbuchungen.
+    @Published var einAusMonate: [EinAusMonat] = []
+    /// Balancebar, Ansicht 3: offene Posten bis zum Gehalt. Aus derselben Rechnung wie
+    /// `leftToPayAmount`; im Aggregat `nil` (dort gibt es die Ansicht nicht).
+    @Published var bisGehalt: BisGehalt? = nil
+    /// Für welches Konto die beiden gerechnet sind (`slotId` oder `kontextAlle`).
+    @Published var balancebarKontext: String? = nil
+    static let kontextAlle = "alle"
+    /// Gehören `einAusMonate` und `bisGehalt` zum gerade gezeigten Konto? Nach einem
+    /// Kontowechsel standen bis zum Ende der neuen Rechnung die Balken des vorigen
+    /// Kontos da (gemeldet am 22.11.2026: ING mit den Proportionen der Sparkasse).
+    var balancebarAktuell: Bool {
+        balancebarKontext == (isUnifiedMode ? Self.kontextAlle : YaxiService.activeSlotId)
+    }
 
     /// Wiederkehrende Bankgebühr des angezeigten Kontos — `nil`, wenn keine erkannt wurde.
     /// Steuert die vierte Position unter dem Kontostand; ohne Wert entfällt sie ganz.

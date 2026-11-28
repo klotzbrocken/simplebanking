@@ -336,9 +336,32 @@ final class MultibankingStore: ObservableObject {
     }
 
     func moveSlot(from source: IndexSet, to destination: Int) {
+        let aktiv = activeSlot?.id
         slots.move(fromOffsets: source, toOffset: destination)
-        if !slots.indices.contains(activeIndex) { activeIndex = 0 }
+        behalteAktiv(aktiv)
         save()
+    }
+
+    /// Ordnet die Konten nach dieser Reihenfolge (Drag & Drop in der Seitenleiste).
+    /// Unbekannte IDs werden ignoriert, fehlende bleiben hinten in alter Ordnung.
+    func ordnen(nach ids: [String]) {
+        let aktiv = activeSlot?.id
+        let rang = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        slots = slots.enumerated()
+            .sorted { (rang[$0.element.id] ?? Int.max, $0.offset) < (rang[$1.element.id] ?? Int.max, $1.offset) }
+            .map(\.element)
+        behalteAktiv(aktiv)
+        // Im Demo-Modus stehen Demo-Konten im Speicher; gespeichert ersetzten sie die
+        // echten. Dort nur sortieren, nichts schreiben.
+        guard !slots.contains(where: { $0.id.hasPrefix("demo-slot-") }) else { return }
+        save()
+    }
+
+    /// Das aktive Konto bleibt aktiv, auch wenn es seinen Platz wechselt. Vorher zeigte
+    /// `activeIndex` nach dem Umsortieren auf das Konto, das nun dort stand.
+    private func behalteAktiv(_ id: String?) {
+        if let id, let i = slots.firstIndex(where: { $0.id == id }) { activeIndex = i }
+        if !slots.indices.contains(activeIndex) { activeIndex = 0 }
     }
 
     /// Setzt den Slot des Erstkontos nach dem Einrichtungs-Assistenten.

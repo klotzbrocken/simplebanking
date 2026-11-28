@@ -140,6 +140,10 @@ enum LeftToPayCalculator {
         var kosten: Double = 0
         var sparen: Double = 0
         var posten: [SubscriptionCandidate] = []
+        /// Fälligkeit je Posten (Schlüssel `id`), so wie `offen` sie bestimmt hat. Die
+        /// Zeitleiste „Bis zum Gehalt" setzt ihre Punkte daran; nachrechnen hieße, die
+        /// Regel für schon gebuchte Daueraufträge ein zweites Mal zu schreiben.
+        var faellig: [String: Date] = [:]
     }
 
     /// „Fixkosten offen" aus derselben Liste, die „Abos & Verträge" zeigt
@@ -190,6 +194,7 @@ enum LeftToPayCalculator {
                 ergebnis.kosten += abs(k.lastAmount)
             }
             ergebnis.posten.append(k)
+            ergebnis.faellig[k.id] = faellig
         }
         return ergebnis
     }

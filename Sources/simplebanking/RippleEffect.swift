@@ -15,9 +15,26 @@ extension View {
     }
 }
 
+/// Löst den Ripple an einer Stelle aus, in Koordinaten von `RippleEffect.raum`. Gesetzt
+/// vom Ripple-Modifier für seinen Inhalt; genutzt vom Kontostand (`rippleBeiKlick`), seit
+/// ein Klick auf den Rest der Balancebar die Ansicht wechselt.
+private struct RippleAusloeserKey: EnvironmentKey {
+    static var defaultValue: ((CGPoint) -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    var rippleAusloeser: ((CGPoint) -> Void)? {
+        get { self[RippleAusloeserKey.self] }
+        set { self[RippleAusloeserKey.self] = newValue }
+    }
+}
+
 /// Water-ripple distortion. Increment `trigger` to fire; captures tap location as origin.
 @available(macOS 14.0, *)
 struct RippleEffect: ViewModifier {
+    /// Koordinatenraum des gerippelten Inhalts, für Klicks aus dessen Innerem.
+    nonisolated static let raum = "rippleEffekt"
+
     /// External trigger (e.g. new transactions). Fires ripple from `defaultOrigin`.
     var trigger: Int
     /// Center of the view — used when trigger fires (not a tap).
@@ -36,6 +53,11 @@ struct RippleEffect: ViewModifier {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: rippleStart == nil)) { tl in
             let elapsed = rippleStart.map { tl.date.timeIntervalSince($0) } ?? 0.0
             content
+                .environment(\.rippleAusloeser) { location in
+                    origin = location
+                    rippleStart = Date()
+                }
+                .coordinateSpace(.named(Self.raum))
                 // `visualEffect` nur, um an die Layer-Größe zu kommen: der Shader klemmt
                 // seine Sample-Position darauf, damit nie ausserhalb des Inhalts gelesen
                 // wird (sonst schwarzer Blitz bzw. Doppelkontur, s. Ripple.metal).

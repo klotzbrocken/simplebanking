@@ -265,10 +265,37 @@ enum AssignmentRules {
 
     @discardableResult
     static func add(_ rule: AssignmentRule) -> AssignmentRule {
-        var rules = all()
-        rules.append(rule)
+        let (rules, gespeichert) = einfuegen(rule, in: all())
         save(rules)
-        return rule
+        return gespeichert
+    }
+
+    /// Eine Regel mit denselben Bedingungen ersetzt ihre Vorgängerin an deren Platz,
+    /// statt eine zweite anzuhängen. Sonst legt jeder Klick in den Buchungsdetails eine
+    /// weitere an: Gemeldet am 28.11.2026 mit 25 gleichen Regeln für einen Händler.
+    /// Von zweien gewänne ohnehin die ältere, und die neue täte sichtbar nichts.
+    static func einfuegen(_ rule: AssignmentRule, in rules: [AssignmentRule]) -> ([AssignmentRule], AssignmentRule) {
+        func schluessel(_ r: AssignmentRule) -> [String] {
+            r.conditions.map { c in
+                [c.field.rawValue, c.op.rawValue, c.joiner.rawValue,
+                 c.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()].joined(separator: "|")
+            }
+        }
+        var rules = rules
+        guard let i = rules.firstIndex(where: { schluessel($0) == schluessel(rule) }) else {
+            rules.append(rule)
+            return (rules, rule)
+        }
+        // Was die neue nicht setzt, behält die alte (Kategorie-Regel aus den Details
+        // trägt keine Abo-Aktion und soll eine vorhandene nicht löschen).
+        let alt = rules[i]
+        let neu = AssignmentRule(id: alt.id, enabled: true, priority: alt.priority,
+                                 conditions: rule.conditions,
+                                 setCategory: rule.setCategory ?? alt.setCategory,
+                                 recurring: rule.recurring ?? alt.recurring,
+                                 createdAt: alt.createdAt, updatedAt: rule.updatedAt)
+        rules[i] = neu
+        return (rules, neu)
     }
 
     /// Zieht die Kategorie aller Regeln auf einen neuen Namen um — gebraucht, wenn eine

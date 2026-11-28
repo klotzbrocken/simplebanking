@@ -28,7 +28,13 @@ struct Seitenleistenansicht: View {
     var sendenMoeglich: Bool = false
 
     @ObservedObject private var logoStore = BankLogoStore.shared
+    @ObservedObject private var gruppenStore = KontoGruppenStore.shared
     @Environment(\.colorScheme) private var farbschema
+    /// Konto, für das gerade eine neue Gruppe benannt wird.
+    @State private var neueGruppeFuer: String?
+    /// Gruppe, die gerade umbenannt wird.
+    @State private var umbenennenId: String?
+    @State private var gruppenName = ""
 
     private var themed: Bool { !ThemeManager.shared.currentTheme.isDefault }
 
@@ -51,6 +57,30 @@ struct Seitenleistenansicht: View {
         .padding(.top, Seitenleiste.titelleistenfreiraum)
         .frame(width: Seitenleiste.breite)
         .background(flaeche.ignoresSafeArea(.all, edges: .top))
+        .alert(L10n.t("Neue Gruppe", "New group"), isPresented: Binding(
+            get: { neueGruppeFuer != nil }, set: { if !$0 { neueGruppeFuer = nil } })) {
+            TextField(L10n.t("Name, etwa „Geschäftlich“", "Name, e.g. \u{201C}Business\u{201D}"), text: $gruppenName)
+            Button(L10n.t("Anlegen", "Create")) {
+                if let slotId = neueGruppeFuer {
+                    let name = gruppenName
+                    gruppenStore.aendern { KontoGruppenRegeln.anlegen(name, mit: slotId, in: $0) }
+                }
+                neueGruppeFuer = nil
+            }
+            Button(L10n.t("Abbrechen", "Cancel"), role: .cancel) { neueGruppeFuer = nil }
+        }
+        .alert(L10n.t("Gruppe umbenennen", "Rename group"), isPresented: Binding(
+            get: { umbenennenId != nil }, set: { if !$0 { umbenennenId = nil } })) {
+            TextField(L10n.t("Name", "Name"), text: $gruppenName)
+            Button(L10n.t("Umbenennen", "Rename")) {
+                if let id = umbenennenId {
+                    let name = gruppenName
+                    gruppenStore.aendern { KontoGruppenRegeln.umbenennen(id, in: name, gruppen: $0) }
+                }
+                umbenennenId = nil
+            }
+            Button(L10n.t("Abbrechen", "Cancel"), role: .cancel) { umbenennenId = nil }
+        }
     }
 
     /// Eigene Fläche statt `NSVisualEffectView`: Die App hat nirgends eines, und die
@@ -116,15 +146,112 @@ struct Seitenleistenansicht: View {
                 ansicht = .umsaetze
             }
         }
-        ForEach(Array(store.slots.enumerated()), id: \.offset) { idx, slot in
-            zeile(aktiv: !vm.unifiedModeEnabled && idx == store.activeIndex,
-                  beschriftung: slot.nickname?.nilIfEmpty ?? slot.displayName,
-                  betrag: saldo(slot)) {
-                kachel(slot)
-            } aktion: {
-                if vm.unifiedModeEnabled { vm.unifiedModeEnabled = false }
-                accountNav.onSwitchToIndex?(idx)
-                ansicht = .umsaetze
+        let gruppen = KontoGruppenRegeln.bereinigt(gruppenStore.gruppen, gueltig: Set(store.slots.map(\.id)))
+        let gruppiert = Set(gruppen.flatMap(\.slotIds))
+        let alle = Array(store.slots.enumerated())
+        // Konten ohne Gruppe wie bisher oben, darunter die Gruppen.
+        ForEach(alle.filter { !gruppiert.contains($0.element.id) }, id: \.element.id) { idx, slot in
+            kontoZeile(idx, slot, gruppen: gruppen)
+        }
+        ForEach(gruppen) { gruppe in
+            gruppenKopf(gruppe)
+            if !gruppe.zu {
+                ForEach(alle.filter { gruppe.slotIds.contains($0.element.id) }, id: \.element.id) { idx, slot in
+                    kontoZeile(idx, slot, gruppen: gruppen)
+                        .padding(.leading, 10)
+                }
+            }
+        }
+    }
+
+    private func kontoZeile(_ idx: Int, _ slot: BankSlot, gruppen: [KontoGruppe]) -> some View {
+        zeile(aktiv: !vm.unifiedModeEnabled && idx == store.activeIndex,
+              beschriftung: slot.nickname?.nilIfEmpty ?? slot.displayName,
+              betrag: saldo(slot)) {
+            kachel(slot)
+        } aktion: {
+            if vm.unifiedModeEnabled { vm.unifiedModeEnabled = false }
+            accountNav.onSwitchToIndex?(idx)
+            ansicht = .umsaetze
+        }
+        // Drag & Drop: Konto auf Konto setzt es davor und in dessen Gruppe.
+        .draggable(slot.id)
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, id != slot.id else { return false }
+            store.ordnen(nach: KontoGruppenRegeln.reihenfolge(store.slots.map(\.id), verschiebe: id, vor: slot.id))
+            gruppenStore.aendern { KontoGruppenRegeln.ablegen(id, bei: slot.id, in: $0) }
+            return true
+        }
+        .contextMenu {
+            let eigene = KontoGruppenRegeln.gruppe(von: slot.id, in: gruppen)
+            Button(L10n.t("Neue Gruppe mit diesem Konto …", "New group with this account …")) {
+                gruppenName = ""
+                neueGruppeFuer = slot.id
+            }
+            let andere = gruppen.filter { $0.id != eigene?.id }
+            if !andere.isEmpty {
+                Menu(L10n.t("In Gruppe verschieben", "Move to group")) {
+                    ForEach(andere) { g in
+                        Button(g.name) { gruppenStore.aendern { KontoGruppenRegeln.verschieben(slot.id, nach: g.id, in: $0) } }
+                    }
+                }
+            }
+            if eigene != nil {
+                Button(L10n.t("Aus Gruppe nehmen", "Remove from group")) {
+                    gruppenStore.aendern { KontoGruppenRegeln.herausnehmen(slot.id, aus: $0) }
+                }
+            }
+        }
+    }
+
+    /// Kopf einer Gruppe: Klick klappt sie ein und aus. Die Summe nur, wenn zu jedem
+    /// Konto ein Saldo bekannt ist (dieselbe Regel wie bei „Alle Konten").
+    private func gruppenKopf(_ gruppe: KontoGruppe) -> some View {
+        let mitglieder = store.slots.filter { gruppe.slotIds.contains($0.id) }
+        let werte = mitglieder.compactMap { saldo($0) }
+        let summe: Double? = werte.count == mitglieder.count && !werte.isEmpty ? werte.reduce(0, +) : nil
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                gruppenStore.aendern { KontoGruppenRegeln.umschalten(gruppe.id, in: $0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: gruppe.zu ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 18, height: 18)
+                Text(gruppe.name)
+                    .font(ThemeFonts.flyoutBody(size: 12, weight: .semibold))
+                    .foregroundColor(themed ? Color.themedInk : .primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let summe {
+                    Text(Seitenleistenansicht.euro(summe))
+                        .font(ThemeFonts.flyoutBody(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, store.slots.contains(where: { $0.id == id }) else { return false }
+            gruppenStore.aendern { KontoGruppenRegeln.verschieben(id, nach: gruppe.id, in: $0) }
+            return true
+        }
+        .accessibilityLabel(Text(gruppe.name))
+        .accessibilityValue(Text(gruppe.zu ? L10n.t("zugeklappt", "collapsed") : L10n.t("aufgeklappt", "expanded")))
+        .contextMenu {
+            Button(L10n.t("Umbenennen …", "Rename …")) {
+                gruppenName = gruppe.name
+                umbenennenId = gruppe.id
+            }
+            Button(L10n.t("Gruppe auflösen", "Ungroup")) {
+                gruppenStore.aendern { KontoGruppenRegeln.aufloesen(gruppe.id, in: $0) }
             }
         }
     }
@@ -134,6 +261,7 @@ struct Seitenleistenansicht: View {
         let marke = BankLogoAssets.resolve(displayName: slot.displayName,
                                            logoID: slot.logoId,
                                            iban: slot.isReceiptSlot ? nil : slot.iban)
+        Group {
         if let bild = slot.brandLogoImage ?? logoStore.image(for: marke) {
             BankMark(image: bild, brandId: marke?.id, size: 18, cornerRadius: 5,
                      dark: farbschema == .dark)
@@ -147,6 +275,11 @@ struct Seitenleistenansicht: View {
                         .foregroundColor(.white)
                 )
         }
+        }
+        // Das Logo selbst anstoßen. `image(for:)` sieht nur nach, was schon geladen ist;
+        // geladen wurde es bisher erst, wenn das Konto anderswo gebraucht wurde, etwa
+        // nach einem Klick darauf (gemeldet am 27.11.2026).
+        .task(id: marke?.id) { logoStore.preload(brand: marke) }
     }
 
     /// Der gespeicherte Saldo dieses Kontos. `nil`, wenn nie einer geholt wurde.
