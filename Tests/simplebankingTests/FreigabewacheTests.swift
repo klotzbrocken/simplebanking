@@ -135,4 +135,82 @@ final class FreigabewacheTests: XCTestCase {
         let abgebrochen = await wache.nimmAbbruch("bunq", jetzt: spaeter)
         XCTAssertFalse(abgebrochen)
     }
+
+    // MARK: - Zwei Browserschritte hintereinander
+
+    /// Gemeldet am 19.11.2026 (Banco Sabadell), gefunden von YAXI am 23.11.2026: Nach dem
+    /// Login verlangt die Bank einen zweiten Browserschritt. `pollRedirect` ruft dafür
+    /// `handleSCA` erneut auf, während der äußere Aufruf die Wache noch hält. Ohne
+    /// Freigabe dazwischen scheitert der innere an der eigenen Sperre, und die zweite
+    /// Seite geht nie auf.
+    ///
+    /// Der Ablauf, wie `handleSCA` und `pollRedirect` ihn jetzt mit der Wache spielen.
+    func test_zweiterBrowserschrittDarfDieSeiteOeffnen() async {
+        let wache = Freigabewache()
+        let ersterSchritt = await wache.beginnen("sabadell")
+        XCTAssertTrue(ersterSchritt)
+
+        // pollRedirect bekommt den zweiten Schritt und gibt die Wache frei.
+        await wache.beenden("sabadell")
+        let zweiterSchritt = await wache.beginnen("sabadell")
+        XCTAssertTrue(zweiterSchritt, "die zweite Seite muss aufgehen")
+
+        // Innerer Aufruf fertig, dann der äußere: doppeltes Beenden schadet nicht.
+        await wache.beenden("sabadell")
+        await wache.beenden("sabadell")
+        let laeuftNoch = await wache.laeuft("sabadell")
+        XCTAssertFalse(laeuftNoch)
+    }
+
+    /// Dass `pollRedirect` die Wache vor **jeder** Übergabe an `handleSCA` freigibt,
+    /// lässt sich ohne Bankverbindung nur am Quelltext prüfen.
+    ///
+    /// Jede, nicht nur die mit einem zweiten Redirect: Im Protokoll vom 24.11.2026 kam
+    /// die zweite Sabadell-Seite auf dem Umweg über eine Bestätigung mit neuem Kontext
+    /// (`.dialog` → `handleSCA` → `pollConfirmation` → Redirect). Der erste Fix deckte nur
+    /// den direkten Weg ab, und die Testversion scheiterte genauso wie vorher.
+    func test_pollRedirectGibtVorJederUebergabeFrei() throws {
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("YaxiService.swift"))
+        let poll = Quelltext.abschnitt(quelle, von: "private static func pollRedirect(", bis: "} catch")
+        XCTAssertTrue(poll.contains("try await confirm(ctx)"), "pollRedirect nicht gefunden")
+        let zeilen = poll.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let uebergaben = zeilen.indices.filter { zeilen[$0].hasPrefix("return await handleSCA(") }
+        XCTAssertEqual(uebergaben.count, 3, "result, dialog, redirect")
+        for i in uebergaben {
+            XCTAssertEqual(zeilen[i - 1], "await naechsterSchritt(slotId: slotId)",
+                           "vor der Übergabe fehlt die Freigabe: \(zeilen[i - 1])")
+        }
+    }
+
+    /// Dasselbe in `pollConfirmation`: Kommt nach der Bestätigung ein neuer Schritt
+    /// (bei Sabadell die Zustimmungsseite), müssen beide Sperren vorher weg. Nur die
+    /// Übergabe eines fertigen Ergebnisses braucht es nicht.
+    func test_pollConfirmationGibtVorNeuemSchrittFrei() throws {
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("YaxiService.swift"))
+        let poll = Quelltext.abschnitt(quelle, von: "private static func pollConfirmation(", bis: "} catch")
+        let zeilen = poll.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let uebergaben = zeilen.indices.filter { zeilen[$0].hasPrefix("return await handleSCA(") }
+        XCTAssertEqual(uebergaben.count, 3, "result, anderer Dialog, default")
+        let ohneErgebnis = uebergaben.filter { !zeilen[$0 - 1].hasPrefix("case .result") }
+        XCTAssertEqual(ohneErgebnis.count, 2)
+        for i in ohneErgebnis {
+            XCTAssertEqual(zeilen[i - 1], "await naechsterSchritt(slotId: slotId)",
+                           "vor dem neuen Schritt fehlt die Freigabe: \(zeilen[i - 1])")
+        }
+    }
+
+    /// Die zweite Sperre selbst: Dieselbe Seite öffnet sich nicht zweimal, nach
+    /// `naechsterSchritt` aber die nächste desselben Tickets.
+    func test_naechsterSchrittOeffnetDieNaechsteSeite() async {
+        let vorgang = "sabadell-test|4711"
+        await RedirectCoordinator.shared.vergessen(slotId: "sabadell-test")
+        let erste = await RedirectCoordinator.shared.darfOeffnen(vorgang: vorgang)
+        let nochmal = await RedirectCoordinator.shared.darfOeffnen(vorgang: vorgang)
+        XCTAssertTrue(erste)
+        XCTAssertFalse(nochmal, "Wiederholung derselben Seite bleibt gesperrt")
+        await YaxiService.naechsterSchritt(slotId: "sabadell-test")
+        let zweiteSeite = await RedirectCoordinator.shared.darfOeffnen(vorgang: vorgang)
+        XCTAssertTrue(zweiteSeite, "die Zustimmungsseite muss aufgehen")
+        await RedirectCoordinator.shared.vergessen(slotId: "sabadell-test")
+    }
 }

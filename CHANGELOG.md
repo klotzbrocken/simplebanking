@@ -4,6 +4,8 @@
 
 ### Neu
 
+- **Das Einrichtungsprotokoll nennt Version und Build.** Die Kopfzeile trägt jetzt `app: 2.3.1 (20261127…)`. Bis dahin ließ sich an einem eingeschickten Protokoll nicht ablesen, welche Testversion lief.
+
 - **Überträge auf eigene Konten heißen wie das Konto** — „bunq", „ING", „C24 Bank", und für Konten außerhalb der App die Marke aus dem Verwendungszweck („BISON", „quirion"). Kein „Übertrag an" davor: Der Reiter „Sparen" sagt schon, was es ist. Damit ein Übertrag aufs C24-Konto trotzdem nicht mit den Abbuchungen der C24 Bank zusammenfällt, trägt sein Schlüssel einen unsichtbaren Zusatz, den der kanonische Schlüssel behält.
 
   Abgerufene Daueraufträge auf eigene Konten stehen jetzt ebenfalls unter „Sparen" statt nach ihrer Kategorie unter „Verbindlichkeiten". Und ein Fehler aus der Entwicklung dieser Version ist dabei aufgefallen und behoben: Eine Hilfsfunktion lieferte `String?`, und die Interpolation daraus schrieb wörtlich „Optional("bunq")" und „nil" in die Liste. Die Funktion ist jetzt nicht mehr optional.
@@ -41,6 +43,8 @@
   Sie erscheint nur, wenn der Satz stimmt: unter 100 EUR lohnt die Mühe nicht, unter acht unbekannten Händlern ordnet man ohnehin alle zu, und tragen die fünf Größten nicht mindestens die Hälfte, ist das Geld zu breit verteilt und „zuordnen und fertig" wäre ein falsches Versprechen.
 
 ### Behoben
+
+- **Banken mit zwei Browserschritten ließen sich nicht verbinden.** Gemeldet bei Banco Sabadell: erst der Login, dann die Zustimmung auf einer zweiten Seite. Die zweite Seite ging nie auf; nach rund 50 Sekunden hieß es „Für dieses Konto läuft gerade schon eine Freigabe". Die App sperrte sich dabei gleich zweimal selbst: Sie hielt den ersten Schritt noch für offen („läuft schon eine Freigabe"), und eine zweite Sperre gegen doppelt geöffnete Seiten hielt die Zustimmungsseite für dieselbe wie die Anmeldung, weil beide zum selben Vorgang gehören. Beide Sperren fallen jetzt, sobald die Bank den nächsten Schritt liefert, gleich auf welchem Weg er kommt. Gefunden von YAXI am 23. und 27.11.2026; nur die Mac-App war betroffen.
 
 - **Kreditraten und zwei Versicherer standen unter „Abos"** — eine Rückzahlung, die als Kredit kategorisiert ist („RUECKZAHLUNG C24 Sofortkredit"), liegt jetzt unter „Verbindlichkeiten". DKV und Alteos werden als Versicherer erkannt und stehen unter „Verträge". Nicht über das bloße „DKV": So heißt auch ein Tankkartenanbieter. *Gefunden im Audit vom 20.11.2026.*
 
