@@ -170,10 +170,14 @@ final class MehrereSerienJeEmpfaengerTests: XCTestCase {
     /// Eine Kreditrate ist eine Verbindlichkeit, auch wenn der Empfänger eine Bank ohne
     /// eigene Kategorie ist.
     func test_kreditrateIstVerbindlichkeit() throws {
-        let txs = ["2026-09-02", "2026-10-02", "2026-11-02"].map {
-            zahlung($0, 568.34, an: "C24 Bank", zweck: "RUECKZAHLUNG C24 Sofortkredit 1234567") }
-        let posten = try XCTUnwrap(erkannt(txs).first)
-        XCTAssertEqual(posten.defaultTab, .verbindlichkeiten)
+        // Mit „Ü" fiel die Rate bis 30.11.2026 ganz heraus: Der Erstattungsfilter kannte
+        // „rückzahlung", nicht „ruec…". Es fehlten 568,34 € im Monat.
+        for zweck in ["RUECKZAHLUNG C24 Sofortkredit 1234567", "RÜCKZAHLUNG C24 Sofortkredit 1234567"] {
+            let txs = ["2026-09-02", "2026-10-02", "2026-11-02"].map {
+                zahlung($0, 568.34, an: "C24 Bank", zweck: zweck) }
+            let posten = try XCTUnwrap(erkannt(txs).first, zweck)
+            XCTAssertEqual(posten.defaultTab, .verbindlichkeiten, zweck)
+        }
     }
 
     func test_dkvUndAlteosSindVersicherungen() {

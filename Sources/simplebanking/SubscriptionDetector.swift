@@ -472,8 +472,9 @@ enum SubscriptionDetector {
         let expenses = transactions.filter { tx in
             guard tx.parsedAmount < 0 else { return false }
             let rem = (tx.remittanceInformation ?? []).joined(separator: " ").lowercased()
-            // Refunds and returns are never candidates
-            if rem.contains("erstattung") || rem.contains("rückzahlung") || rem.contains("retoure") { return false }
+            // Refunds and returns are never candidates. Not "rückzahlung": outgoing, that is a
+            // loan repayment ("RÜCKZAHLUNG C24 Sofortkredit"), and with "ue" it slipped through by luck.
+            if rem.contains("erstattung") || rem.contains("retoure") { return false }
             // Intra-account transfers are not obligations
             if rem.contains("umbuchung") || rem.contains("übertrag auf konto") { return false }
             return true

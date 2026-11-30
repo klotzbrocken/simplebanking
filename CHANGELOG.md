@@ -1,5 +1,15 @@
 # Changelog — simplebanking
 
+## [Unreleased]
+
+### Behoben
+
+- **Kreditrate mit „Rückzahlung" im Text fehlte.** Der Filter für Erstattungen sortierte jede Ausgabe mit „Rückzahlung" im Verwendungszweck aus, bevor die Abo-Erkennung sie sah. Eine Rate wie „RÜCKZAHLUNG C24 Sofortkredit" verschwand damit ganz aus Abos & Verträgen und aus den monatlichen Fixkosten. Mit „RUECKZAHLUNG" geschrieben kam sie nur zufällig durch. Eingehende Erstattungen erreichen den Filter ohnehin nicht.
+
+- **Import-Dialog auf Englisch.** „Umsätze importieren" und die Meldungen der camt.053- und OFX-Importer folgten der Systemlokalisierung statt der Sprache der App und erschienen deshalb englisch.
+
+- **Doppelte Buchung nach geändertem Verwendungszweck.** Lieferte die Bank dieselbe Buchung später mit anderem Text (gemeldet bei einer Volksbank: Kontoführungsgebühr, einmal mit verstümmeltem Abschlusstext), entstand eine zweite Zeile, und sie blieb für immer. Die Gebühr zählte doppelt in den Auswertungen. Jetzt gilt: gleiche echte Bankreferenz, gleicher Betrag, gleiches Buchungs- und Valutadatum ist dieselbe Buchung. Beim nächsten Abruf bleibt die Fassung, die die Bank gerade liefert, die andere verschwindet. Ausnahmen: Zeilen mit Notiz, Beleg oder Markierung, Banken ohne Referenz („NONREF") und zwei Buchungen aus demselben Abruf.
+
 ## [2.4.0] — 2026-11-28
 
 ### Neu
