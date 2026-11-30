@@ -799,6 +799,9 @@ enum TransactionsDatabase {
                 )
             }
 
+            try Self.entferneUeberholteFassungen(db, slotId: slotId,
+                                                 abruf: Array(zip(transactions, records)))
+
             // Purge pending transactions that were NOT returned in this refresh batch.
             // After a card payment is booked the bank stops returning the pending entry;
             // without cleanup it would linger in the DB forever.
@@ -1654,6 +1657,51 @@ enum TransactionsDatabase {
     }
 
     /// Löscht Vormerkungen des Slots, die seit `olderThan` nicht mehr bestätigt wurden.
+    /// Gemeldet am 28.11.2026 (Volksbank): Die Bank lieferte eine Abschlussbuchung einmal
+    /// mit verstümmeltem Verwendungszweck. Der Text steckt im Fingerprint, also entstand
+    /// eine zweite Zeile, und `upsert` löscht nie: Die Gebühr stand doppelt da und zählte
+    /// doppelt in jeder Auswertung.
+    ///
+    /// Gleiche echte Bankreferenz, gleicher Betrag, gleiches Buchungs- und Valutadatum
+    /// heißt: dieselbe Buchung. Die Fassung, die die Bank gerade liefert, bleibt. Die
+    /// andere geht, außer sie trägt Notiz, Beleg oder Markierung. Zwei Buchungen aus
+    /// **demselben** Abruf bleiben beide, egal wie ähnlich: Was die Bank jetzt liefert,
+    /// ist nie überholt.
+    ///
+    /// Nicht im Fingerprint (siehe `BankingModels`): Viele HBCI-Banken liefern nur
+    /// „NONREF", und eine neue Formel verwaiste alle Notizen und Belege.
+    private static func entferneUeberholteFassungen(
+        _ db: Database, slotId: String,
+        abruf: [(TransactionsResponse.Transaction, TransactionRecord)]
+    ) throws {
+        let imAbruf = Set(abruf.map(\.1.txID))
+        for (tx, record) in abruf where record.status == "booked" {
+            guard let ref = echteBankreferenz(tx.accountServicerReference) else { continue }
+            let kandidaten = try String.fetchAll(db, sql: """
+                SELECT tx_id FROM transactions
+                 WHERE datum = ? AND slot_id = ? AND status = 'booked'
+                   AND buchungsdatum = ? AND betrag = ?
+                   AND json_extract(raw_json, '$.accountServicerReference') = ?
+                   AND COALESCE(user_note, '') = '' AND COALESCE(attachment_count, 0) = 0
+                   AND COALESCE(is_flagged, 0) = 0
+                """, arguments: [record.datum, slotId, record.buchungsdatum, record.betrag, ref])
+            for txID in kandidaten where !imAbruf.contains(txID) {
+                try db.execute(sql: "DELETE FROM transactions WHERE slot_id = ? AND tx_id = ?",
+                               arguments: [slotId, txID])
+                AppLogger.log("Überholte Fassung einer Buchung entfernt (gleiche Bankreferenz)",
+                              category: "Database")
+            }
+        }
+    }
+
+    /// Eine Bankreferenz, die eine Buchung wirklich kennzeichnet. „NONREF" und
+    /// „NOTPROVIDED" sind Platzhalter, sehr kurze Werte eher Zähler als Kennungen.
+    static func echteBankreferenz(_ wert: String?) -> String? {
+        guard let ref = wert?.trimmingCharacters(in: .whitespacesAndNewlines), ref.count >= 8,
+              !["NONREF", "NOTPROVIDED"].contains(ref.uppercased()) else { return nil }
+        return ref
+    }
+
     private static func purgeStalePending(_ db: Database, slotId: String, olderThan: String) throws {
         try db.execute(
             sql: """
