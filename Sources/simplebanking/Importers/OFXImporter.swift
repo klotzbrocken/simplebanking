@@ -268,6 +268,6 @@ enum OFXImporter {
     // MARK: - i18n
 
     private static func localized(_ de: String, _ en: String) -> String {
-        (Locale.current.language.languageCode?.identifier == "de") ? de : en
+        L10n.t(de, en)
     }
 }

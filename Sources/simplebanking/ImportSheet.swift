@@ -353,7 +353,6 @@ struct ImportSheet: View {
     }
 
     private func t(_ de: String, _ en: String) -> String {
-        // Simple locale dispatch to match the project's t() helper usage
-        (Locale.current.language.languageCode?.identifier == "de") ? de : en
+        L10n.t(de, en)
     }
 }
