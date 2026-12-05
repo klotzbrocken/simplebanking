@@ -72,6 +72,14 @@ struct SubscriptionCandidate: Identifiable {
            TransactionCategorizer.category(for: juengste) == .wohnenKredit {
             return .verbindlichkeiten
         }
+        // Unterhalt ist eine Pflicht, kein kündbares Abo. Erkannt am Verwendungszweck der
+        // jüngsten Buchung, der Empfänger ist eine Person (UX-Audit 30.11.2026: 970 € unter „Abos").
+        // Nicht „Unterhaltung": Streaming und Elektronik bleiben, wo sie sind.
+        if let juengste = matchedTransactions.first,
+           (juengste.remittanceInformation ?? []).joined(separator: " ")
+               .range(of: "unterhalt(?!ung)", options: [.regularExpression, .caseInsensitive]) != nil {
+            return .verbindlichkeiten
+        }
         switch category {
         case .finance:
             return .sparen

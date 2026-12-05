@@ -54,6 +54,24 @@ final class EigenesKontoOhneIbanTests: XCTestCase {
         XCTAssertNil(OwnPartyRegistry.eigeneIban(zuBic: "BYLADEM1001"))
     }
 
+    /// Zwei eigene Konten bei derselben Bank: Die BIC sagt nicht, welches gemeint ist.
+    /// Bis 2.4.0 sprang die Zuordnung mit jeder Buchung um und schrieb jedes Mal in die
+    /// UserDefaults; das war der Auslöser des Einfrierens vom 03.12.2026.
+    func test_zweiKontenGleicheBicSindMehrdeutig() {
+        let zweites = "DE89370400440532013000"
+        OwnPartyRegistry.ersetzen([(slotId: "spk", iban: sparkasse, inhaber: "Maik Klotz"),
+                                   (slotId: "spk2", iban: zweites, inhaber: "Maik Klotz")])
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -1, debtorName: "Maik Klotz",
+                                      debtorIban: sparkasse, debtorBic: "WELADED1SIE")
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -1, debtorName: "Maik Klotz",
+                                      debtorIban: zweites, debtorBic: "WELADED1SIE")
+        XCTAssertNil(OwnPartyRegistry.eigeneIban(zuBic: "WELADED1SIE"))
+        // Und es bleibt dabei, auch wenn wieder das erste Konto kommt.
+        OwnPartyRegistry.lerneInhaber(ausAusgabe: -1, debtorName: "Maik Klotz",
+                                      debtorIban: sparkasse, debtorBic: "WELADED1SIE")
+        XCTAssertNil(OwnPartyRegistry.eigeneIban(zuBic: "WELADED1SIE"))
+    }
+
     /// Ein fremder Absender ohne IBAN bleibt beim Namen.
     func test_fremderAbsenderOhneIbanBleibtName() {
         let a = eingang(von: "Jule Klotz", bic: "WELADED1SIE")

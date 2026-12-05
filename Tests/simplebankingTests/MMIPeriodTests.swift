@@ -58,7 +58,8 @@ final class MMIPeriodTests: XCTestCase {
 
     func test_allCases_andLabels() {
         XCTAssertEqual(MMIPeriod.allCases, [.month, .quarter, .max])
-        XCTAssertEqual(MMIPeriod.max.label, "Max")
+        // „Max" begann am 1. Januar, der Name sagt es jetzt (UX-Audit 30.11.2026).
+        XCTAssertEqual(MMIPeriod.max.label, L10n.t("Seit Jahresbeginn", "Year to date"))
     }
 
     // MARK: bufferMonths uses periodMonths
@@ -96,6 +97,14 @@ final class MMIPeriodTests: XCTestCase {
         let c = MMIComponents(income: 2000, expenses: 300, savings: 0, balance: 5000, periodMonths: 0.4)
         XCTAssertFalse(c.bewertbar)
         XCTAssertTrue(MMIComponents(income: 2000, expenses: 300, savings: 0, balance: 5000, periodMonths: 1).bewertbar)
+    }
+
+    /// Ohne abgerufenen Kontostand stand der Score auf 0,00 wie bei leerem Konto (Audit 04.12.2026).
+    func test_ohneKontostandNichtBewertbar() {
+        var c = MMIComponents(income: 2000, expenses: 300, savings: 0, balance: 0, periodMonths: 3)
+        XCTAssertTrue(c.bewertbar, "ein echter Nullsaldo bleibt bewertbar")
+        c.balanceBekannt = false
+        XCTAssertFalse(c.bewertbar)
     }
 
     /// „Max" teilte im November durch 11, auch wenn nur zwei Monate Buchungen da waren.

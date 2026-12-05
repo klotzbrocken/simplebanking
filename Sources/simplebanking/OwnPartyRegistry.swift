@@ -78,10 +78,12 @@ enum OwnPartyRegistry {
     }
 
     static func leeren() {
-        sperre.lock(); defer { sperre.unlock() }
+        sperre.lock()
         eintraege = [:]
         gelernteInhaber = []
         gelernteBics = [:]
+        sperre.unlock()
+        // Nie unter der Sperre schreiben, siehe `lerneInhaber`.
         speicher.removeObject(forKey: speicherschluessel)
         speicher.removeObject(forKey: bicSchluessel)
     }
@@ -100,11 +102,16 @@ enum OwnPartyRegistry {
         return String(bic.prefix(8))
     }
 
-    /// Die IBAN des eigenen Kontos zu dieser BIC, falls gelernt.
+    /// Markiert eine BIC, hinter der mehrere eigene Konten stehen (sieben Konten bei
+    /// derselben Sparkasse, 03.12.2026). Dort sagt die BIC nicht, welches Konto gemeint ist.
+    private static let mehrdeutig = ""
+
+    /// Die IBAN des eigenen Kontos zu dieser BIC, falls gelernt und eindeutig.
     static func eigeneIban(zuBic bic: String?) -> String? {
         guard let schluessel = bicSchluessel(bic) else { return nil }
         sperre.lock(); defer { sperre.unlock() }
-        return gelernteBics[schluessel]
+        guard let iban = gelernteBics[schluessel], iban != mehrdeutig else { return nil }
+        return iban
     }
 
     /// Lernt den Kontoinhaber aus einer eigenen **Ausgabe**: Dort sind wir der Debtor.
@@ -115,17 +122,31 @@ enum OwnPartyRegistry {
     static func lerneInhaber(ausAusgabe betrag: Double, debtorName: String?, debtorIban: String?,
                              debtorBic: String? = nil) {
         guard betrag < 0, let iban = normalisierteIban(debtorIban) else { return }
-        sperre.lock(); defer { sperre.unlock() }
-        guard eintraege.values.contains(where: { $0.iban == iban }) else { return }
-        if let bic = bicSchluessel(debtorBic), gelernteBics[bic] != iban {
-            gelernteBics[bic] = iban
-            speicher.set(gelernteBics, forKey: bicSchluessel)
+        var bicsNeu: [String: String]? = nil
+        var namenNeu: [String]? = nil
+        sperre.lock()
+        if eintraege.values.contains(where: { $0.iban == iban }) {
+            if let bic = bicSchluessel(debtorBic) {
+                // Einmal mehrdeutig, immer mehrdeutig. Bis 2.4.0 sprang der Eintrag bei
+                // mehreren Konten derselben Bank mit jeder Buchung um und schrieb jedes Mal.
+                let alt = gelernteBics[bic]
+                let neu = (alt == nil || alt == iban) ? iban : mehrdeutig
+                if alt != neu { gelernteBics[bic] = neu; bicsNeu = gelernteBics }
+            }
+            // Nur bei einem neuen Namen schreiben; das passiert einmal, nicht je Buchung.
+            if let name = normalisierterName(debtorName), istVollerName(name),
+               gelernteInhaber.insert(name).inserted {
+                namenNeu = gelernteInhaber.sorted()
+            }
         }
-        guard let name = normalisierterName(debtorName), istVollerName(name) else { return }
-        // Nur bei einem neuen Namen schreiben; das passiert einmal, nicht je Buchung.
-        if gelernteInhaber.insert(name).inserted {
-            speicher.set(gelernteInhaber.sorted(), forKey: speicherschluessel)
-        }
+        sperre.unlock()
+        // Erst nach `unlock` schreiben. `UserDefaults.set` benachrichtigt SwiftUI synchron,
+        // und die Benachrichtigung wartet auf SwiftUIs Sperre. Hält der Hauptthread die,
+        // während er beim Zeichnen der Umsatzliste `istEigeneSeite` fragt, warten beide
+        // ewig aufeinander: App eingefroren, gemeldet am 03.12.2026 (Sample).
+        // shortcut: zwei gleichzeitige Schreiber können einen älteren Stand speichern; der nächste Abruf lernt ihn neu.
+        if let bicsNeu { speicher.set(bicsNeu, forKey: bicSchluessel) }
+        if let namenNeu { speicher.set(namenNeu, forKey: speicherschluessel) }
     }
 
     /// Füllt das Register notfalls selbst aus den gespeicherten Slots.

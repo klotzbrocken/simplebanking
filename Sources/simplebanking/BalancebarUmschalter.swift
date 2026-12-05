@@ -188,6 +188,11 @@ enum BalancebarFormat {
         return f
     }()
 
+    /// „862" ohne Vorzeichen und Währung, für Summen, die schon sagen, wohin das Geld geht.
+    static func betrag(_ wert: Double) -> String {
+        euro.string(from: NSNumber(value: abs(wert))) ?? "\(Int(abs(wert)))"
+    }
+
     /// „+660", „−650" (echtes Minuszeichen), ohne Währung.
     static func vorzeichen(_ betrag: Double, cent: Bool = false) -> String {
         let f = cent ? euroCent : euro
@@ -360,7 +365,14 @@ struct BisGehaltZone: View {
     private var titelLinks: String {
         // „Geldeingang" statt „Gehalt": Nicht alle bekommen Gehalt, aber fast alle
         // regelmäßig Geld (Rente, Unterhalt, Honorar). Entscheidung vom 22.11.2026.
-        guard let daten, !kompakt else { return L10n.t("Bis Geldeingang", "Until income") }
+        guard let daten else { return L10n.t("Bis Geldeingang", "Until income") }
+        if kompakt {
+            // „Bis Geldeingang · −862 €" las sich wie der spätere Kontostand. Gemeint ist die
+            // Summe, die bis dahin noch abgeht (UX-Audit 30.11.2026).
+            guard daten.gehaltErkannt, daten.summe >= 0.5 else { return L10n.t("Bis Geldeingang", "Until income") }
+            return L10n.t("Bis \(BalancebarFormat.tagMonat(daten.gehaltAm)) offen",
+                          "Due by \(BalancebarFormat.tagMonat(daten.gehaltAm))")
+        }
         return L10n.t("Bis zum Geldeingang am \(BalancebarFormat.tagMonat(daten.gehaltAm))",
                       "Until next income on \(BalancebarFormat.tagMonat(daten.gehaltAm))")
     }
@@ -368,7 +380,7 @@ struct BisGehaltZone: View {
     private var titelRechts: String? {
         guard let daten, daten.gehaltErkannt else { return nil }
         if daten.summe < 0.5 { return L10n.t("Alles gebucht", "All paid") }
-        if kompakt { return "\(BalancebarFormat.vorzeichen(-daten.summe)) €" }
+        if kompakt { return "\(BalancebarFormat.betrag(daten.summe)) €" }
         let n = daten.anzahlKosten
         let wort = n == 1 ? L10n.t("Abbuchung", "payment") : L10n.t("Abbuchungen", "payments")
         return "\(n) \(wort) · \(BalancebarFormat.vorzeichen(-daten.summe, cent: true)) €"

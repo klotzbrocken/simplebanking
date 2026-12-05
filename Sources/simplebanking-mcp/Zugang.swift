@@ -35,7 +35,7 @@ enum Zugang {
     /// Welches Werkzeug welchen Bereich braucht.
     static func bereich(fuerWerkzeug name: String) -> Bereich? {
         switch name {
-        case "get_accounts", "get_balance":                     return .konten
+        case "get_accounts", "get_balance", "get_overview":     return .konten
         case "get_transactions":                                return .umsaetze
         case "get_spending_summary", "get_monthly_overview",
              "get_fixed_costs", "get_subscriptions":            return .auswertung

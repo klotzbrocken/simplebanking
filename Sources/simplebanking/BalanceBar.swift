@@ -8409,7 +8409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let unified = dashboardIsUnified
         dashboardPanel?.show(tab: tab,
                              transactions: auswertungsBuchungen,
-                             balance: lastBalance ?? 0,
+                             balance: lastBalance,
                              slot: unified ? nil : MultibankingStore.shared.activeSlot,
                              isUnified: unified)
     }
@@ -8425,11 +8425,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let slot = unified ? nil : MultibankingStore.shared.activeSlot
         let tief = auswertungsBuchungen
         dashboardPanel?.refresh(transactions: tief,
-                                balance: lastBalance ?? 0,
+                                balance: lastBalance,
                                 slot: slot,
                                 isUnified: unified)
         eingebetteteAuswertung.apply(transactions: tief,
-                                     balance: lastBalance ?? 0,
+                                     balance: lastBalance,
                                      slot: slot,
                                      isUnified: unified)
     }
@@ -9027,6 +9027,39 @@ private struct StatusBalanceFlyoutCardView: View {
     // Multibanking = Wash-Block + weißer Abstand + Segmented-Control (~178).
     private var cardRegionHeight: CGFloat { Flyoutmasse.kartenbereich(hasDots: hasDots) }
 
+    /// Sichtbarer Weg vom Saldo zur Umsatzliste. Bis 2.4.0 ging das nur per Doppelklick
+    /// auf die Karte, und den fand kaum jemand (UX-Audit 30.11.2026). Derselbe Aufruf wie
+    /// der Doppelklick: Flyout schließen, Umsatzfenster des aktiven Kontos öffnen.
+    /// Ab fünf Konten reicht der Platz in 348 pt nicht für die Beschriftung, dann nur das Symbol.
+    @ViewBuilder
+    private func umsaetzeButton(kompakt: Bool) -> some View {
+        if let onDoubleTap {
+            Button(action: onDoubleTap) {
+                if !ThemeChrome.glyphControls {
+                    Text(L10n.t("Umsätze", "Transactions"))
+                        .font(ThemeFonts.flyoutBody(size: 15))
+                        .textCase(.uppercase)
+                        .foregroundColor(Color.themedInk.opacity(0.75))
+                } else if kompakt {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Color.sbTextSecondary)
+                        .frame(width: 26, height: 26)
+                } else {
+                    Label(L10n.t("Umsätze", "Transactions"), systemImage: "list.bullet")
+                        .font(.system(size: 12, weight: .medium))
+                        .labelStyle(.titleAndIcon)
+                        .foregroundColor(Color.sbTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(height: 26)
+                }
+            }
+            .buttonStyle(.plain)
+            .beschriftet(L10n.t("Umsätze öffnen", "Open transactions"))
+        }
+    }
+
     /// 26×26 Toggle in der Kartenkopfzeile: Papierflieger (zu) ↔ Chevron-up (offen, invertiert).
     /// Liegt in-flow am rechten Ende der Header-HStack (nach dem Emoji), damit
     /// es nichts überlappt.
@@ -9224,6 +9257,11 @@ private struct StatusBalanceFlyoutCardView: View {
                         onActivateUnified: { onActivateUnified?() },
                         soloActiveOnly: quickSendActive && showSend
                     )
+                    // Bei offener Schnellüberweisung weg: Ein Klick darf den begonnenen
+                    // Auftrag nicht unterbrechen.
+                    if !(quickSendActive && showSend) {
+                        umsaetzeButton(kompakt: slots.count >= 5)
+                    }
                     quickSendToggleButton
                 }
                 // Mit Rahmen mehr Randabstand — sonst kleben Pillen und „Senden" auf

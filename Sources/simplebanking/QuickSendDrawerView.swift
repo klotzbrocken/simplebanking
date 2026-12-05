@@ -51,6 +51,8 @@ struct QuickSendDrawerView: View {
 
     /// Läuft gerade ein realer Versand (aus der Confirm-Stufe heraus)?
     @State private var isSending = false
+    /// Was die Bank zur Freigabe sagt, solange sie auf die TAN-App wartet.
+    @State private var freigabeHinweis: String? = nil
     /// Empfänger-Vorschläge aus der Umsatzhistorie (Autocomplete).
     @State private var recipientCandidates: [TransferRecipientCandidate] = []
     /// Nach einer Auswahl die Liste geschlossen halten, bis der Name wieder editiert wird.
@@ -439,6 +441,13 @@ struct QuickSendDrawerView: View {
             .padding(10)
             .frame(maxWidth: .infinity)
             .background(fieldBackground())
+            if isSending, let freigabeHinweis {
+                Label(freigabeHinweis, systemImage: "bell.circle.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.sbTextPrimary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 // Während des Sendens wird aus „Zurück" das Beenden des Wartens. Vorher
@@ -448,6 +457,7 @@ struct QuickSendDrawerView: View {
                     if isSending {
                         sendeTask?.cancel()
                         isSending = false
+                        freigabeHinweis = nil
                         phase = .warteBeendet
                     } else {
                         phase = .idle
@@ -700,11 +710,24 @@ struct QuickSendDrawerView: View {
         isSending = true
         // Festhalten, damit „Warten beenden" den Vorgang erreicht. Ohne den Griff lief er
         // bis zu 180 Abfragerunden weiter und hielt die Bankverbindung besetzt.
+        let hinweisSetzen = $freigabeHinweis
+        let anzeige: @Sendable (SCAMethodHint) -> Void = { hint in
+            Task { @MainActor in
+                if case .decoupledApproval(let bankhinweis, let verfahren) = hint {
+                    hinweisSetzen.wrappedValue = SetupProgress
+                        .requestingApproval(bankhinweis: bankhinweis, verfahren: verfahren).subtitle
+                } else {
+                    hinweisSetzen.wrappedValue = nil
+                }
+            }
+        }
         sendeTask = Task { @MainActor in
-            let outcome = await performSend?(request, frozenSlot)
-                ?? TransferOutcome(ok: false, scaRequired: false, error: "no-handler",
-                                   userMessage: nil, mayHaveBeenExecuted: false)
+            let outcome = await YaxiService.$freigabeAnzeige.withValue(anzeige) {
+                await performSend?(request, frozenSlot)
+            } ?? TransferOutcome(ok: false, scaRequired: false, error: "no-handler",
+                                 userMessage: nil, mayHaveBeenExecuted: false)
             isSending = false
+            freigabeHinweis = nil
             // Wurde das Warten beendet, meldet der Dienst einen Fehlschlag — er hat ja
             // keine Bestätigung bekommen. Der Zustand steht schon und ist der ehrlichere.
             if Task.isCancelled { return }

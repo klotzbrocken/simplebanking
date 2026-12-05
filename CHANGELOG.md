@@ -2,9 +2,31 @@
 
 ## [Unreleased]
 
+### Neu
+
+- **Mit KI verbinden.** Einstellungen → Erweiterungen zeigt Claude Desktop, Claude Code und Codex mit je einem Knopf „Verbinden". Er legt einen eigenen Zugang an und trägt ihn samt Merkmal in die Konfiguration des Clients ein; bisher musste man das Merkmal von Hand unter `env` einfügen. Je Client lässt sich aufklappen, was er lesen darf. „Trennen" entfernt den Eintrag und widerruft den Zugang. Bestehende Einrichtungen ohne eigenen Zugang laufen weiter, die Zeile bietet die Umstellung an. Für alle anderen MCP-Clients legt „Anderer Client …" einen Zugang an und kopiert die fertige Konfiguration. Vor jedem Schreiben bleibt eine Sicherung der alten Datei daneben liegen.
+
+- **Kleines UX-Paket aus dem Audit vom 30.11.2026.**
+  - Das Flyout hat neben dem Papierflieger „Umsätze", bisher führte nur ein Doppelklick auf die Karte zur Liste. Ab fünf Konten zeigt er nur das Symbol, bei offener Schnellüberweisung ist er ausgeblendet.
+  - Die Balancebar sagt in Flyout und Normal „Bis 15.12. offen · 862 €" statt „Bis Geldeingang · −862 €", das sich wie ein künftiger Kontostand las.
+  - Die Zeiträume der Geldgesundheit heißen „1 Monat", „3 Monate" und „Seit Jahresbeginn". „Dieser Monat" war ein rollierender Monat, „Max" begann am 1. Januar.
+  - In der großen Umsatzliste sind Suchen und Filter beschriftet.
+  - In der Seitenleiste markiert eine schmale Kante das Konto, zu dem die Liste gehört.
+  - Unterhalt steht unter Verbindlichkeiten statt unter Abos.
+
+- **MCP: `get_overview` und genauere Werkzeugbeschreibungen.** Ein Aufruf liefert Salden mit Summe, Einnahmen, Ausgaben und größte Kategorien des laufenden Monats sowie die offenen Fixkosten. Alle Werkzeuge sind als lesend gekennzeichnet (`readOnlyHint`), außer `prepare_transfer`. `get_balance` beschrieb sich als Summe aller Buchungen, liefert aber den Saldo der Bank, jetzt mit `last_refresh`. Umsätze und Auswertungen sagen dazu, dass sie den letzten Abruf der App lesen.
+
 ### Behoben
 
 - **Kreditrate mit „Rückzahlung" im Text fehlte.** Der Filter für Erstattungen sortierte jede Ausgabe mit „Rückzahlung" im Verwendungszweck aus, bevor die Abo-Erkennung sie sah. Eine Rate wie „RÜCKZAHLUNG C24 Sofortkredit" verschwand damit ganz aus Abos & Verträgen und aus den monatlichen Fixkosten. Mit „RUECKZAHLUNG" geschrieben kam sie nur zufällig durch. Eingehende Erstattungen erreichen den Filter ohnehin nicht.
+
+- **App fror beim Öffnen ein, bei mehreren Konten derselben Bank.** Seit 2.4.0 konnte simplebanking nach einem Klick aufs Menüleistensymbol stehen bleiben, Flyout sichtbar, Mauszeiger dreht sich (gemeldet am 02.12.2026, sieben Konten bei derselben Sparkasse). Zwei Threads warteten aufeinander: Die Erkennung eigener Konten schrieb in die Einstellungen, während sie gesperrt war, und SwiftUI wartete beim Zeichnen der Umsatzliste auf genau diese Sperre. Geschrieben wird jetzt erst nach dem Entsperren. Außerdem sprang die Zuordnung „BIC → eigenes Konto" bei mehreren Konten derselben Bank mit jeder Buchung um; eine solche BIC gilt jetzt als mehrdeutig.
+
+- **simplesend sagte nicht, dass die Bank auf die TAN-App wartet.** Beim Warten auf eine Push-Freigabe stand nur „Übertrage an Bank…" (gemeldet am 30.11.2026, comdirect). Wer die TAN-App nicht von selbst öffnete, wartete sechs Minuten und bekam dann „Status unklar". Jetzt zeigen simplesend und die Schnellüberweisung im Flyout den Hinweis der Bank bzw. den Namen ihres Verfahrens. Gewartet wird jetzt 11 Minuten statt 180 Abfragerunden: Bei comdirect gilt eine Freigabe 10 Minuten, und erst danach meldet die Bank sie selbst als abgelaufen. Vorher konnte man nach unserem Aufgeben noch vier Minuten freigeben. Meldet die Bank die Freigabe als abgelaufen oder die Zahlung als abgelehnt, heißt es jetzt eindeutig „fehlgeschlagen". Steht sie bis zuletzt auf „noch nicht freigegeben", bleibt der Status offen, mit dem Hinweis „Keine Freigabe erhalten" und der Bitte, vor einem zweiten Versuch die Umsätze zu prüfen. Und bleibt der Stand wirklich unklar, steht in simplesend der Grund unter der Überschrift; bisher fehlte er dort.
+
+- **Financial Health Score 0,00 ohne Kontostand.** Lag noch kein Kontostand vor, rechnete die Auswertung mit 0 € und zeigte den schlechtesten Score, als wäre das Konto leer. Jetzt steht dort „Kontostand fehlt". Ein echter Kontostand von 0 € wird weiter bewertet.
+
+- **KI-Übersicht: Gesamtsaldo mit geschätzten Konten.** `get_overview` zählte bei Konten ohne Bankensaldo die Summe der gespeicherten Buchungen mit, und die ist fast nie der Kontostand. `total_balance` enthält jetzt nur Salden der Bank; Konten ohne einen stehen in `accounts_without_bank_balance`. Außerdem zählen die Ausgaben je Kategorie jetzt nach Buchungsdatum, wie die Monatssumme daneben; vorher passten beide am Monatsrand nicht zusammen.
 
 - **Import-Dialog auf Englisch.** „Umsätze importieren" und die Meldungen der camt.053- und OFX-Importer folgten der Systemlokalisierung statt der Sprache der App und erschienen deshalb englisch.
 

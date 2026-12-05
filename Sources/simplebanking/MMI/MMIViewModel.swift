@@ -37,7 +37,7 @@ final class MMIViewModel: ObservableObject {
     /// Monoton wachsendes Token — nur das Ergebnis des jüngsten `load()` wird angewendet.
     private var loadGeneration = 0
 
-    func load(transactions: [TransactionsResponse.Transaction], balance: Double) {
+    func load(transactions: [TransactionsResponse.Transaction], balance: Double?) {
         loadGeneration &+= 1
         let gen = loadGeneration
         let snapshotPeriod = period
@@ -45,8 +45,9 @@ final class MMIViewModel: ObservableObject {
         // Unified-Mode teuer sein — daher OFF-MAIN rechnen und das Ergebnis nur anwenden,
         // wenn kein neueres `load()` dazwischenkam (Generation-Token).
         Task.detached(priority: .userInitiated) {
-            let components = Self.computeComponents(
-                transactions: transactions, balance: balance, period: snapshotPeriod)
+            var components = Self.computeComponents(
+                transactions: transactions, balance: balance ?? 0, period: snapshotPeriod)
+            components.balanceBekannt = balance != nil
             await MainActor.run { [weak self] in
                 guard let self, gen == self.loadGeneration else { return }
                 self.real = components

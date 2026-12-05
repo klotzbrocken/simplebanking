@@ -38,7 +38,9 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 final class DashboardModel: ObservableObject {
     @Published var tab: DashboardTab
     @Published var transactions: [TransactionsResponse.Transaction]
-    @Published var balance: Double
+    /// `nil`, solange kein Kontostand abgerufen wurde. Nicht 0: Ein echter Nullsaldo ist
+    /// bewertbar, ein unbekannter nicht (Audit 04.12.2026).
+    @Published var balance: Double?
     /// Bank-Kontext DIESES Snapshots. Der Header liest den Slot aus dem Model —
     /// nicht live aus `MultibankingStore` — damit Logo/Name, Saldo und Transaktionen
     /// IMMER zum selben Konto gehören (sonst zeigt das offene Dashboard nach einem
@@ -69,7 +71,7 @@ final class DashboardModel: ObservableObject {
 
     init(tab: DashboardTab = .overview,
          transactions: [TransactionsResponse.Transaction] = [],
-         balance: Double = 0,
+         balance: Double? = nil,
          slot: BankSlot? = nil,
          isUnified: Bool = false) {
         self.tab = tab
@@ -82,7 +84,7 @@ final class DashboardModel: ObservableObject {
 
     /// Setzt Bank-Kontext + Daten ATOMAR (ein Objekt-Update). Nutzung beim Öffnen
     /// und bei jedem Slot-Wechsel/Refresh, solange das Panel offen ist.
-    func apply(transactions: [TransactionsResponse.Transaction], balance: Double,
+    func apply(transactions: [TransactionsResponse.Transaction], balance: Double?,
                slot: BankSlot?, isUnified: Bool) {
         self.transactions = transactions
         self.balance = balance

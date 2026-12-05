@@ -180,6 +180,18 @@ final class MehrereSerienJeEmpfaengerTests: XCTestCase {
         }
     }
 
+    /// UX-Audit 30.11.2026: 970 € monatlicher Unterhalt standen unter „Abos".
+    func test_unterhaltIstVerbindlichkeit() throws {
+        let txs = ["2026-09-01", "2026-10-01", "2026-11-01"].map {
+            zahlung($0, 970, an: "Kim Beispiel", zweck: "monatlicher Unterhalt") }
+        XCTAssertEqual(try XCTUnwrap(erkannt(txs).first).defaultTab, .verbindlichkeiten)
+
+        let streaming = ["2026-09-01", "2026-10-01", "2026-11-01"].map {
+            zahlung($0, 12.99, an: "Kim Beispiel", zweck: "Unterhaltung Monatsabo") }
+        XCTAssertNotEqual(try XCTUnwrap(erkannt(streaming).first).defaultTab, .verbindlichkeiten,
+                          "„Unterhaltung“ ist kein Unterhalt")
+    }
+
     func test_dkvUndAlteosSindVersicherungen() {
         XCTAssertEqual(FixedCostsAnalyzer.categoryForMerchant("Dkv Deutsche"), .insurance)
         XCTAssertEqual(FixedCostsAnalyzer.categoryForMerchant("Alteos GmbH"), .insurance)

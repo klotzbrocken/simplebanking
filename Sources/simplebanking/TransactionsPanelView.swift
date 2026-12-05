@@ -2037,11 +2037,14 @@ private struct TransactionsPanelView: View {
             }
             Button(action: { sucheOeffnenOderSchliessen() }) {
                 if ThemeChrome.glyphControls {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15))
-                        .foregroundColor(sucheOffen || vm.isSearchActive
-                                         ? (themed ? Color.themedAccent : Color.accentColor)
-                                         : (themed ? Color.themedControlInk : Color.secondary))
+                    // In Groß ist Platz für die Beschriftung (UX-Audit 30.11.2026).
+                    HStack(spacing: 4) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 15))
+                        if panelIsWide { Text(L10n.t("Suchen", "Search")).font(.system(size: 12)) }
+                    }
+                    .foregroundColor(sucheOffen || vm.isSearchActive
+                                     ? (themed ? Color.themedAccent : Color.accentColor)
+                                     : (themed ? Color.themedControlInk : Color.secondary))
                 } else {
                     BTXTextControl(text: L10n.t("Suche", "Search"),
                                    active: sucheOffen || vm.isSearchActive)
@@ -2057,10 +2060,13 @@ private struct TransactionsPanelView: View {
             // öffnen schließt die andere (siehe `KopfSchichten`).
             Button(action: { filterOeffnenOderSchliessen() }) {
                 if ThemeChrome.glyphControls {
-                    Image(systemName: ThemeChrome.symbol(for: .filter, active: showFilterPills))
-                        .font(.system(size: 15))
-                        .foregroundColor(showFilterPills || vm.activeFilter != .all
-                                         ? (themed ? Color.themedAccent : Color.accentColor) : (themed ? Color.themedControlInk : Color.secondary))
+                    HStack(spacing: 4) {
+                        Image(systemName: ThemeChrome.symbol(for: .filter, active: showFilterPills))
+                            .font(.system(size: 15))
+                        if panelIsWide { Text(L10n.t("Filter", "Filter")).font(.system(size: 12)) }
+                    }
+                    .foregroundColor(showFilterPills || vm.activeFilter != .all
+                                     ? (themed ? Color.themedAccent : Color.accentColor) : (themed ? Color.themedControlInk : Color.secondary))
                 } else {
                     BTXTextControl(text: L10n.t("Filter", "Filter"),
                                    active: showFilterPills || vm.activeFilter != .all)

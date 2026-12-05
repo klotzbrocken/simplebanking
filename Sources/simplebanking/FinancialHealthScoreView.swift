@@ -5,7 +5,7 @@ import SwiftUI
 
 struct FinancialHealthScoreView: View {
     let transactions: [TransactionsResponse.Transaction]
-    let balance: Double
+    let balance: Double?
     var embedded: Bool = false
     /// Wechselt bei Slot-Wechsel/Refresh (Dashboard-`snapshotID`) → erzwingt Neuberechnung
     /// via `.task(id:)`. Default 0 für Standalone-Nutzung (feuert dann nur einmal).
@@ -28,7 +28,7 @@ struct FinancialHealthScoreView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 230)
+                .frame(width: 300)
                 .onChange(of: vm.period) { _ in
                     vm.load(transactions: transactions, balance: balance)
                     resetAnimation()
@@ -73,7 +73,7 @@ struct FinancialHealthScoreView: View {
                              value: formatCurrency(vm.displayed.savings),
                              desc: "Abflüsse zu Spar-/Vorsorgekonten, Teil des Überschusses.")
                 metricColumn(color: Self.liquidColor, title: "Liquide",
-                             value: formatCurrency(vm.displayed.balance),
+                             value: vm.displayed.balanceBekannt ? formatCurrency(vm.displayed.balance) : "–",
                              desc: String(format: "Kontostand – %.1f Mon. Ausgaben.", vm.displayed.bufferMonths))
             }
             .padding(.horizontal)
