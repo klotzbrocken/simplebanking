@@ -135,6 +135,7 @@ struct Seitenleistenansicht: View {
         }
         if store.realSlotCount > 1 {
             zeile(aktiv: vm.unifiedModeEnabled,
+                  kante: true,
                   beschriftung: L10n.t("Alle Konten", "All accounts"),
                   betrag: gesamtsaldo) {
                 Image(systemName: "square.stack.3d.up.fill")
@@ -166,6 +167,7 @@ struct Seitenleistenansicht: View {
 
     private func kontoZeile(_ idx: Int, _ slot: BankSlot, gruppen: [KontoGruppe]) -> some View {
         zeile(aktiv: !vm.unifiedModeEnabled && idx == store.activeIndex,
+              kante: true,
               beschriftung: slot.nickname?.nilIfEmpty ?? slot.displayName,
               betrag: saldo(slot)) {
             kachel(slot)
@@ -377,7 +379,11 @@ struct Seitenleistenansicht: View {
     // MARK: - Zeile
 
     @ViewBuilder
+    /// - Parameter kante: Kontozeilen markieren die Auswahl zusätzlich mit einer schmalen
+    ///   Kante. Konto und Kategorie sind gleichzeitig hinterlegt; die Kante zeigt, zu
+    ///   welchem Konto die Liste gehört (UX-Audit 30.11.2026).
     private func zeile<Symbol: View>(aktiv: Bool,
+                                     kante: Bool = false,
                                      beschriftung: String,
                                      betrag: Double?,
                                      @ViewBuilder symbol: () -> Symbol,
@@ -407,6 +413,14 @@ struct Seitenleistenansicht: View {
                                                        : Color.black.opacity(0.075))
                                 : Color.clear)
             )
+            .overlay(alignment: .leading) {
+                if kante && aktiv {
+                    Capsule()
+                        .fill(themed ? Color.themedAccent : Color.accentColor)
+                        .frame(width: 3)
+                        .padding(.vertical, 4)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

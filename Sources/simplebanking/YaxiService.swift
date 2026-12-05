@@ -54,6 +54,13 @@ enum YaxiService {
     nonisolated(unsafe) static var scaMethodReporter:
         (@Sendable (SCAMethodHint) -> Void)?
 
+    /// Dasselbe für die Überweisungsfenster. Bis 2.4.0 sahen die beim Warten auf eine
+    /// Push-Freigabe nur „Übertrage an Bank…"; ein comdirect-Kunde wusste deshalb
+    /// nicht, dass er in die TAN-App muss (30.11.2026). Task-lokal statt statisch, damit
+    /// sich Überweisung und ein gleichzeitig laufender Assistent nicht gegenseitig den
+    /// Melder wegnehmen.
+    @TaskLocal static var freigabeAnzeige: (@Sendable (SCAMethodHint) -> Void)? = nil
+
     /// Schreibt Zwischenschritte in das Einrichtungsprotokoll.
     ///
     /// Die Freigabe ist der Teil der Einrichtung, der am häufigsten hakt — und
@@ -2288,16 +2295,29 @@ enum YaxiService {
                 return TransferOutcome(ok: false, scaRequired: true, error: nil,
                                        userMessage: Self.freigabeLaeuftText,
                                        mayHaveBeenExecuted: false)
-            case .bankfehler:
+            case .bankfehler(let fehler):
                 // Die Bank hat das Warten mit einem eigenen Fehler beendet. Ihr Text
-                // steht jetzt da statt „Status unklar"; ob die Zahlung noch durchging,
-                // sagt er aber nicht – deshalb wie `.unklar` keine Behauptung dazu.
+                // steht jetzt da statt „Status unklar". Ob die Zahlung noch durchging,
+                // entscheidet dieselbe Regel wie bei jedem anderen Überweisungsfehler:
+                // `canceled` (abgelaufene Freigabe, comdirect nach 10 Minuten) und
+                // `paymentFailed` sind endgültig, alles andere bleibt offen.
                 AppLogger.log("sendTransfer: Bankfehler während der Freigabe, slot=\(slotSnapshot.prefix(8))",
                               category: "YaxiService", level: "WARN")
                 return TransferOutcome(
                     ok: false, scaRequired: false, error: nil,
                     userMessage: Self.scaMeldung(freigabe),
-                    mayHaveBeenExecuted: true)
+                    mayHaveBeenExecuted: Self.transferMayHaveBeenExecuted(fehler))
+            case .freigabeAusgeblieben:
+                // Die Bank meldete bis zuletzt „noch nicht freigegeben". Endgültig ist das
+                // nicht: Eine Freigabe nach unserer letzten Abfrage kann die Zahlung noch
+                // auslösen, solange die Bank sie nicht selbst als abgelaufen meldet. Deshalb
+                // offen und nicht „fehlgeschlagen", sonst lädt die Anzeige zum zweiten
+                // Senden ein (Audit 04.12.2026).
+                AppLogger.log("sendTransfer: Freigabe ausgeblieben, slot=\(slotSnapshot.prefix(8))",
+                              category: "YaxiService", level: "WARN")
+                return TransferOutcome(ok: false, scaRequired: true, error: nil,
+                                       userMessage: Self.freigabeAusgebliebenText,
+                                       mayHaveBeenExecuted: true)
             case .unklar:
                 // Hier stand bisher ebenfalls `mayHaveBeenExecuted: false` — eine
                 // Gewissheit, die die App nicht hat. Es ging bereits etwas an die Bank;
@@ -2818,9 +2838,14 @@ enum YaxiService {
             let meldung = RoutexErrorMapper.userMessage(for: fehler)
             return [meldung.title, meldung.detail ?? meldung.suggestion]
                 .compactMap { $0 }.joined(separator: " ")
+        case .freigabeAusgeblieben: return freigabeAusgebliebenText
         case .erfolg, .abgebrochen, .unklar: return nil
         }
     }
+
+    static let freigabeAusgebliebenText = L10n.t(
+        "Keine Freigabe erhalten: Die Bank hat auf die Bestätigung in deiner Banking- bzw. TAN-App gewartet, sie kam aber nicht. Falls du gerade noch bestätigt hast, prüfe kurz die Umsätze.",
+        "No approval received: the bank waited for confirmation in your banking or TAN app, but none came. If you confirmed just now, check your transactions.")
 
     /// Wer diesen Bankabruf angestoßen hat.
     ///
@@ -2861,6 +2886,9 @@ enum YaxiService {
         /// Der Ablauf brach ab, **nachdem** etwas an die Bank ging. Bei Zahlungen darf
         /// daraus weder ein „fehlgeschlagen" noch ein neuer Versuch werden.
         case unklar
+        /// Bis zum Ende des Wartens meldete die Bank „noch nicht freigegeben". Kein
+        /// `unklar`: Fest steht, dass die Freigabe ausblieb (YAXI, 01.12.2026, comdirect).
+        case freigabeAusgeblieben
         /// Die Bank hat während des Wartens einen eigenen Fehler geschickt. Für
         /// diesen Kontext ist das die endgültige Antwort, siehe `wartenFortsetzen`.
         case bankfehler(RoutexError)
@@ -2874,6 +2902,7 @@ enum YaxiService {
             case .freigabeNoetig: return "freigabe-noetig"
             case .freigabeLaeuftBereits: return "freigabe-laeuft"
             case .unklar: return "unklar"
+            case .freigabeAusgeblieben: return "freigabe-ausgeblieben"
             case .bankfehler: return "bankfehler"
             }
         }
@@ -3022,6 +3051,7 @@ enum YaxiService {
             case .confirmation(let context, let pollingDelaySecs):
                 // Push/Decoupled-Freigabe → Setup-UI auf „Banking-App öffnen…" stellen.
                 scaMethodReporter?(.decoupledApproval(bankhinweis: dialogMsg, verfahren: verfahren))
+                freigabeAnzeige?(.decoupledApproval(bankhinweis: dialogMsg, verfahren: verfahren))
                 if let delay = pollingDelaySecs {
                     // YAXI: pollingDelay set → poll until confirmed
                     AppLogger.log("SCA Confirmation: polling delay=\(delay)s", category: "YaxiService")
@@ -3104,6 +3134,7 @@ enum YaxiService {
                 }
                 // Tipp-TAN/PIN → Setup-UI auf „Code eingeben" stellen (nicht App-Freigabe).
                 scaMethodReporter?(.fieldInput)
+                freigabeAnzeige?(.fieldInput)
                 // Ab hier NUR noch `onMainRunLoop`, kein `MainActor.run`: Während der
                 // Einrichtungsassistent modal läuft, bliebe jeder gewöhnliche Hop bis
                 // zum Abbruch liegen — siehe die Begründung an `onMainRunLoop`.
@@ -3380,6 +3411,12 @@ enum YaxiService {
         await RedirectCoordinator.shared.vergessen(slotId: slotId)
     }
 
+    /// Wie lange auf eine Push-Freigabe gewartet wird. Bis 2.4.0 waren es 180 Runden,
+    /// bei comdirect rund sechs Minuten; deren Freigabe gilt aber zehn (YAXI,
+    /// 02.12.2026). Danach meldet die Bank selbst `canceled`, und erst das ist ein
+    /// sicheres „nicht ausgeführt". Eine Minute Luft für den letzten Abruf.
+    static let freigabeFrist: TimeInterval = 11 * 60
+
     private static func pollConfirmation(
         context: ConfirmationContext,
         delay: TimeInterval,
@@ -3398,7 +3435,13 @@ enum YaxiService {
         var currentDelay = delay
         var consecutiveErrors = 0
         var errorBackoff: TimeInterval = 0
-        for i in 0..<180 {
+        // Endet die Schleife nach einem Fehler, ist der Stand wirklich offen.
+        var zuletztAusstehend = false
+        let frist = Date().addingTimeInterval(freigabeFrist)
+        var runden = 0
+        for i in 0... {
+            guard Date() < frist else { break }
+            runden = i + 1
             let sleepSeconds = max(currentDelay, 1.0) + errorBackoff
             try? await Task.sleep(nanoseconds: UInt64(sleepSeconds * 1_000_000_000))
             if Task.isCancelled { return .unklar }
@@ -3416,6 +3459,7 @@ enum YaxiService {
                     if case .confirmation(let newCtx, let newDelay) = input {
                         let ctxChanged = newCtx != ctx
                         ctx = newCtx
+                        zuletztAusstehend = true
                         currentDelay = newDelay.map { TimeInterval($0) } ?? currentDelay
                         AppLogger.log("SCA poll[\(i)]: still pending ctx=\(ctx.bytes.count)b changed=\(ctxChanged) delay=\(currentDelay)s", category: "YaxiService")
                         // Nicht jede Runde melden — sonst erschlägt das Warten die
@@ -3454,15 +3498,16 @@ enum YaxiService {
                     return .bankfehler(bank)
                 }
                 consecutiveErrors += 1
+                zuletztAusstehend = false
                 errorBackoff = scaBackoffSeconds(forConsecutiveErrors: consecutiveErrors)
                 AppLogger.log("SCA Confirmation poll \(i) error (\(consecutiveErrors) consecutive, next backoff \(errorBackoff)s): \(error.localizedDescription)", category: "YaxiService", level: "WARN")
                 // Höherer Threshold + Backoff schützt gegen 429-Rate-Limit-Bursts.
                 if consecutiveErrors >= scaMaxConsecutiveErrors { return .unklar }
             }
         }
-        setupPhaseReporter?("sca_confirmation_timeout", ["attempts": "180"])
-        AppLogger.log("SCA Confirmation: timeout (180 attempts)", category: "YaxiService", level: "WARN")
-        return .unklar
+        setupPhaseReporter?("sca_confirmation_timeout", ["attempts": String(runden)])
+        AppLogger.log("SCA Confirmation: timeout (\(runden) attempts), zuletzt ausstehend=\(zuletztAusstehend)", category: "YaxiService", level: "WARN")
+        return zuletztAusstehend ? .freigabeAusgeblieben : .unklar
     }
 
     private static func pollRedirect(

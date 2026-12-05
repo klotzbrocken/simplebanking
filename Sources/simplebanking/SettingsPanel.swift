@@ -326,23 +326,15 @@ struct SettingsView: View {
     @State private var themeImportHinweis: (text: String, istFehler: Bool)?
     @State private var logStatusMessage: String = ""
     @State private var logoTapCount: Int = 0
-    @State private var mcpClients: [MCPClientStore.Client] = []
     @State private var sicherungHinweis: String = ""
     @State private var sicherungFehler: Bool = false
     @State private var sicherungZiel: URL? = nil
     @State private var sicherungZweck: PassphraseSheet.Zweck? = nil
     @State private var logoCacheClearStatus: String = ""
-    @State private var mcpConfigCopied: Bool = false
-    @State private var mcpSetupState: MCPSetupState = .idle
-    @State private var claudeCodeCmdCopied: Bool = false
-    @State private var claudeCodeSetupState: MCPSetupState = .idle
     @State private var cliInstalled: Bool = CLIInstaller.isInstalled
     @State private var cliStatusMessage: String = ""
     @State private var cliStatusIsError: Bool = false
 
-    private enum MCPSetupState: Equatable {
-        case idle, success, alreadySet, error(String)
-    }
     @State private var merchantResolutionStatusMessage: String = ""
     @State private var didInitialMerchantRefresh: Bool = false
 
@@ -3660,16 +3652,11 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.08)))
 
-            mcpZugaengeSettings
+            KIVerbindenView()
+
+            mcpUeberweisungsentwuerfe
 
             Divider()
-
-            DisclosureGroup {
-                mcpSettings.padding(.top, 8)
-            } label: {
-                Label(t("Claude Desktop einrichten", "Set up Claude Desktop"), systemImage: "server.rack")
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
-            }
 
             DisclosureGroup {
                 cliSettings.padding(.top, 8)
@@ -3725,138 +3712,6 @@ struct SettingsView: View {
             }
 
             Spacer(minLength: 0)
-        }
-    }
-
-    // MARK: - MCP-Zugänge
-
-    private var mcpZugaengeSettings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SettingsSectionHeader(title: t("Zugänge", "Access"), icon: "key")
-
-            // Die frühere Zusage („Widerrufen wirkt sofort — der nächste Aufruf bekommt
-            // nichts mehr") hielt der Server nicht: Ohne Token vergibt er alle Bereiche,
-            // ein Client kann den widerrufenen Token also einfach weglassen. Das ist so
-            // gewollt — die Bereiche schränken einen Agenten ein, sie sind keine Schranke
-            // gegen den Rechner, der den Server startet. Dann muss hier aber stehen, was
-            // der Widerruf wirklich bewirkt.
-            Text(t(
-                "Jeder Agent bekommt ein eigenes Merkmal mit eigenen Bereichen. Ein widerrufener Zugang macht den Token ungültig; ein Programm auf diesem Rechner kann die Daten aber weiterhin direkt lesen.",
-                "Each agent gets its own token with its own scopes. Revoking makes that token invalid; a program on this Mac can still read the data directly."
-            ))
-            .font(ThemeFonts.body(size: 11))
-            .foregroundColor(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-            if mcpClients.isEmpty {
-                // Der Zustand nach dem Update: Ohne Zugang läuft alles weiter, weil der
-                // Server nur liest. Das gehört gesagt — sonst hält man die leere Liste
-                // für einen Fehler.
-                Label(t(
-                    "Noch kein Zugang vergeben. Claude Desktop und die Kommandozeile arbeiten trotzdem – ohne Zugang aber nur lesend. Ein Zugang lohnt sich, wenn du einem Agenten weniger geben willst als alles – oder Überweisungsentwürfe erlauben.",
-                    "No access granted yet. Claude Desktop and the command line still work – but read-only without one. Grant one when you want to give an agent less than everything, or to allow transfer drafts."
-                ), systemImage: "info.circle")
-                .font(ThemeFonts.body(size: 11))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-
-            ForEach(mcpClients) { client in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: client.aktiv ? "key.fill" : "key.slash")
-                        .foregroundColor(client.aktiv ? .sbGreenStrong : .secondary)
-                        .frame(width: 16)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(client.name)
-                            .font(ThemeFonts.body(size: 13, weight: .medium))
-                        Text(mcpClientBeschreibung(client))
-                            .font(ThemeFonts.body(size: 10.5))
-                            .foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    if client.aktiv {
-                        Button(t("Widerrufen", "Revoke")) {
-                            try? MCPClientStore.widerrufen(id: client.id)
-                            mcpClients = MCPClientStore.laden()
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        Button(t("Entfernen", "Remove")) {
-                            try? MCPClientStore.loeschen(id: client.id)
-                            mcpClients = MCPClientStore.laden()
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundColor(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            Button(t("Zugang anlegen …", "Grant access …")) { mcpZugangAnlegen() }
-                .buttonStyle(.bordered)
-        }
-        .onAppear { mcpClients = MCPClientStore.laden() }
-    }
-
-    private func mcpClientBeschreibung(_ c: MCPClientStore.Client) -> String {
-        if c.widerrufen { return t("widerrufen", "revoked") }
-        if c.abgelaufen { return t("abgelaufen", "expired") }
-        let bereiche = MCPClientStore.Zugangsbereich.allCases
-            .filter { c.bereiche.contains($0) }
-            .map(\.titel)
-            .joined(separator: ", ")
-        guard let ablauf = c.laeuftAbAm else { return bereiche }
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        return bereiche + " · " + t("bis \(f.string(from: ablauf))", "until \(f.string(from: ablauf))")
-    }
-
-    /// Legt einen Zugang an und zeigt das Merkmal **einmal**.
-    ///
-    /// Danach steht nur noch sein Hash in der Registrierung — wiederherstellen kann es
-    /// niemand, auch die App nicht. Deshalb landet es beim Anlegen direkt in der
-    /// Zwischenablage: Wer es abtippt, vertippt sich.
-    @MainActor
-    private func mcpZugangAnlegen() {
-        let frage = NSAlert()
-        frage.messageText = t("Zugang anlegen", "Grant access")
-        frage.informativeText = t(
-            "Ein Name hilft dir später beim Widerrufen – etwa \u{201E}Claude Desktop\u{201C} oder \u{201E}Laptop\u{201C}.",
-            "A name helps you revoke it later – e.g. \u{201E}Claude Desktop\u{201C} or \u{201E}Laptop\u{201C}."
-        )
-        let feld = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        feld.stringValue = "Claude Desktop"
-        frage.accessoryView = feld
-        frage.addButton(withTitle: t("Anlegen", "Grant"))
-        frage.addButton(withTitle: t("Abbrechen", "Cancel"))
-        frage.window.initialFirstResponder = feld
-        guard frage.runModal() == .alertFirstButtonReturn else { return }
-
-        do {
-            let (_, token) = try MCPClientStore.anlegen(
-                name: feld.stringValue,
-                bereiche: Set(MCPClientStore.Zugangsbereich.allCases.filter(\.standardmaessigAn)),
-                gueltigTage: nil)
-            mcpClients = MCPClientStore.laden()
-
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(token, forType: .string)
-
-            let fertig = NSAlert()
-            fertig.messageText = t("Zugang angelegt", "Access granted")
-            fertig.informativeText = t(
-                "Das Merkmal liegt in der Zwischenablage und wird jetzt nicht wieder angezeigt – es ist nirgends gespeichert, nur seine Prüfsumme. Trage es in der Claude-Konfiguration unter \u{201E}env\u{201C} als SIMPLEBANKING_MCP_TOKEN ein.",
-                "The token is on your clipboard and will not be shown again – it is stored nowhere, only its checksum. Add it to the Claude configuration under \u{201E}env\u{201C} as SIMPLEBANKING_MCP_TOKEN."
-            )
-            fertig.addButton(withTitle: "OK")
-            fertig.runModal()
-        } catch {
-            let fehler = NSAlert()
-            fehler.alertStyle = .warning
-            fehler.messageText = t("Zugang konnte nicht angelegt werden", "Could not grant access")
-            fehler.informativeText = error.localizedDescription
-            fehler.addButton(withTitle: "OK")
-            fehler.runModal()
         }
     }
 
@@ -4179,256 +4034,10 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - MCP Settings
+    // MARK: - MCP: Überweisungsentwürfe
 
-    /// Bevorzugt den stabilen Symlink-Pfad (`~/.local/bin/simplebanking-mcp`), der
-    /// App-Moves/Updates übersteht; fällt auf den Bundle-Pfad zurück, falls der
-    /// Symlink (noch) nicht installiert ist.
-    private var mcpCommandPath: String {
-        MCPInstaller.isInstalled
-            ? MCPInstaller.symlinkURL.path
-            : Bundle.main.bundlePath + "/Contents/MacOS/simplebanking-mcp"
-    }
-
-    /// Fertiger `claude mcp add`-Befehl für Claude Code (User-Scope).
-    private var claudeCodeAddCommand: String {
-        "claude mcp add -s user simplebanking \"\(mcpCommandPath)\""
-    }
-
-    private var mcpConfigJSON: String {
-        """
-        {
-          "mcpServers": {
-            "simplebanking": {
-              "command": "\(mcpCommandPath)"
-            }
-          }
-        }
-        """
-    }
-
-    private func autoSetupMCP() {
-        try? MCPInstaller.install()   // stabilen Pfad sicherstellen
-        let configURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
-        let mcpPath = mcpCommandPath
-
-        var config: [String: Any] = [:]
-        var existingData: Data? = nil
-        if let data = try? Data(contentsOf: configURL) {
-            existingData = data
-            if let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                config = parsed
-            }
-        }
-
-        if let existing = (config["mcpServers"] as? [String: Any])?["simplebanking"] as? [String: Any],
-           existing["command"] as? String == mcpPath {
-            mcpSetupState = .alreadySet
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { mcpSetupState = .idle }
-            return
-        }
-
-        if let data = existingData, !data.isEmpty {
-            let backupURL = configURL.deletingLastPathComponent()
-                .appendingPathComponent("claude_desktop_config.backup.json")
-            try? data.write(to: backupURL, options: .atomic)
-        }
-
-        var servers = config["mcpServers"] as? [String: Any] ?? [:]
-        servers["simplebanking"] = ["command": mcpPath]
-        config["mcpServers"] = servers
-
-        guard let data = try? JSONSerialization.data(withJSONObject: config,
-                                                     options: [.prettyPrinted, .sortedKeys]),
-              (try? data.write(to: configURL, options: .atomic)) != nil else {
-            mcpSetupState = .error(t("Schreiben fehlgeschlagen", "Write failed"))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { mcpSetupState = .idle }
-            return
-        }
-        mcpSetupState = .success
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { mcpSetupState = .idle }
-    }
-
-    /// Sucht das `claude`-CLI-Binary an den üblichen Orten (GUI-Apps erben den
-    /// Shell-PATH nicht). Gibt den ersten ausführbaren Treffer zurück.
-    private func locateClaudeBinary() -> String? {
-        let fm = FileManager.default
-        var candidates: [String] = []
-        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
-            for dir in pathEnv.split(separator: ":") {
-                candidates.append("\(dir)/claude")
-            }
-        }
-        let home = fm.homeDirectoryForCurrentUser.path
-        candidates += [
-            "\(home)/.local/bin/claude",
-            "\(home)/.claude/local/claude",
-            "/opt/homebrew/bin/claude",
-            "/usr/local/bin/claude",
-        ]
-        return candidates.first { fm.isExecutableFile(atPath: $0) }
-    }
-
-    /// Best-effort Claude-Code-Einrichtung: `claude mcp add -s user simplebanking <path>`.
-    /// Findet das `claude`-Binary nicht → Fallback: Befehl ins Pasteboard + Hinweis.
-    private func autoSetupClaudeCode() {
-        try? MCPInstaller.install()
-        guard let claude = locateClaudeBinary() else {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(claudeCodeAddCommand, forType: .string)
-            claudeCodeSetupState = .error(t("claude nicht gefunden – Befehl kopiert",
-                                            "claude not found – command copied"))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { claudeCodeSetupState = .idle }
-            return
-        }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: claude)
-        proc.arguments = ["mcp", "add", "-s", "user", "simplebanking", mcpCommandPath]
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-            // Exit 0 = neu angelegt; ein bereits vorhandener Eintrag liefert bei
-            // manchen Versionen != 0 — beides als „eingerichtet" behandeln.
-            claudeCodeSetupState = proc.terminationStatus == 0 ? .success : .alreadySet
-        } catch {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(claudeCodeAddCommand, forType: .string)
-            claudeCodeSetupState = .error(t("Fehlgeschlagen – Befehl kopiert",
-                                            "Failed – command copied"))
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { claudeCodeSetupState = .idle }
-    }
-
-    private var mcpSettings: some View {
+    private var mcpUeberweisungsentwuerfe: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(t(
-                "Der integrierte MCP-Server ermöglicht Claude Desktop direkten Lesezugriff auf deine lokalen Transaktionsdaten – ohne laufende App. Lokaler MCP-Zugriff; Claude kann Inhalte je nach Nutzung weiterverarbeiten.",
-                "The built-in MCP server lets Claude Desktop read your local transaction data directly – no running app required. Local MCP access; Claude may process content depending on usage."
-            ))
-            .font(ThemeFonts.body(size: 12))
-            .foregroundColor(.secondary)
-
-            // MCP ist nicht Claude-exklusiv — die Config (command/args/env) ist
-            // protokoll-kompatibel mit jedem MCP-Client. AnythingLLM ist der bekannteste
-            // Non-Claude-Client; wir erwähnen ihn stellvertretend.
-            Text(t(
-                "Das Protokoll ist offen: die gleiche Config läuft auch mit anderen MCP-Clients wie AnythingLLM oder Cline.",
-                "The protocol is open: the same config works with other MCP clients such as AnythingLLM or Cline."
-            ))
-            .font(ThemeFonts.body(size: 11))
-            .foregroundColor(.secondary)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t(
-                    "Für Claude Desktop: füge dies in ~/Library/Application Support/Claude/claude_desktop_config.json ein. Andere Clients (AnythingLLM u.a.) haben einen eigenen Import-Dialog, nutzen aber dasselbe JSON.",
-                    "For Claude Desktop: add this to ~/Library/Application Support/Claude/claude_desktop_config.json. Other clients (AnythingLLM, etc.) have their own import dialog but use the same JSON."
-                ))
-                .font(ThemeFonts.body(size: 11))
-                .foregroundColor(.secondary)
-
-                Text(mcpConfigJSON)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(.primary.opacity(0.8))
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.primary.opacity(0.05))
-                    .cornerRadius(6)
-            }
-
-            HStack(spacing: 8) {
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(mcpConfigJSON, forType: .string)
-                    mcpConfigCopied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { mcpConfigCopied = false }
-                } label: {
-                    Label(
-                        mcpConfigCopied ? t("Kopiert!", "Copied!") : t("Config kopieren", "Copy config"),
-                        systemImage: mcpConfigCopied ? "checkmark" : "doc.on.doc"
-                    )
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    autoSetupMCP()
-                } label: {
-                    switch mcpSetupState {
-                    case .idle:
-                        Label(t("Automatisch einrichten", "Set up automatically"), systemImage: "sparkles")
-                    case .success:
-                        Label(t("Eingerichtet! Claude neu starten.", "Done! Restart Claude."), systemImage: "checkmark.circle.fill")
-                            .foregroundColor(.sbGreenStrong)
-                    case .alreadySet:
-                        Label(t("Bereits eingerichtet", "Already configured"), systemImage: "checkmark")
-                    case .error(let msg):
-                        Label(msg, systemImage: "xmark.circle")
-                            .foregroundColor(.sbRedStrong)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(mcpSetupState != .idle)
-            }
-
-            Divider().padding(.vertical, 4)
-
-            // ── Claude Code ─────────────────────────────────────────────
-            Text(t("Claude Code (Terminal)", "Claude Code (terminal)"))
-                .font(ThemeFonts.body(size: 12, weight: .medium))
-            Text(t(
-                "Für Claude Code genügt ein Befehl.",
-                "For Claude Code a single command is enough."
-            ))
-            .font(ThemeFonts.body(size: 11))
-            .foregroundColor(.secondary)
-
-            Text(claudeCodeAddCommand)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundColor(.primary.opacity(0.8))
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.05))
-                .cornerRadius(6)
-
-            HStack(spacing: 8) {
-                Spacer()
-                Button {
-                    try? MCPInstaller.install()
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(claudeCodeAddCommand, forType: .string)
-                    claudeCodeCmdCopied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { claudeCodeCmdCopied = false }
-                } label: {
-                    Label(
-                        claudeCodeCmdCopied ? t("Kopiert!", "Copied!") : t("Befehl kopieren", "Copy command"),
-                        systemImage: claudeCodeCmdCopied ? "checkmark" : "doc.on.doc"
-                    )
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    autoSetupClaudeCode()
-                } label: {
-                    switch claudeCodeSetupState {
-                    case .idle:
-                        Label(t("Automatisch einrichten", "Set up automatically"), systemImage: "sparkles")
-                    case .success:
-                        Label(t("Eingerichtet!", "Done!"), systemImage: "checkmark.circle.fill")
-                            .foregroundColor(.sbGreenStrong)
-                    case .alreadySet:
-                        Label(t("Bereits eingerichtet", "Already configured"), systemImage: "checkmark")
-                    case .error(let msg):
-                        Label(msg, systemImage: "xmark.circle")
-                            .foregroundColor(.sbOrangeStrong)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(claudeCodeSetupState != .idle)
-            }
-
-            Divider().padding(.vertical, 4)
-
             Label(t(
                 "Überweisungen löst über MCP niemand aus. Mehr als ein Entwurf geht nicht, und auch der nur mit simplesend-Lizenz, eigens erteiltem Bereich und dem Schalter unten – bestätigen und freigeben musst immer Du.",
                 "Nothing initiates a transfer via MCP. A draft is the most that can happen, and only with a simplesend licence, an explicitly granted scope and the switch below – you always confirm and approve it yourself."
@@ -4447,9 +4056,6 @@ struct SettingsView: View {
             )
             .disabled(!LicenseManager.shared.isLicensedOrDemo)
         }
-        // Stabilen Symlink-Pfad anlegen, sobald der Nutzer den MCP-Bereich öffnet —
-        // so zeigt die angezeigte/kopierte Config direkt auf den beständigen Pfad.
-        .onAppear { try? MCPInstaller.install() }
     }
 
     private func resetApp() {
@@ -4690,7 +4296,7 @@ private struct TabButton: View {
     }
 }
 
-private struct SettingsSectionHeader: View {
+struct SettingsSectionHeader: View {
     let title: String
     let icon: String
 

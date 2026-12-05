@@ -67,6 +67,8 @@ struct TransferSheet: View {
     @State private var purpose: String = ""
     @State private var phase: Phase = .idle
     @State private var bodyError: String? = nil
+    /// Was die Bank zur Freigabe sagt, solange sie auf die TAN-App wartet.
+    @State private var freigabeHinweis: String? = nil
     /// Beim Eintritt in `.confirm` eingefrorenes Quellkonto. Vor dem Bankaufruf wird
     /// geprüft, dass es noch dem aktiven Slot entspricht — verhindert, dass eine unter
     /// Konto A bestätigte Überweisung von Konto B ausgeführt wird (Slot-Wechsel im Hintergrund).
@@ -1634,9 +1636,11 @@ struct TransferSheet: View {
     private var footerSending: some View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            Text(L10n.t("Übertrage an Bank…", "Submitting to bank…"))
-                .font(.system(size: 12))
-                .foregroundColor(.sbTextSecondary)
+            Text(freigabeHinweis ?? L10n.t("Übertrage an Bank…", "Submitting to bank…"))
+                .font(.system(size: 12, weight: freigabeHinweis == nil ? .regular : .medium))
+                .foregroundColor(freigabeHinweis == nil ? .sbTextSecondary : .sbTextPrimary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             // Ohne diesen Knopf blieb nur Warten: Wer die Freigabe in der Banking-App
             // nicht erteilt, sah bis zu einer Viertelstunde „Übertrage an Bank…", und
@@ -1914,18 +1918,32 @@ struct TransferSheet: View {
             }
         }
 
+        let hinweisSetzen = $freigabeHinweis
+        let anzeige: @Sendable (SCAMethodHint) -> Void = { hint in
+            Task { @MainActor in
+                if case .decoupledApproval(let bankhinweis, let verfahren) = hint {
+                    hinweisSetzen.wrappedValue = SetupProgress
+                        .requestingApproval(bankhinweis: bankhinweis, verfahren: verfahren).subtitle
+                } else {
+                    hinweisSetzen.wrappedValue = nil
+                }
+            }
+        }
+        defer { freigabeHinweis = nil }
         do {
-            let outcome = try await YaxiService.sendTransfer(
-                request: request,
-                userId: userId,
-                password: password,
-                requestedExecutionDate: scheduledDate,
-                // Bei einer Terminüberweisung ergibt Echtzeit keinen Sinn — das Datum
-                // bestimmt den Tag, nicht die Sekunde.
-                produkt: (echtzeitErzwingen && scheduledDate == nil)
-                    ? .sepaInstantCreditTransfer
-                    : .defaultSEPACreditTransfer
-            )
+            let outcome = try await YaxiService.$freigabeAnzeige.withValue(anzeige) {
+                try await YaxiService.sendTransfer(
+                    request: request,
+                    userId: userId,
+                    password: password,
+                    requestedExecutionDate: scheduledDate,
+                    // Bei einer Terminüberweisung ergibt Echtzeit keinen Sinn — das Datum
+                    // bestimmt den Tag, nicht die Sekunde.
+                    produkt: (echtzeitErzwingen && scheduledDate == nil)
+                        ? .sepaInstantCreditTransfer
+                        : .defaultSEPACreditTransfer
+                )
+            }
             await MainActor.run {
                 // Hat der Nutzer das Warten beendet, meldet der Dienst einen Fehlschlag —
                 // er hat ja keine Bestätigung bekommen. Das ist aber kein Fehler, und
@@ -1937,7 +1955,9 @@ struct TransferSheet: View {
                     triggerRecipientEmailIfRequested(request: request)
                     onTransferSucceeded?(request)
                 } else if outcome.mayHaveBeenExecuted {
-                    phase = .mayHaveBeenExecuted(outcome.error ?? "")
+                    // Erst der Satz des Dienstes: Er sagt, warum es unklar ist. Bis 2.4.0
+                    // stand hier nur `error`, und das ist beim Warten auf die Freigabe leer.
+                    phase = .mayHaveBeenExecuted(outcome.userMessage ?? outcome.error ?? "")
                 } else {
                     phase = .failed(outcome.userMessage
                                     ?? outcome.error

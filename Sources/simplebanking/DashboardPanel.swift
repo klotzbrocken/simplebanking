@@ -65,7 +65,7 @@ final class DashboardPanel: NSObject, NSWindowDelegate {
     /// Open (or re-focus) the dashboard at `tab`, refreshing the data snapshot.
     func show(tab: DashboardTab,
               transactions: [TransactionsResponse.Transaction],
-              balance: Double,
+              balance: Double?,
               slot: BankSlot?,
               isUnified: Bool) {
         model.apply(transactions: transactions, balance: balance, slot: slot, isUnified: isUnified)
@@ -79,7 +79,7 @@ final class DashboardPanel: NSObject, NSWindowDelegate {
 
     /// Aktualisiert den Daten-/Bank-Snapshot eines bereits geöffneten Dashboards
     /// (z.B. nach einem Slot-Wechsel/Refresh) — Bank, Saldo und Transaktionen atomar.
-    func refresh(transactions: [TransactionsResponse.Transaction], balance: Double,
+    func refresh(transactions: [TransactionsResponse.Transaction], balance: Double?,
                  slot: BankSlot?, isUnified: Bool) {
         guard panel.isVisible else { return }
         model.apply(transactions: transactions, balance: balance, slot: slot, isUnified: isUnified)

@@ -754,55 +754,15 @@ struct InitialSetupExtensionSheet: View {
         autoSetupMCP()
     }
 
-    /// Trägt simplebanking in Claude Desktops MCP-Config ein. Logik analog
-    /// `SettingsPanel.autoSetupMCP` (dort bleibt die User-trigger-Variante).
+    /// Verbindet Claude Desktop mit eigenem Zugang, derselbe Weg wie in den Einstellungen.
+    /// Läuft im Modal: alles synchron, kein `Task` (Modal-Hop-Regel).
     private func autoSetupMCP() {
-        try? MCPInstaller.install()   // stabilen Symlink-Pfad anlegen
-        let configURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
-        let mcpPath = MCPInstaller.isInstalled
-            ? MCPInstaller.symlinkURL.path
-            : Bundle.main.bundlePath + "/Contents/MacOS/simplebanking-mcp"
-
-        var config: [String: Any] = [:]
-        var existingData: Data? = nil
-        if let data = try? Data(contentsOf: configURL) {
-            existingData = data
-            if let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                config = parsed
-            }
+        do {
+            try KIVerbindung.verbinden(.claudeDesktop)
+            mcpStatusMessage = L10n.t("Eingerichtet – Claude Desktop neu starten.",
+                                      "Configured – please restart Claude Desktop.")
+        } catch {
+            mcpStatusMessage = error.localizedDescription
         }
-
-        if let existing = (config["mcpServers"] as? [String: Any])?["simplebanking"] as? [String: Any],
-           existing["command"] as? String == mcpPath {
-            mcpStatusMessage = L10n.t("Bereits eingerichtet.", "Already configured.")
-            return
-        }
-
-        if let data = existingData, !data.isEmpty {
-            let backupURL = configURL.deletingLastPathComponent()
-                .appendingPathComponent("claude_desktop_config.backup.json")
-            try? data.write(to: backupURL, options: .atomic)
-        }
-
-        // Verzeichnis sicherstellen falls Claude Desktop nicht installiert ist
-        try? FileManager.default.createDirectory(
-            at: configURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-
-        var servers = config["mcpServers"] as? [String: Any] ?? [:]
-        servers["simplebanking"] = ["command": mcpPath]
-        config["mcpServers"] = servers
-
-        guard let data = try? JSONSerialization.data(withJSONObject: config,
-                                                     options: [.prettyPrinted, .sortedKeys]),
-              (try? data.write(to: configURL, options: .atomic)) != nil else {
-            mcpStatusMessage = L10n.t("Konnte MCP-Konfiguration nicht schreiben.",
-                                      "Could not write MCP configuration.")
-            return
-        }
-        mcpStatusMessage = L10n.t("Eingerichtet – Claude Desktop neu starten.",
-                                  "Configured – please restart Claude Desktop.")
     }
 }

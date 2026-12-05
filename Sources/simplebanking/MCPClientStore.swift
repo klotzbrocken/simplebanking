@@ -19,6 +19,9 @@ enum MCPClientStore {
         var angelegtAm: Date
         var laeuftAbAm: Date?
         var widerrufen: Bool
+        /// Der Client, für den „Mit KI verbinden" den Zugang angelegt hat (`KIClient.rawValue`).
+        /// nil bei Zugängen, die jemand von Hand eingetragen hat.
+        var app: String? = nil
 
         var abgelaufen: Bool {
             guard let laeuftAbAm else { return false }
@@ -89,7 +92,8 @@ enum MCPClientStore {
                 bereiche: Set((c["scopes"] as? [String] ?? []).compactMap(Zugangsbereich.init(rawValue:))),
                 angelegtAm: (c["createdAt"] as? String).flatMap(iso.date(from:)) ?? Date(),
                 laeuftAbAm: (c["expiresAt"] as? String).flatMap(iso.date(from:)),
-                widerrufen: c["revoked"] as? Bool ?? false
+                widerrufen: c["revoked"] as? Bool ?? false,
+                app: c["app"] as? String
             )
         }
     }
@@ -100,7 +104,8 @@ enum MCPClientStore {
     @discardableResult
     static func anlegen(name: String,
                         bereiche: Set<Zugangsbereich>,
-                        gueltigTage: Int?) throws -> (client: Client, token: String) {
+                        gueltigTage: Int?,
+                        app: String? = nil) throws -> (client: Client, token: String) {
         var zufall = Data(count: 32)
         let ok = zufall.withUnsafeMutableBytes {
             SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!)
@@ -122,7 +127,8 @@ enum MCPClientStore {
             bereiche: bereiche,
             angelegtAm: Date(),
             laeuftAbAm: gueltigTage.map { Date().addingTimeInterval(TimeInterval($0) * 86_400) },
-            widerrufen: false
+            widerrufen: false,
+            app: app
         )
         var alle = laden()
         alle.append(client)
@@ -134,6 +140,15 @@ enum MCPClientStore {
         var alle = laden()
         guard let i = alle.firstIndex(where: { $0.id == id }) else { return }
         alle[i].widerrufen = true
+        try schreiben(alle, neuerHash: [:])
+    }
+
+    /// Bereiche ändern. Merkmal und Client-Konfiguration bleiben, der Server liest die
+    /// Bereiche bei jedem Aufruf neu.
+    static func bereicheSetzen(id: String, bereiche: Set<Zugangsbereich>) throws {
+        var alle = laden()
+        guard let i = alle.firstIndex(where: { $0.id == id }) else { return }
+        alle[i].bereiche = bereiche
         try schreiben(alle, neuerHash: [:])
     }
 
@@ -169,6 +184,7 @@ enum MCPClientStore {
             ]
             if let h = neuerHash[c.id] ?? bestehendeHashes[c.id] { d["tokenHash"] = h }
             if let ablauf = c.laeuftAbAm { d["expiresAt"] = iso.string(from: ablauf) }
+            if let app = c.app { d["app"] = app }
             return d
         }
         let wurzel: [String: Any] = ["version": 1, "clients": eintraege]

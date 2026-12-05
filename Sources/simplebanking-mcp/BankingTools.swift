@@ -22,7 +22,7 @@ struct BankingTools {
             ),
             tool(
                 name: "get_transactions",
-                description: "Returns transactions with optional filters. Amounts are negative for expenses, positive for income.",
+                description: "Returns transactions with optional filters. Amounts are negative for expenses, positive for income. Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
                 properties: [
                     "days":        prop("integer", "How many days back to look (default: 30)"),
                     "account_id":  prop("string",  "Filter by account slot ID (optional)"),
@@ -34,7 +34,7 @@ struct BankingTools {
             ),
             tool(
                 name: "get_spending_summary",
-                description: "Returns expenses grouped by category for a period. Totals are negative (money spent).",
+                description: "Returns expenses grouped by category for a period. Totals are negative (money spent). Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
                 properties: [
                     "days":       prop("integer", "How many days back (default: 30)"),
                     "account_id": prop("string",  "Filter by account slot ID (optional)")
@@ -42,7 +42,7 @@ struct BankingTools {
             ),
             tool(
                 name: "get_monthly_overview",
-                description: "Returns income vs. expenses per calendar month.",
+                description: "Returns income vs. expenses per calendar month. Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
                 properties: [
                     "months":     prop("integer", "How many months back (default: 6)"),
                     "account_id": prop("string",  "Filter by account slot ID (optional)")
@@ -50,10 +50,23 @@ struct BankingTools {
             ),
             tool(
                 name: "get_balance",
-                description: "Returns the calculated balance (sum of all transactions) per account.",
+                description: "Returns the current balance per account as reported by the bank at the app's last refresh (`balance_source: bank`, with `last_refresh`). Only when no bank balance is stored does it fall back to the sum of stored transactions (`balance_source: transactions_sum`), which is usually NOT the real balance – say so.",
                 properties: [
                     "account_id": prop("string", "Filter by account slot ID (optional, returns all accounts if omitted)")
                 ]
+            ),
+            tool(
+                name: "get_overview",
+                description: """
+                One-call financial overview – use it first for broad questions like "how am I \
+                doing?". Returns bank balances per account with their total, income, expenses and \
+                the top spending categories of the current calendar month so far, and the fixed \
+                costs still expected before the next salary (from the app's snapshot, with \
+                `updated_at`). `total_balance` counts bank-reported balances only; accounts \
+                without one are listed in `accounts_without_bank_balance`. Sections the client's access does not cover are left out. \
+                Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.
+                """,
+                properties: [:]
             ),
             tool(
                 name: "get_fixed_costs",
@@ -103,19 +116,28 @@ struct BankingTools {
                     "amount_eur":    prop("number",  "Amount in EUR (>0, max 100,000). Decimal, period as separator."),
                     "remittance":    prop("string",  "Purpose / Verwendungszweck (max 140 chars, optional)"),
                     "end_to_end_id": prop("string",  "End-to-end identifier (max 35 chars, optional)")
-                ]
+                ],
+                nurLesend: false
             ))
         }
         return werkzeuge
     }
 
-    private static func tool(name: String, description: String, properties: [String: Any]) -> [String: Any] {
+    /// `annotations` (MCP 2025-03-26) zeigen Clients, ob ein Werkzeug nur liest; ältere
+    /// Clients übergehen das Feld. Nur `prepare_transfer` schreibt (einen Entwurf).
+    private static func tool(name: String, description: String, properties: [String: Any],
+                             nurLesend: Bool = true) -> [String: Any] {
         [
             "name": name,
             "description": description,
             "inputSchema": [
                 "type": "object",
                 "properties": properties
+            ] as [String: Any],
+            "annotations": [
+                "readOnlyHint": nurLesend,
+                "destructiveHint": false,
+                "openWorldHint": false
             ] as [String: Any]
         ]
     }
@@ -153,6 +175,7 @@ struct BankingTools {
         case "get_spending_summary": return getSpendingSummary(args: args)
         case "get_monthly_overview": return getMonthlyOverview(args: args)
         case "get_balance":          return getBalance(args: args)
+        case "get_overview":         return getOverview()
         case "get_fixed_costs":      return auswertung(args: args, feld: "fixed_costs")
         case "get_subscriptions":    return auswertung(args: args, feld: "subscriptions")
         case "prepare_transfer":
@@ -303,12 +326,19 @@ struct BankingTools {
 
     private static func getSpendingSummary(args: [String: Any]) -> (String, Bool) {
       do {
-        let days      = args["days"]       as? Int    ?? 30
-        let accountId = args["account_id"] as? String
-        let cutoff    = cutoffDate(daysBack: days)
+        let days = args["days"] as? Int ?? 30
+        return (jsonString(try spendingRows(cutoff: cutoffDate(daysBack: days),
+                                            accountId: args["account_id"] as? String)), false)
+      } catch {
+        return errorResult(error)
+      }
+    }
 
-        var conditions = ["betrag < 0", "(datum >= ? OR buchungsdatum >= ?)"]
-        var binds: [BindValue] = [.text(cutoff), .text(cutoff)]
+    private static func spendingRows(cutoff: String, accountId: String?) throws -> [[String: Any]] {
+        // Nur Buchungsdatum, wie die Monatssumme in `get_overview`. Mit `datum OR
+        // buchungsdatum` zählten Randbuchungen in den Kategorien, aber nicht in der Summe.
+        var conditions = ["betrag < 0", "buchungsdatum >= ?"]
+        var binds: [BindValue] = [.text(cutoff)]
 
         if let aid = accountId { conditions.append("slot_id = ?"); binds.append(.text(aid)) }
 
@@ -322,16 +352,11 @@ struct BankingTools {
             ORDER BY total ASC
             """
 
-        let rows = try query(sql: sql, binds: binds) { stmt -> [String: Any] in [
+        return try query(sql: sql, binds: binds) { stmt -> [String: Any] in [
             "category": col(stmt, 0) ?? "Sonstiges",
             "count":    Int(sqlite3_column_int64(stmt, 1)),
             "total":    sqlite3_column_double(stmt, 2)
         ]}
-
-        return (jsonString(rows), false)
-      } catch {
-        return errorResult(error)
-      }
     }
 
     // MARK: - get_monthly_overview
@@ -381,7 +406,13 @@ struct BankingTools {
 
     private static func getBalance(args: [String: Any]) -> (String, Bool) {
       do {
-        let accountId = args["account_id"] as? String
+        return (jsonString(try balanceRows(accountId: args["account_id"] as? String)), false)
+      } catch {
+        return errorResult(error)
+      }
+    }
+
+    private static func balanceRows(accountId: String?) throws -> [[String: Any]] {
 
         // Cached (echte) Salden aus den App-Preferences lesen — über cfprefsd
         // (`UserDefaults(suiteName:)`), NICHT durch direktes Parsen der plist-Datei.
@@ -409,16 +440,19 @@ struct BankingTools {
         if let aid = accountId { conditions.append("slot_id = ?"); binds.append(.text(aid)) }
         let whereClause = conditions.isEmpty ? "" : "WHERE \(conditions.joined(separator: " AND "))"
         let sql = """
-            SELECT slot_id, COUNT(*) as cnt
+            SELECT slot_id, COUNT(*) as cnt, MAX(updated_at) as zuletzt
             FROM transactions
             \(whereClause)
             GROUP BY slot_id
             """
 
-        let dbRows = try query(sql: sql, binds: binds) { stmt -> (String, Int) in
-            (col(stmt, 0) ?? "", Int(sqlite3_column_int64(stmt, 1)))
+        let dbRows = try query(sql: sql, binds: binds) { stmt -> (String, Int, String?) in
+            (col(stmt, 0) ?? "", Int(sqlite3_column_int64(stmt, 1)), col(stmt, 2))
         }
-        let txCounts = Dictionary(uniqueKeysWithValues: dbRows)
+        let txCounts = Dictionary(uniqueKeysWithValues: dbRows.map { ($0.0, $0.1) })
+        // Wann die App zuletzt Buchungen dieses Kontos geschrieben hat: der beste Anhalt
+        // für die Aktualität, den der Server hat. Der Saldo selbst trägt keinen Stempel.
+        let zuletzt = Dictionary(uniqueKeysWithValues: dbRows.map { ($0.0, $0.2) })
 
         // Build result: use cached real balance, fall back to DB sum only if unavailable
         let slotIds: [String]
@@ -445,10 +479,68 @@ struct BankingTools {
                 row["balance_source"] = "transactions_sum"
             }
             row["transaction_count"] = txCounts[sid] ?? 0
+            row["last_refresh"] = (zuletzt[sid] ?? nil) ?? NSNull()
             return row
         }.sorted { ($0["account_id"] as? String ?? "") < ($1["account_id"] as? String ?? "") }
 
-        return (jsonString(rows), false)
+        return rows
+    }
+
+    // MARK: - get_overview
+
+    /// Bündelt, was die Einzelwerkzeuge liefern, für die allgemeine Frage „Wie stehe ich
+    /// da?" — sonst sind es drei Aufrufe. Rechnet nichts Neues: Salden wie `get_balance`,
+    /// Kategorien wie `get_spending_summary`, Fixkosten aus dem Schnappschuss der App.
+    ///
+    /// Das Werkzeug hängt am Bereich `accounts`. Monatszahlen und Fixkosten gehören zu
+    /// `analysis` und kommen nur mit, wenn der Zugang ihn hat: Sonst liefe über die
+    /// Übersicht genau das hinaus, was ein eingeschränkter Zugang nicht sehen soll.
+    private static func getOverview() -> (String, Bool) {
+      do {
+        let konten = try balanceRows(accountId: nil)
+        // Nur Bankensalden zählen. Die Buchungssumme eines Kontos ohne Saldo ist meist
+        // nicht der Kontostand und machte die Summe falsch (Audit 04.12.2026).
+        let ohneSaldo = konten.filter { $0["balance_source"] as? String == "transactions_sum" }
+            .compactMap { $0["account_id"] as? String }
+        let summe = konten.filter { $0["balance_source"] as? String == "bank" }
+            .compactMap { $0["balance"] as? Double }.reduce(0, +)
+        var ergebnis: [String: Any] = [
+            "total_balance": (summe * 100).rounded() / 100,
+            "accounts": konten,
+        ]
+        if !ohneSaldo.isEmpty { ergebnis["accounts_without_bank_balance"] = ohneSaldo }
+
+        if Zugang.befund().bereiche.contains(.auswertung) {
+            let monatsbeginn = monthCutoffDate(monthsBack: 0)
+            let monat = try query(sql: """
+                SELECT SUM(CASE WHEN betrag > 0 THEN betrag ELSE 0 END),
+                       SUM(CASE WHEN betrag < 0 THEN betrag ELSE 0 END)
+                FROM transactions WHERE buchungsdatum >= ?
+                """, binds: [.text(monatsbeginn)]) { stmt -> (Double, Double) in
+                (sqlite3_column_double(stmt, 0), sqlite3_column_double(stmt, 1))
+            }.first ?? (0, 0)
+            ergebnis["this_month"] = [
+                "from": monatsbeginn,
+                "income": monat.0,
+                "expenses": monat.1,
+                "top_categories": Array(try spendingRows(cutoff: monatsbeginn, accountId: nil).prefix(5)),
+            ] as [String: Any]
+
+            // Nur Konten, deren Saldo oben steht: Der Schnappschuss stammt aus dem Modus, in
+            // dem die App zuletzt gerechnet hat, und mischte sonst Demo- und echte Konten.
+            let bekannt = Set(konten.compactMap { $0["account_id"] as? String })
+            ergebnis["fixed_costs"] = (auswertungSlots() ?? [:]).sorted { $0.key < $1.key }
+                .compactMap { slotId, roh -> [String: Any]? in
+                    guard bekannt.contains(slotId), let konto = roh as? [String: Any] else { return nil }
+                    var block: [String: Any] = ["account_id": slotId,
+                                                "updated_at": konto["updated_at"] ?? NSNull()]
+                    for schluessel in ["monthly_total_eur", "open_total_eur", "cycle_end"] {
+                        block[schluessel] = konto[schluessel] ?? NSNull()
+                    }
+                    return block
+                }
+        }
+        return (jsonString(ergebnis), false)
       } catch {
         return errorResult(error)
       }
@@ -605,14 +697,20 @@ struct BankingTools {
             .replacingOccurrences(of: "ü", with: "ue").replacingOccurrences(of: "ß", with: "ss")
     }
 
-    private static func auswertung(args: [String: Any], feld: String) -> (String, Bool) {
+    /// Die Konten aus dem Schnappschuss der App, oder nil, solange es keinen gibt.
+    private static func auswertungSlots() -> [String: Any]? {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("simplebanking", isDirectory: true)
             .appendingPathComponent("auswertung.json")
         guard let url,
               let daten = try? Data(contentsOf: url),
               let wurzel = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
-              let slots = wurzel["slots"] as? [String: Any], !slots.isEmpty else {
+              let slots = wurzel["slots"] as? [String: Any], !slots.isEmpty else { return nil }
+        return slots
+    }
+
+    private static func auswertung(args: [String: Any], feld: String) -> (String, Bool) {
+        guard let slots = auswertungSlots() else {
             return (errorJSON("No analysis available yet. Open the simplebanking app once so it can refresh – the data is computed there, not here."), true)
         }
 

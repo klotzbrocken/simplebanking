@@ -17,11 +17,13 @@ enum MMIPeriod: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Sagt, was gerechnet wird: „Dieser Monat" war ein rollierender Monat und „Max" begann
+    /// am 1. Januar (UX-Audit 30.11.2026).
     var label: String {
         switch self {
-        case .month:   return "Dieser Monat"
-        case .quarter: return "3 Monate"
-        case .max:     return "Max"
+        case .month:   return L10n.t("1 Monat", "1 month")
+        case .quarter: return L10n.t("3 Monate", "3 months")
+        case .max:     return L10n.t("Seit Jahresbeginn", "Year to date")
         }
     }
 
@@ -102,6 +104,9 @@ struct MMIComponents {
     let savings:  Double    // Abflüsse zu Spar-/Vorsorgekonten
     let balance:  Double    // Aktueller Kontostand (Girokonto)
     let periodMonths: Double  // Monate, über die der Burn normiert wird (period.monthsSpan)
+    /// Ohne abgerufenen Kontostand steht `balance` auf 0 und der Score wäre 0,00, genau
+    /// wie bei einem echten Nullsaldo (Audit 04.12.2026). Dann gibt es keinen Score.
+    var balanceBekannt: Bool = true
 
     /// Überschussquote: Anteil des Einkommens, der nicht verbraucht wurde. Kann negativ
     /// sein und wird auf [-1, 1] begrenzt.
@@ -122,7 +127,7 @@ struct MMIComponents {
     /// Ohne erfasste Ausgaben wird der Puffer unendlich und der Score 1,00, ohne dass
     /// irgendetwas gemessen wäre. Und unter knapp einem Monat Daten ist der Monatsbedarf
     /// eine Hochrechnung aus Einzelfällen.
-    var bewertbar: Bool { expenses > 0 && periodMonths >= 0.9 }
+    var bewertbar: Bool { balanceBekannt && expenses > 0 && periodMonths >= 0.9 }
 
     /// Reichweite des Kontostands in Monaten gegen den durchschnittlichen Burn.
     var bufferMonths: Double {
