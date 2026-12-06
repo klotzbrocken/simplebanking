@@ -267,6 +267,8 @@ enum WhatsNewContent {
     /// — dann zeigt der Trigger keine Sheet (still update).
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
+        case "2.5.0":
+            return v250
         case "2.4.0":
             return v240
         case "2.3.0":
@@ -297,6 +299,81 @@ enum WhatsNewContent {
             return nil
         }
     }
+
+    /// 2.5.0. Sieben Einträge, höchstens rund 300 Zeichen. Die MCP-Einzelheiten
+    /// stehen nur im CHANGELOG, sie sind für Entwickler.
+    private static let v250: [WhatsNewItem] = [
+        WhatsNewItem(
+            icon: "checkmark.shield",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Neue Lastschriften melden sich",
+                          "New direct debits speak up"),
+            description: L10n.t(
+                "Bucht jemand zum ersten Mal per Lastschrift ab, kommt eine Mitteilung, samt Frist für die Rückgabe. Ein Klick darauf öffnet die neue Liste \u{201E}Lastschriften\u{201C} mit allen, die abgebucht haben. Nach einem Datenleck meldet \u{201E}Wachsam\u{201C} sechs Monate lang jede Lastschrift.",
+                "The first time someone collects a direct debit from your account, you get a notification, with the deadline to send it back. A click opens the new \u{201C}Direct debits\u{201D} list with everyone who has collected. After a data leak, \u{201C}On alert\u{201D} reports every debit for six months."
+            )
+        ),
+        WhatsNewItem(
+            icon: "sparkles",
+            tint: .sbBlueStrong,
+            title: L10n.t("Mit KI verbinden",
+                          "Connect to AI"),
+            description: L10n.t(
+                "Einstellungen, Erweiterungen verbindet Claude Desktop, Claude Code und Codex mit einem Klick. Jeder Client bekommt einen eigenen Zugang, du siehst, was er lesen darf, und \u{201E}Trennen\u{201C} nimmt ihn wieder weg. Von Hand musst du nichts mehr eintragen.",
+                "Settings, Extensions connects Claude Desktop, Claude Code and Codex in one click. Each client gets its own access, you see what it may read, and \u{201C}Disconnect\u{201D} takes it away again. Nothing to type in by hand any more."
+            )
+        ),
+        WhatsNewItem(
+            icon: "dock.rectangle",
+            tint: .sbBlueStrong,
+            title: L10n.t("Die Umsatzliste hat eine schwebende Leiste",
+                          "The transaction list has a floating bar"),
+            description: L10n.t(
+                "Suche, Filter, Kategorien, Dashboard, Posteingang, Senden und Aktualisieren stehen jetzt in einer Leiste, die unten über der Liste schwebt. Öffnest du Suche oder Filter, wächst sie um eine Zeile nach oben. Im breiten Fenster steht sie senkrecht am rechten Rand.",
+                "Search, filters, categories, dashboard, inbox, send and refresh now sit in one bar floating above the bottom of the list. Open search or filters and it grows by a row. In the wide window it stands upright at the right edge."
+            )
+        ),
+        WhatsNewItem(
+            icon: "paperplane",
+            tint: .sbGreenStrong,
+            title: L10n.t("simplesend sagt, worauf die Bank wartet",
+                          "simplesend says what your bank is waiting for"),
+            description: L10n.t(
+                "Wartet die Bank auf deine Freigabe in der TAN-App, steht das jetzt da, statt nur \u{201E}Übertrage an Bank…\u{201C}. Gewartet wird so lange, wie die Bank die Freigabe offen hält. Läuft sie ab, heißt es klar \u{201E}fehlgeschlagen\u{201C}.",
+                "When your bank waits for approval in its TAN app, simplesend now says so instead of just \u{201C}Sending to bank…\u{201D}. It waits as long as the bank keeps the approval open, and if it runs out, the result clearly reads \u{201C}failed\u{201D}."
+            )
+        ),
+        WhatsNewItem(
+            icon: "calendar",
+            tint: .sbGreenStrong,
+            title: L10n.t("Auswertungen aufgeräumt",
+                          "Reports tidied up"),
+            description: L10n.t(
+                "Die Reiter brechen nicht mehr um, jede Auswertung hat eine Fußleiste. Im Kalender steht die Tageszahl oben links, die Händlerlogos haben daneben Platz und ragen nicht mehr in die nächste Zeile.",
+                "Tabs no longer wrap, every report ends in a footer. In the calendar the day number sits top left, with room beside it for merchant logos, which no longer spill into the next row."
+            )
+        ),
+        WhatsNewItem(
+            icon: "arrow.turn.down.right",
+            tint: .sbBlueStrong,
+            title: L10n.t("Kleine Wege, klarer",
+                          "Shorter paths, clearer words"),
+            description: L10n.t(
+                "Im Flyout führt \u{201E}Umsätze\u{201C} direkt zur Liste. Die Balancebar sagt \u{201E}Bis 15.12. offen · 862 €\u{201C} statt eines Betrags, der wie ein Kontostand aussah. Eine Kante in der Seitenleiste zeigt, zu welchem Konto die Liste gehört. Die Geldgesundheit rechnet mit \u{201E}1 Monat\u{201C}, \u{201E}3 Monate\u{201C} und \u{201E}Seit Jahresbeginn\u{201C}.",
+                "In the flyout, \u{201C}Transactions\u{201D} takes you straight to the list. The balance bar says \u{201C}Due by 15 Dec · €862\u{201D} instead of an amount that looked like a balance. An edge in the sidebar shows which account the list belongs to. Money health uses \u{201C}1 month\u{201D}, \u{201C}3 months\u{201D} and \u{201C}Year to date\u{201D}."
+            )
+        ),
+        WhatsNewItem(
+            icon: "wrench.and.screwdriver",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Behoben",
+                          "Fixed"),
+            description: L10n.t(
+                "Bei mehreren Konten derselben Bank konnte die App beim Öffnen einfrieren. Eine Buchung, deren Text die Bank später änderte, stand doppelt da. Kreditraten mit \u{201E}Rückzahlung\u{201C} im Text fehlten in den Fixkosten, und Unterhalt zählt jetzt als Verbindlichkeit statt als Abo.",
+                "With several accounts at the same bank, the app could freeze on opening. A transaction whose text the bank changed later showed up twice. Loan payments with \u{201C}Rückzahlung\u{201D} in their text were missing from fixed costs, and maintenance payments now count as a liability instead of a subscription."
+            )
+        ),
+    ]
 
     /// 2.4.0. Sieben Einträge, kurz wie seit 2.3.0. Bank-Themen stehen als
     /// Fehlerbehebung bei der Bank, nicht als Geschichte eines Nutzers.

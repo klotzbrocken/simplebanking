@@ -89,7 +89,7 @@ final class WhatsNewInhaltTests: XCTestCase {
     /// Update auf und wird gelesen, nicht studiert. Die älteren Einträge stammen aus der
     /// Zeit davor und bleiben, wie sie sind.
     func test_neueTexteBleibenKurz() throws {
-        for version in ["2.3.0", "2.4.0"] {
+        for version in ["2.3.0", "2.4.0", "2.5.0"] {
             let items = try XCTUnwrap(WhatsNewContent.highlights(for: version))
             XCTAssertFalse(items.isEmpty)
             for item in items {

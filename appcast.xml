@@ -49,6 +49,36 @@
             Gültig für: simplebanking-20260726-100455.dmg (Build 20260726541).
         -->
         <item>
+            <title>2.5.0</title>
+            <pubDate>Sun, 06 Dec 2026 16:15:50 +0100</pubDate>
+            <sparkle:version>20261206847</sparkle:version>
+            <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:informationalUpdate>
+                <sparkle:belowVersion>20260725535</sparkle:belowVersion>
+            </sparkle:informationalUpdate>
+            <enclosure url="https://github.com/klotzbrocken/simplebanking/releases/download/v2.5.0/simplebanking-2.5.0.dmg" length="37537797" type="application/octet-stream" sparkle:edSignature="KdntM+zaZhnmY9BzGKHsyVKWPKvyEVgW3CiusFoNFiwbjbkvp/q9/oS87RMWlBBujCTCuy9urokIP6nKJUDsAw=="/>
+            <link>https://github.com/klotzbrocken/simplebanking/releases/latest</link>
+            <description><![CDATA[
+                <h2>simplebanking 2.5.0</h2>
+                <h3>Neu</h3>
+                <ul>
+                    <li><strong>Neue Lastschriften melden sich.</strong> Bucht jemand zum ersten Mal per Lastschrift ab, kommt eine Mitteilung, samt Frist f&#252;r die R&#252;ckgabe. Ein Klick darauf &#246;ffnet die neue Liste &#8222;Lastschriften&#8220; mit allen, die abgebucht haben. Nach einem Datenleck meldet &#8222;Wachsam&#8220; sechs Monate lang jede Lastschrift.</li>
+                    <li><strong>Mit KI verbinden.</strong> Einstellungen, Erweiterungen verbindet Claude Desktop, Claude Code und Codex mit einem Klick. Jeder Client bekommt einen eigenen Zugang, du siehst, was er lesen darf, und &#8222;Trennen&#8220; nimmt ihn wieder weg.</li>
+                    <li><strong>Die Umsatzliste hat eine schwebende Leiste.</strong> Suche, Filter, Kategorien, Dashboard, Posteingang, Senden und Aktualisieren stehen jetzt in einer Leiste, die unten &#252;ber der Liste schwebt. &#214;ffnest du Suche oder Filter, w&#228;chst sie um eine Zeile nach oben. Im breiten Fenster steht sie senkrecht am rechten Rand.</li>
+                    <li><strong>Auswertungen aufger&#228;umt.</strong> Die Reiter brechen nicht mehr um, jede Auswertung hat eine Fu&#223;leiste. Im Kalender steht die Tageszahl oben links, die H&#228;ndlerlogos haben daneben Platz.</li>
+                    <li><strong>Kleine Wege, klarer.</strong> Im Flyout f&#252;hrt &#8222;Ums&#228;tze&#8220; direkt zur Liste. Die Balancebar sagt &#8222;Bis 15.12. offen &#183; 862 &#8364;&#8220; statt eines Betrags, der wie ein Kontostand aussah. Eine Kante in der Seitenleiste zeigt, zu welchem Konto die Liste geh&#246;rt.</li>
+                </ul>
+                <h3>Behoben</h3>
+                <ul>
+                    <li><strong>simplesend sagt, worauf die Bank wartet.</strong> Wartet die Bank auf deine Freigabe in der TAN-App, steht das jetzt da. Gewartet wird so lange, wie die Bank die Freigabe offen h&#228;lt. L&#228;uft sie ab, hei&#223;t es klar &#8222;fehlgeschlagen&#8220;.</li>
+                    <li><strong>Einfrieren beim &#214;ffnen.</strong> Bei mehreren Konten derselben Bank konnte die App beim &#214;ffnen einfrieren.</li>
+                    <li><strong>Doppelte Buchung.</strong> Eine Buchung, deren Text die Bank sp&#228;ter &#228;nderte, stand doppelt in der Liste und z&#228;hlte doppelt in den Auswertungen.</li>
+                    <li><strong>Kreditraten und Unterhalt.</strong> Kreditraten mit &#8222;R&#252;ckzahlung&#8220; im Text fehlten in den Fixkosten. Unterhalt z&#228;hlt jetzt als Verbindlichkeit statt als Abo.</li>
+                </ul>
+            ]]></description>
+        </item>
+        <item>
             <title>2.4.0</title>
             <pubDate>Sat, 28 Nov 2026 06:01:22 +0100</pubDate>
             <sparkle:version>20261128836</sparkle:version>
