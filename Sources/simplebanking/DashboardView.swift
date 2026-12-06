@@ -8,6 +8,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     case calendar       // Ausgaben-Heatmap
     case moneyAge       // Geld-Alter
     case rules          // Regeln & Zuordnungen
+    case lastschriften  // Wer darf bei mir abbuchen (Lastschrift-Wächter)
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .calendar:      return "Kalender"
         case .moneyAge:      return "Geld-Alter"
         case .rules:         return "Regeln"
+        case .lastschriften: return L10n.t("Lastschriften", "Direct debits")
         }
     }
 
@@ -28,6 +30,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .calendar:      return "calendar"
         case .moneyAge:      return "hourglass"
         case .rules:         return "slider.horizontal.3"
+        case .lastschriften: return "checkmark.shield"
         }
     }
 }
@@ -151,7 +154,7 @@ struct DashboardView: View {
             }
             .font(ThemeFonts.body(size: 11))
             .foregroundColor(.secondary)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 6)
         }
     }
@@ -195,9 +198,12 @@ struct DashboardView: View {
                         HStack(spacing: 6) {
                             Image(systemName: tab.icon).font(.system(size: 12))
                             Text(tab.label).font(.system(size: 13, weight: active ? .semibold : .regular))
+                                .lineLimit(1)
                         }
+                        // Reiter brechen nie um; wird es eng, kürzt sich der Kontoname davor.
+                        .fixedSize()
                         .foregroundColor(active ? .primary : .secondary)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .fill(active ? Color.cardBackground : Color.clear)
@@ -218,8 +224,6 @@ struct DashboardView: View {
 
             Divider()
             }
-
-            umbuchungshinweis
 
             Group {
                 switch model.tab {
@@ -247,9 +251,17 @@ struct DashboardView: View {
                     MoneyAgeSheet(transactions: model.auswertbareTransaktionen, embedded: true)
                 case .rules:
                     RulesManagerView(embedded: true, transactions: model.transactions)
+                case .lastschriften:
+                    LastschriftenView(transactions: model.transactions)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Fußleiste: Der Inhalt endet an einer Kante statt am Fensterrand.
+            Divider()
+            umbuchungshinweis
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .background(Color.sbInputTint)
         }
         .background(Color.panelBackground)
     }

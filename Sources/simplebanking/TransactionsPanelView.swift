@@ -1659,37 +1659,11 @@ private struct TransactionsPanelView: View {
         return BalanceWash.colors(level: level, style: style, dark: activeColorScheme == .dark).balance
     }
 
-    /// Fenster-Chrome (ersetzt die NSToolbar): Refresh · Pin · Einstellungen, oben
-    /// rechts im Titelleisten-Streifen auf der Money-Heat.
+    /// Titelleiste rechts: nur noch der Demo-Hinweis. Alle Aktionen stehen seit
+    /// Dezember 2026 in der Bedienleiste (`bedienleiste`).
+    @ViewBuilder
     private var headerControls: some View {
-        HStack(spacing: 15) {
-            if demoMode { DemoBadge() }
-            Button { Task { await onRefresh() } } label: {
-                Image(systemName: ThemeChrome.symbol(for: .refresh))
-            }
-            .beschriftet(L10n.t("Aktualisieren", "Refresh"),
-                         hinweis: L10n.t("Aktuelles Konto aktualisieren", "Refresh current account"))
-            Button {
-                onTogglePin?()
-                isPinnedLocal.toggle()
-            } label: {
-                Image(systemName: ThemeChrome.symbol(for: .pin, active: isPinnedLocal))
-                    .foregroundColor(isPinnedLocal ? Color.themeAccent : .secondary)
-            }
-            .beschriftet(L10n.t("Oben halten", "Keep on top"), aktiv: isPinnedLocal)
-            Button { onSettings?() } label: {
-                Image(systemName: ThemeChrome.symbol(for: .settings))
-            }
-            .beschriftet(L10n.t("Einstellungen", "Settings"))
-        }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundColor(themed ? Color.themedControlInk : Color.secondary)
-        .buttonStyle(.plain)
-        // Solange das Suchfeld dauerhaft im Kopf stand, nahm es den Tastaturfokus. Seit es
-        // eingeklappt ist, fällt der Fokus auf den ersten Knopf hier — und macOS zeichnet
-        // einen Ring um „Aktualisieren", der wie ein Rahmen aussieht. Die Knöpfe bleiben
-        // per Tastatur erreichbar, sie zeigen es nur nicht mehr an.
-        .focusEffectDisabled()
+        if demoMode { DemoBadge() }
     }
 
     /// Knopf links in der Titelleiste: Seitenleiste ein- und ausblenden.
@@ -2026,90 +2000,334 @@ private struct TransactionsPanelView: View {
         }
     }
 
-    /// Lupe, Filter, Kategorien, Sparen — rechts in der Zeile der Kontoauswahl.
-    private var steuerIcons: some View {
-        HStack(spacing: 8) {
-            // Icons
-            if vm.isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.8)
-            }
-            Button(action: { sucheOeffnenOderSchliessen() }) {
-                if ThemeChrome.glyphControls {
-                    // In Groß ist Platz für die Beschriftung (UX-Audit 30.11.2026).
-                    HStack(spacing: 4) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 15))
-                        if panelIsWide { Text(L10n.t("Suchen", "Search")).font(.system(size: 12)) }
-                    }
-                    .foregroundColor(sucheOffen || vm.isSearchActive
-                                     ? (themed ? Color.themedAccent : Color.accentColor)
-                                     : (themed ? Color.themedControlInk : Color.secondary))
-                } else {
-                    BTXTextControl(text: L10n.t("Suche", "Search"),
-                                   active: sucheOffen || vm.isSearchActive)
+    /// Schmal: Pillen brechen um statt seitlich zu scrollen. Seitliches Scrollen geht mit
+    /// einem Mausrad nicht, die hinteren Pillen blieben unerreichbar (gemeldet 06.12.2026).
+    private var filterPillsUmbruch: some View {
+        Umbruchreihe(abstand: 6) {
+            ForEach(TxFilter.allCases.filter { $0 != .all }, id: \.self) { filter in
+                FilterPill(filter: filter, active: vm.activeFilter == filter) {
+                    vm.activeFilter = (vm.activeFilter == filter) ? .all : filter
                 }
-            }
-            .buttonStyle(PlainButtonStyle())
-            .beschriftet(L10n.t("Suche", "Search"),
-                         hinweis: sucheOffen
-                             ? L10n.t("Suche schließen", "Close search")
-                             : L10n.t("Suchen", "Search"),
-                         aktiv: sucheOffen || vm.isSearchActive)
-            // Suche und Filter sind zwei Schichten am selben Platz — die eine zu
-            // öffnen schließt die andere (siehe `KopfSchichten`).
-            Button(action: { filterOeffnenOderSchliessen() }) {
-                if ThemeChrome.glyphControls {
-                    HStack(spacing: 4) {
-                        Image(systemName: ThemeChrome.symbol(for: .filter, active: showFilterPills))
-                            .font(.system(size: 15))
-                        if panelIsWide { Text(L10n.t("Filter", "Filter")).font(.system(size: 12)) }
-                    }
-                    .foregroundColor(showFilterPills || vm.activeFilter != .all
-                                     ? (themed ? Color.themedAccent : Color.accentColor) : (themed ? Color.themedControlInk : Color.secondary))
-                } else {
-                    BTXTextControl(text: L10n.t("Filter", "Filter"),
-                                   active: showFilterPills || vm.activeFilter != .all)
-                }
-            }
-            .buttonStyle(PlainButtonStyle())
-            .beschriftet(L10n.t("Filter", "Filter"),
-                         hinweis: showFilterPills
-                             ? L10n.t("Filter ausblenden", "Hide filters")
-                             : L10n.t("Filter einblenden", "Show filters"),
-                         aktiv: showFilterPills || vm.activeFilter != .all)
-            Button(action: { showCategories.toggle() }) {
-                if ThemeChrome.glyphControls {
-                    Image(systemName: ThemeChrome.symbol(for: .categories, active: showCategories))
-                        .font(.system(size: 14))
-                        .foregroundColor(showCategories ? (themed ? Color.themedAccent : Color.accentColor) : (themed ? Color.themedControlInk : Color.secondary))
-                } else {
-                    BTXTextControl(text: L10n.t("Kat.", "Cat."), active: showCategories)
-                }
-            }
-            .buttonStyle(PlainButtonStyle())
-            .beschriftet(L10n.t("Kategorien", "Categories"),
-                         hinweis: showCategories
-                             ? L10n.t("Kategorien ausblenden", "Hide categories")
-                             : L10n.t("Kategorien anzeigen", "Show categories"),
-                         aktiv: showCategories)
-            if !vm.isUnifiedMode && !receiptActive && multibankingStore.activeSlot?.isPayPal != true {
-                Button(action: { toggleRoundupView() }) {
-                    if ThemeChrome.glyphControls {
-                        Image(systemName: ThemeChrome.symbol(for: .savings, active: roundupView.isActive))
-                            .font(.system(size: 15))
-                            .foregroundColor(roundupView.isActive ? (themed ? Color.themedAccent : Color.roundupAccent) : (themed ? Color.themedControlInk : Color.secondary))
-                    } else {
-                        BTXTextControl(text: L10n.t("Sparen", "Save"), active: roundupView.isActive)
-                    }
-                }
-                .buttonStyle(PlainButtonStyle())
-                .beschriftet(L10n.t("Aufrunden", "Round up"),
-                             hinweis: L10n.t("Aufrunden-Ansicht – Beträge aufgerundet anzeigen (aktiviert Aufrunden für dieses Konto)",
-                                             "Round-up view – show amounts rounded up (enables round-up for this account)"),
-                             aktiv: roundupView.isActive)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+    }
+
+    /// Breit: die Schnellfilter als scrollbare Reihe unter den Konten.
+    private var filterPillsReihe: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(TxFilter.allCases.filter { $0 != .all }, id: \.self) { filter in
+                        FilterPill(filter: filter, active: vm.activeFilter == filter) {
+                            vm.activeFilter = (vm.activeFilter == filter) ? .all : filter
+                        }
+                        .id(filter)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .mask(
+                LinearGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.04),
+                        .init(color: .black, location: 0.96),
+                        .init(color: .clear, location: 1.0)
+                    ]),
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .onChange(of: vm.activeFilter) { newFilter in
+                guard newFilter != .all else { return }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    proxy.scrollTo(newFilter, anchor: .center)
+                }
+            }
+    }
+    }
+
+    // MARK: - Bedienleiste (Vorschlag C, 06.12.2026)
+    //
+    // Alle Aktionen in einer Leiste. Schmal schwebt sie unten über der Liste, breit steht
+    // sie senkrecht am rechten Rand. Titelleiste, Symbolzeile unter dem Saldo und Footer
+    // entfallen.
+    //
+    // shortcut: Die Leiste zeigt auch im BTX-Theme Symbole statt Textkommandos; „SUCHE",
+    // „FILTER" … passen weder in 44 pt Breite noch zu acht in 348 pt. Ändern, wenn das
+    // BTX-Theme eigene Kurzwörter bekommt.
+
+    static let leistenBreite: CGFloat = 44
+
+    /// Suche, Filter, Kategorien ergeben im Sparmodus und auf Belegkonten keinen Sinn.
+    private var listenSteuerungSichtbar: Bool { !roundupView.isActive && !receiptActive }
+
+    private var aufrundenMoeglich: Bool {
+        !vm.isUnifiedMode && !receiptActive && multibankingStore.activeSlot?.isPayPal != true
+    }
+
+    private func leistenKnopf(_ symbol: String, _ titel: String, hinweis: String? = nil,
+                              aktiv: Bool = false, aktivFarbe: Color? = nil,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15))
+                .foregroundColor(aktiv ? (aktivFarbe ?? (themed ? Color.themedAccent : Color.accentColor))
+                                       : (themed ? Color.themedControlInk : Color.secondary))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .beschriftet(titel, hinweis: hinweis, aktiv: aktiv)
+    }
+
+    @ViewBuilder
+    private func leistenGruppeListe(mitAufrunden: Bool) -> some View {
+        if listenSteuerungSichtbar {
+            leistenKnopf("magnifyingglass", L10n.t("Suche", "Search"),
+                         hinweis: sucheOffen ? L10n.t("Suche schließen", "Close search") : nil,
+                         aktiv: sucheOffen || vm.isSearchActive) { sucheOeffnenOderSchliessen() }
+            leistenKnopf(ThemeChrome.symbol(for: .filter, active: showFilterPills), L10n.t("Filter", "Filter"),
+                         hinweis: showFilterPills ? L10n.t("Filter ausblenden", "Hide filters")
+                                                  : L10n.t("Filter einblenden", "Show filters"),
+                         aktiv: showFilterPills || vm.activeFilter != .all) { filterOeffnenOderSchliessen() }
+            leistenKnopf(ThemeChrome.symbol(for: .categories, active: showCategories), L10n.t("Kategorien", "Categories"),
+                         hinweis: showCategories ? L10n.t("Kategorien ausblenden", "Hide categories")
+                                                 : L10n.t("Kategorien anzeigen", "Show categories"),
+                         aktiv: showCategories) { showCategories.toggle() }
+        }
+        if mitAufrunden && aufrundenMoeglich {
+            leistenKnopf(ThemeChrome.symbol(for: .savings, active: roundupView.isActive),
+                         L10n.t("Aufrunden", "Round up"),
+                         hinweis: L10n.t("Aufrunden-Ansicht – Beträge aufgerundet anzeigen (aktiviert Aufrunden für dieses Konto)",
+                                         "Round-up view – show amounts rounded up (enables round-up for this account)"),
+                         aktiv: roundupView.isActive,
+                         aktivFarbe: themed ? Color.themedAccent : Color.roundupAccent) { toggleRoundupView() }
+        }
+    }
+
+    @ViewBuilder
+    private var leistenGruppeWege: some View {
+        // Mit Seitenleiste geht die Auswertung daneben auf, sonst als Fenster.
+        // Die Entscheidung fällt genau hier, siehe `Seitenleiste.auswertungsPlatz`.
+        leistenKnopf(ThemeChrome.symbol(for: .dashboard), L10n.t("Dashboard", "Dashboard")) {
+            switch Seitenleiste.auswertungsPlatz(seitenleisteOffen: seitenleisteOffen,
+                                                 ansicht: .auswertung(.overview)) {
+            case .eingebettet(let reiter): hauptansicht = .auswertung(reiter)
+            case .eigenesFenster(let reiter): onOpenDashboard?(reiter)
+            case .keiner: break
+            }
+        }
+        if attentionInboxEnabled {
+            Button(action: {
+                recomputeAttentionInbox()
+                showAttentionInbox = true
+            }) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: attentionCards.isEmpty ? "bell" : "bell.fill")
+                        .font(.system(size: 15))
+                        .foregroundColor(attentionCards.isEmpty
+                                         ? (themed ? Color.themedControlInk : Color.secondary)
+                                         : (themed ? Color.themedInk : Color.primary))
+                        .frame(width: 28, height: 28)
+                    if !attentionCards.isEmpty {
+                        ZStack {
+                            Circle().fill(Color.sbOrangeStrong).frame(width: 14, height: 14)
+                            Text("\(min(attentionCards.count, 9))")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                        .offset(x: 2, y: -1)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .beschriftet(L10n.t("Posteingang", "Attention Inbox"),
+                         wert: attentionCards.isEmpty
+                             ? ""
+                             : L10n.t("\(attentionCards.count) offen", "\(attentionCards.count) open"))
+        }
+    }
+
+    /// Senden steht rechts neben dem Trenner, vor Aktualisieren (gewünscht 06.12.2026).
+    @ViewBuilder
+    private var sendenKnopf: some View {
+        // Nur für Slots, von denen überhaupt überwiesen werden kann.
+        if simplesendVisible, slotSupportsTransfer {
+            leistenKnopf(ThemeChrome.symbol(for: .send), L10n.t("simplesend: Geld senden", "simplesend: Send Money")) {
+                // Mit Seitenleiste bleibt das Senden im Fenster, wie die Auswertung auch.
+                if seitenleisteOffen {
+                    vorlageFuerForm = nil
+                    hauptansicht = .senden(.ueberweisung)
+                } else {
+                    NotificationCenter.default.post(
+                        name: Notification.Name("simplebanking.openTransferSheet"), object: nil)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var aktualisierenKnopf: some View {
+        if vm.isLoading {
+            ProgressView().controlSize(.small).frame(width: 28, height: 28)
+        } else {
+            leistenKnopf(ThemeChrome.symbol(for: .refresh), L10n.t("Aktualisieren", "Refresh"),
+                         hinweis: L10n.t("Aktuelles Konto aktualisieren", "Refresh current account")) {
+                Task { await onRefresh() }
+            }
+        }
+    }
+
+    private var obenHaltenKnopf: some View {
+        leistenKnopf(ThemeChrome.symbol(for: .pin, active: isPinnedLocal), L10n.t("Oben halten", "Keep on top"),
+                     aktiv: isPinnedLocal) {
+            onTogglePin?()
+            isPinnedLocal.toggle()
+        }
+    }
+
+    private var einstellungenKnopf: some View {
+        leistenKnopf(ThemeChrome.symbol(for: .settings), L10n.t("Einstellungen", "Settings")) { onSettings?() }
+    }
+
+    /// Mehr-Menü. Schmal stehen Aufrunden, Oben halten und Einstellungen mit drin, breit
+    /// haben sie eigene Knöpfe in der Leiste.
+    private func mehrMenue(kompakt: Bool) -> some View {
+        Menu {
+            if kompakt {
+                if aufrundenMoeglich {
+                    Toggle(isOn: Binding(get: { roundupView.isActive }, set: { _ in toggleRoundupView() })) {
+                        Label(L10n.t("Aufrunden-Ansicht", "Round-up view"),
+                              systemImage: ThemeChrome.symbol(for: .savings))
+                    }
+                }
+                Toggle(isOn: Binding(get: { isPinnedLocal }, set: { _ in
+                    onTogglePin?()
+                    isPinnedLocal.toggle()
+                })) {
+                    Label(L10n.t("Oben halten", "Keep on top"), systemImage: ThemeChrome.symbol(for: .pin))
+                }
+                Button(action: { onSettings?() }) {
+                    Label(L10n.t("Einstellungen …", "Settings …"), systemImage: ThemeChrome.symbol(for: .settings))
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                Divider()
+            }
+            Button(action: { markAllTransactionsRead() }) {
+                Label(L10n.t("Alle als gelesen markieren", "Mark all as read"), systemImage: "checkmark.circle")
+            }
+            .disabled(!hasAnyUnreadTransaction)
+
+            Menu {
+                Button(L10n.t("Als CSV exportieren", "Export as CSV")) {
+                    exportTransactionsCSV(vm.transactions)
+                }
+                Button(L10n.t("Als OFX exportieren", "Export as OFX")) {
+                    exportTransactionsOFX(vm.transactions)
+                }
+                Divider()
+                let months: [ReportMonth] = [.current, .current.previous, .current.previous.previous]
+                ForEach(Array(months.enumerated()), id: \.offset) { _, month in
+                    let label = "simple.report (\(String(format: "%02d", month.month)).\(String(month.year).suffix(2)))"
+                    Button(label) {
+                        exportSimpleReport(month: month)
+                    }
+                }
+            } label: {
+                Label(L10n.t("Exportieren", "Export"), systemImage: "square.and.arrow.up")
+            }
+
+            Divider()
+
+            Button(action: {
+                if let url = URL(string: "https://ko-fi.com/N4N11K1NC") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                Label(L10n.t("Projekt unterstützen", "Support the project"), systemImage: "cup.and.saucer")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 15))
+                .foregroundColor(themed ? Color.themedControlInk : Color.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 28, height: 28)
+        // Menu-Item-Icons monochrom statt Accent-Blau. Der Tint überstimmt
+        // auch die Label-Farbe — im Dark-Mode wäre `.primary` Weiß und
+        // damit auf der hellen BTX-Fläche unlesbar; Themes tinten in Ink.
+        .tint(themed ? Color.themedInk : .primary)
+        .beschriftet(L10n.t("Mehr", "More"))
+    }
+
+    /// Schmal: unten mittig, 12 pt vom Rand. Ist Suche oder Filter offen, wächst sie um
+    /// eine Zeile nach oben und spannt sich über die Fensterbreite.
+    private var schwebendeLeiste: some View {
+        let sucheZeigen = sucheOffen && listenSteuerungSichtbar
+        let filterZeigen = !sucheZeigen && showFilterPills && listenSteuerungSichtbar
+        let erweitert = sucheZeigen || filterZeigen
+        return VStack(spacing: 6) {
+            if sucheZeigen {
+                sucheZeile.padding(.horizontal, 4)
+            } else if filterZeigen {
+                filterPillsUmbruch
+            }
+            HStack(spacing: 2) {
+                leistenGruppeListe(mitAufrunden: false)
+                if listenSteuerungSichtbar { Divider().frame(height: 18).padding(.horizontal, 4) }
+                leistenGruppeWege
+                Divider().frame(height: 18).padding(.horizontal, 4)
+                sendenKnopf
+                aktualisierenKnopf
+                mehrMenue(kompakt: true)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: erweitert ? .infinity : nil)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.regularMaterial)
+                .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+        .focusEffectDisabled()
+        .animation(.easeOut(duration: 0.2), value: erweitert)
+    }
+
+    /// Breit: rechter Fensterrand, volle Höhe, 44 pt, grau abgesetzt. Mehr ganz unten.
+    private var senkrechteLeiste: some View {
+        VStack(spacing: 6) {
+            leistenGruppeListe(mitAufrunden: true)
+            if listenSteuerungSichtbar || aufrundenMoeglich {
+                Divider().frame(width: 20).padding(.vertical, 4)
+            }
+            leistenGruppeWege
+            Divider().frame(width: 20).padding(.vertical, 4)
+            sendenKnopf
+            aktualisierenKnopf
+            obenHaltenKnopf
+            einstellungenKnopf
+            Spacer(minLength: 0)
+            mehrMenue(kompakt: false)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(width: Self.leistenBreite)
+        .frame(maxHeight: .infinity)
+        .background(Color.primary.opacity(0.04).ignoresSafeArea(.container, edges: .top))
+        .focusEffectDisabled()
     }
 
     private var accountDotsBar: some View {
@@ -2278,20 +2496,18 @@ private struct TransactionsPanelView: View {
             // Symbole rechts. Vorher standen sie untereinander — zwei Zeilen für zwei
             // Handvoll Punkte Inhalt. Im Sparmode und auf eBon-Slots entfallen die
             // Symbole (bank-spezifische Suche/Filter/Kategorien sind dort ohne Sinn).
-            if multibankingStore.slots.count > 1 || (!roundupView.isActive && !receiptActive) {
+            // Seit Dezember 2026 nur noch die Konten: Suche, Filter und der Rest stehen in
+            // der Bedienleiste.
+            if seitenleisteOffen || multibankingStore.slots.count > 1 {
                 HStack(spacing: 8) {
                     // Mit Seitenleiste stehen die Konten links; an ihrer Stelle steht,
                     // welches Konto und welcher Filter gerade gelten.
                     if seitenleisteOffen {
                         umsatzTitel
-                    } else if multibankingStore.slots.count > 1 {
-                        accountDotsBar
                     } else {
-                        Spacer(minLength: 0)
+                        accountDotsBar
                     }
-                    if !roundupView.isActive && !receiptActive {
-                        steuerIcons
-                    }
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
@@ -2300,7 +2516,8 @@ private struct TransactionsPanelView: View {
 
             // Die Suche klappt darunter auf — dieselbe Stelle und dieselbe Höhe wie die
             // Filterpillen, mit denen sie sich abwechselt.
-            if sucheOffen && !roundupView.isActive && !receiptActive {
+            // Schmal wächst stattdessen die schwebende Leiste um diese Zeile.
+            if panelIsWide && sucheOffen && listenSteuerungSichtbar {
                 sucheZeile
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
@@ -2312,38 +2529,8 @@ private struct TransactionsPanelView: View {
             // auf `.all`, der „Alle"-Slot spart einen sichtbaren Pill ein. Edge-Fade an beiden
             // Seiten signalisiert dass die Reihe scrollbar ist; ScrollViewReader scrollt den
             // aktiven Pill automatisch in die Mitte sobald er aktiviert wird.
-            if showFilterPills && !roundupView.isActive {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(TxFilter.allCases.filter { $0 != .all }, id: \.self) { filter in
-                                FilterPill(filter: filter, active: vm.activeFilter == filter) {
-                                    vm.activeFilter = (vm.activeFilter == filter) ? .all : filter
-                                }
-                                .id(filter)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .mask(
-                        LinearGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.04),
-                                .init(color: .black, location: 0.96),
-                                .init(color: .clear, location: 1.0)
-                            ]),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .onChange(of: vm.activeFilter) { newFilter in
-                        guard newFilter != .all else { return }
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            proxy.scrollTo(newFilter, anchor: .center)
-                        }
-                    }
-                }
+            if panelIsWide && showFilterPills && !roundupView.isActive {
+                filterPillsReihe
                 .padding(.bottom, 10)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -2755,7 +2942,8 @@ private struct TransactionsPanelView: View {
                     }
                     .id(vm.page) // Erzwingt komplette Neuzeichnung der Liste pro Seite
                     .padding(.horizontal, 6)
-                    .padding(.bottom, 8)
+                    // Schmal schwebt die Bedienleiste über dem Listenende.
+                    .padding(.bottom, panelIsWide ? 8 : 64)
                 }
                 .coordinateSpace(name: "transactionsScroll")
                 .offset(y: pullListOffset)
@@ -2797,183 +2985,10 @@ private struct TransactionsPanelView: View {
             
             Spacer(minLength: 0)
 
-            // Footer — schmal. Icons linksbündig, „Mehr ▾" ganz rechts.
-            HStack(spacing: 16) {
-                if !infiniteScrollEnabled && vm.page > 0 {
-                    Button(action: { vm.prevPage() }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 12, weight: .medium))
-                            Text("Neuere")
-                                .font(.system(size: 14))
-                        }
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .foregroundColor(themed ? Color.themedInk : Color.primary)
-                }
-
-                // Dashboard — ein Einstieg statt verstreuter Einzel-Menüeinträge
-                // Mit Seitenleiste geht die Auswertung daneben auf, sonst als Fenster.
-                // Die Entscheidung fällt genau hier, siehe `Seitenleiste.auswertungsPlatz`.
-                Button(action: {
-                    switch Seitenleiste.auswertungsPlatz(seitenleisteOffen: seitenleisteOffen,
-                                                         ansicht: .auswertung(.overview)) {
-                    case .eingebettet(let reiter): hauptansicht = .auswertung(reiter)
-                    case .eigenesFenster(let reiter): onOpenDashboard?(reiter)
-                    case .keiner: break
-                    }
-                }) {
-                    if ThemeChrome.glyphControls {
-                        Image(systemName: ThemeChrome.symbol(for: .dashboard))
-                            .font(.system(size: 15))
-                            .foregroundColor(themed ? Color.themedControlInk : Color.secondary)
-                    } else {
-                        BTXTextControl(text: L10n.t("Auswertung", "Reports"))
-                    }
-                }
-                .buttonStyle(PlainButtonStyle())
-                .beschriftet(L10n.t("Dashboard", "Dashboard"))
-
-                // Inbox mit Badge
-                if attentionInboxEnabled {
-                    Button(action: {
-                        recomputeAttentionInbox()
-                        showAttentionInbox = true
-                    }) {
-                        if !ThemeChrome.glyphControls {
-                            // Badge als Text-Klammer: „INBOX (2)" statt Glocke mit Punkt.
-                            BTXTextControl(
-                                text: attentionCards.isEmpty
-                                    ? L10n.t("Inbox", "Inbox")
-                                    : L10n.t("Inbox (\(min(attentionCards.count, 9)))",
-                                             "Inbox (\(min(attentionCards.count, 9)))"),
-                                active: !attentionCards.isEmpty)
-                        } else {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: attentionCards.isEmpty ? "bell" : "bell.fill")
-                                .font(.system(size: 15))
-                                .foregroundColor(attentionCards.isEmpty ? .secondary : .primary)
-                            if !attentionCards.isEmpty {
-                                ZStack {
-                                    Circle()
-                                        .fill(Color.sbOrangeStrong)
-                                        .frame(width: 14, height: 14)
-                                    Text("\(min(attentionCards.count, 9))")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .foregroundColor(.white)
-                                }
-                                .offset(x: 6, y: -6)
-                            }
-                        }
-                        }
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .beschriftet(L10n.t("Posteingang", "Attention Inbox"),
-                                 wert: attentionCards.isEmpty
-                                     ? ""
-                                     : L10n.t("\(attentionCards.count) offen", "\(attentionCards.count) open"))
-                }
-
-                // Mehr ▾ — links, neben der Glocke/Inbox
-                Menu {
-                        Button(action: { markAllTransactionsRead() }) {
-                            Label(L10n.t("Alle als gelesen markieren", "Mark all as read"), systemImage: "checkmark.circle")
-                        }
-                        .disabled(!hasAnyUnreadTransaction)
-
-                        Menu {
-                            Button(L10n.t("Als CSV exportieren", "Export as CSV")) {
-                                exportTransactionsCSV(vm.transactions)
-                            }
-                            Button(L10n.t("Als OFX exportieren", "Export as OFX")) {
-                                exportTransactionsOFX(vm.transactions)
-                            }
-                            Divider()
-                            let months: [ReportMonth] = [.current, .current.previous, .current.previous.previous]
-                            ForEach(Array(months.enumerated()), id: \.offset) { _, month in
-                                let label = "simple.report (\(String(format: "%02d", month.month)).\(String(month.year).suffix(2)))"
-                                Button(label) {
-                                    exportSimpleReport(month: month)
-                                }
-                            }
-                        } label: {
-                            Label(L10n.t("Exportieren", "Export"), systemImage: "square.and.arrow.up")
-                        }
-
-                        Divider()
-
-                        Button(action: {
-                            if let url = URL(string: "https://ko-fi.com/N4N11K1NC") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }) {
-                            Label(L10n.t("Projekt unterstützen", "Support the project"), systemImage: "cup.and.saucer")
-                        }
-                    } label: {
-                        Text(L10n.t("Mehr ▾", "More ▾"))
-                            .font(ThemeFonts.rowBody(size: 13, weight: .medium))
-                            .textCase(ThemeChrome.textCase)
-                            .foregroundColor(themed ? Color.themedInk.opacity(0.75) : .secondary)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    // Menu-Item-Icons monochrom statt Accent-Blau. Der Tint überstimmt
-                    // auch die Label-Farbe — im Dark-Mode wäre `.primary` Weiß und
-                    // damit auf der hellen BTX-Fläche unlesbar; Themes tinten in Ink.
-                    .tint(themed ? Color.themedInk : .primary)
-
-                Spacer()
-
-                if !infiniteScrollEnabled && vm.page < vm.totalPages - 1 {
-                    Button(action: { vm.nextPage() }) {
-                        HStack(spacing: 4) {
-                            Text("Ältere")
-                                .font(.system(size: 14))
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .foregroundColor(themed ? Color.themedInk : Color.primary)
-                }
-
-                // simplesend — Geld senden, ganz rechts (wie im Flyout-Footer).
-                // Nur für Slots, von denen überhaupt überwiesen werden kann.
-                if simplesendVisible, slotSupportsTransfer {
-                    Button(action: {
-                        // Mit Seitenleiste bleibt das Senden im Fenster, wie die
-                        // Auswertung auch. Sonst das gewohnte eigene Fenster.
-                        if seitenleisteOffen {
-                            vorlageFuerForm = nil
-                            hauptansicht = .senden(.ueberweisung)
-                        } else {
-                            NotificationCenter.default.post(
-                                name: Notification.Name("simplebanking.openTransferSheet"),
-                                object: nil)
-                        }
-                    }) {
-                        if ThemeChrome.glyphControls {
-                            Image(systemName: ThemeChrome.symbol(for: .send))
-                                .font(.system(size: 15))
-                                .foregroundColor(themed ? Color.themedControlInk : Color.secondary)
-                        } else {
-                            BTXTextControl(text: L10n.t("Senden", "Send"))
-                        }
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .beschriftet(L10n.t("simplesend: Geld senden", "simplesend: Send Money"))
-                }
-            }
-            // Der Rahmen liegt als Overlay INNEN auf und verbraucht keinen Layout-Platz.
-            // Ohne Ausgleich sitzen die Fußzeilen-Symbole exakt auf der Kante — das war
-            // die Meldung. Der Ausgleich hängt jetzt am Rahmen selbst, nicht mehr an
-            // `lofi`: Ein Theme mit Rahmen ohne Rasterschrift bekam vorher gar keinen.
-            .padding(.horizontal, (lofi ? 26 : 20) + ThemeChrome.randAusgleich)
-            .padding(.top, 10)
-            .padding(.bottom, (lofi ? 14 : 6) + ThemeChrome.randAusgleich)
-            .background(activePanelBg)
             }   // VStack: Umsatzspalte
+            .overlay(alignment: .bottom) {
+                if !panelIsWide { schwebendeLeiste }
+            }
             }   // else: keine eingebettete Auswertung
             }   // Group: der Inhaltsbereich rechts der Seitenleiste
             // Wallpaper zuunterst, bis in die Titelleiste. `activePanelBg` wird unter einem
@@ -2988,6 +3003,10 @@ private struct TransactionsPanelView: View {
                     activePanelBg
                 }
                 .ignoresSafeArea(.all, edges: .top)
+            }
+            if panelIsWide {
+                Divider().ignoresSafeArea(.container, edges: .top)
+                senkrechteLeiste
             }
         }
         // Nach oben offen: Im breiten Fenster darf der Nutzer ziehen, der Inhalt geht
@@ -3010,7 +3029,7 @@ private struct TransactionsPanelView: View {
         .overlay(alignment: .topTrailing) {
             headerControls
                 .padding(.top, 9)
-                .padding(.trailing, 16)
+                .padding(.trailing, panelIsWide ? 16 + Self.leistenBreite : 16)
                 .ignoresSafeArea(.container, edges: .top)
         }
         // Seitenleisten-Knopf links, neben der Ampel. Gegenstück zum Chrome rechts, und
@@ -5492,5 +5511,48 @@ extension Color {
         let g = Double((value >> 8) & 0xFF) / 255
         let b = Double(value & 0xFF) / 255
         self.init(red: r, green: g, blue: b, opacity: alpha)
+    }
+}
+
+/// Reiht Elemente nebeneinander und bricht um, wenn die Breite nicht reicht.
+struct Umbruchreihe: Layout {
+    var abstand: CGFloat = 6
+
+    /// Zeilennummer je Element. Rein, damit es sich ohne Oberfläche prüfen lässt.
+    static func zeilen(breiten: [CGFloat], verfuegbar: CGFloat, abstand: CGFloat) -> [Int] {
+        var zeile = 0, x: CGFloat = 0
+        return breiten.map { b in
+            if x > 0 && x + b > verfuegbar { zeile += 1; x = 0 }
+            x += b + abstand
+            return zeile
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let groessen = subviews.map { $0.sizeThatFits(.unspecified) }
+        let verfuegbar = proposal.width ?? .infinity
+        let zeilen = Self.zeilen(breiten: groessen.map(\.width), verfuegbar: verfuegbar, abstand: abstand)
+        var hoehe: CGFloat = 0, breite: CGFloat = 0
+        for z in Set(zeilen) {
+            let teil = zip(groessen, zeilen).filter { $0.1 == z }.map(\.0)
+            hoehe += (teil.map(\.height).max() ?? 0)
+            breite = max(breite, teil.map(\.width).reduce(0, +) + abstand * CGFloat(teil.count - 1))
+        }
+        hoehe += abstand * CGFloat(max(0, Set(zeilen).count - 1))
+        return CGSize(width: min(breite, verfuegbar), height: hoehe)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let groessen = subviews.map { $0.sizeThatFits(.unspecified) }
+        let zeilen = Self.zeilen(breiten: groessen.map(\.width), verfuegbar: bounds.width, abstand: abstand)
+        var x = bounds.minX, y = bounds.minY, zeilenHoehe: CGFloat = 0, aktuell = 0
+        for (i, sub) in subviews.enumerated() {
+            if zeilen[i] != aktuell {
+                aktuell = zeilen[i]; x = bounds.minX; y += zeilenHoehe + abstand; zeilenHoehe = 0
+            }
+            sub.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(groessen[i]))
+            x += groessen[i].width + abstand
+            zeilenHoehe = max(zeilenHoehe, groessen[i].height)
+        }
     }
 }

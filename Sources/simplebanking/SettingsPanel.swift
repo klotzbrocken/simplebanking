@@ -188,6 +188,7 @@ enum BalanceClickMode: Int, CaseIterable {
 struct SettingsView: View {
     @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
     @AppStorage("showNotifications") private var showNotifications: Bool = true
+    @AppStorage(Lastschriftwaechter.aktivSchluessel) private var lastschriftWaechter: Bool = true
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("loadTransactionsOnStart") private var loadTransactionsOnStart: Bool = false
     @AppStorage("globalHotkeyEnabled") private var globalHotkeyEnabled: Bool = true
@@ -1025,6 +1026,12 @@ struct SettingsView: View {
                     .toggleStyle(SwitchToggleStyle())
                     .labelsHidden()
             }
+
+            SettingsToggleRow(
+                title: t("Lastschrift von neuem Gläubiger melden", "Report direct debits from new creditors"),
+                subtitle: t("Mitteilung, wenn jemand zum ersten Mal von deinem Konto abbucht", "Notify when someone debits your account for the first time"),
+                isOn: $lastschriftWaechter
+            )
             
             SettingsToggleRow(
                 title: t("Lade Umsätze beim Start", "Load transactions on startup"),

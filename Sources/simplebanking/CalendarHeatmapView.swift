@@ -418,6 +418,12 @@ struct CalendarHeatmapView: View {
                     // cellH = exakt 1/6 der verfügbaren Höhe minus Abstände
                     // Kein zusätzliches vertikales Padding auf den Zellen!
                     let cellH = (geo.size.height - 5 * spacing) / 6
+                    // Ziffer oben links, Logos rechts daneben über die volle Höhe: Die Zelle ist
+                    // breit, aber niedrig. Übereinander ragte alles in die nächste Reihe.
+                    let iconKante = max(12, min(28, cellH - 12))
+                    let zellBreite = (geo.size.width - 6 * spacing) / 7
+                    // Platz rechts der Ziffer (≈ 24 pt) und vor dem Rand (5 pt).
+                    let maxIcons = max(1, min(3, Int((zellBreite - 29 + 3) / (iconKante + 3))))
 
                     LazyVGrid(
                         columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: 7),
@@ -461,43 +467,48 @@ struct CalendarHeatmapView: View {
                                     return heatColor.opacity(0.18)
                                 }()
 
-                                VStack(spacing: 3) {
+                                let logos = subMode ? (hasSub ? subMerchants : []) : dayAbos
+                                ZStack(alignment: .topLeading) {
                                     Text("\(day)")
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundColor(active ? .primary : Color(NSColor.secondaryLabelColor))
                                         .padding(.top, 4)
+                                        .padding(.leading, 6)
 
-                                    if subMode {
-                                        if hasSub {
-                                            HStack(spacing: 3) {
-                                                ForEach(subMerchants.prefix(3), id: \.self) { name in
-                                                    aboIcon(name: name)
-                                                }
-                                            }
-                                            .opacity(isForecastDay ? 0.85 : 1)
-                                        } else {
-                                            Color.clear.frame(height: 22)
-                                        }
-                                    } else if !dayAbos.isEmpty {
+                                    if !logos.isEmpty {
                                         HStack(spacing: 3) {
-                                            ForEach(dayAbos.prefix(3), id: \.self) { name in
-                                                aboIcon(name: name)
+                                            // Passt nicht alles hinein, zeigt der letzte Platz „+n".
+                                            let rest = logos.count > maxIcons ? logos.count - (maxIcons - 1) : 0
+                                            ForEach(logos.prefix(rest > 0 ? maxIcons - 1 : maxIcons), id: \.self) { name in
+                                                aboIcon(name: name, kante: iconKante)
+                                            }
+                                            if rest > 0 {
+                                                Text("+\(rest)")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundColor(.secondary)
+                                                    .frame(width: iconKante, height: iconKante)
                                             }
                                         }
-                                    } else {
-                                        Color.clear.frame(height: 22)
+                                        .opacity(isForecastDay ? 0.85 : 1)
+                                        // Unten 4 pt frei für den Farbbalken.
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                                        .padding(.trailing, 5)
+                                        .padding(.bottom, 4)
                                     }
-
-                                    Spacer(minLength: 0)
-
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: cellH)
+                                // Balken liegt auf der Zelle statt im Stapel: kein Platz, den er
+                                // aus der Zelle drücken kann.
+                                .overlay(alignment: .bottom) {
                                     Rectangle()
                                         .fill(subMode ? Color.clear : (hasTx ? heatColor : Color.clear))
                                         .frame(height: 3)
                                         .cornerRadius(1.5)
+                                        .padding(.horizontal, 2)
                                         .padding(.bottom, 3)
                                 }
-                                .frame(maxWidth: .infinity)
-                                .frame(height: cellH)
+                                .clipped()
                                 .padding(.horizontal, 1)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6)
@@ -692,7 +703,7 @@ struct CalendarHeatmapView: View {
     // MARK: - Abo Icon
 
     @ViewBuilder
-    private func aboIcon(name: String) -> some View {
+    private func aboIcon(name: String, kante: CGFloat = 22) -> some View {
         let logoService = MerchantLogoService.shared
         let key = logoService.effectiveLogoKey(
             normalizedMerchant: name.lowercased(),
@@ -702,16 +713,16 @@ struct CalendarHeatmapView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 5)
                 .fill(Color.secondary.opacity(0.1))
-                .frame(width: 22, height: 22)
+                .frame(width: kante, height: kante)
             if let img = logoService.image(for: key) {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 22, height: 22)
+                    .frame(width: kante, height: kante)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
             } else {
                 Image(systemName: "play.rectangle")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: kante / 2, weight: .medium))
                     .foregroundColor(.secondary)
             }
         }
