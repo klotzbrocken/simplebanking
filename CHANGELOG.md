@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.5.0] — 2026-12-06
+
 ### Neu
 
 - **Lastschrift-Wächter.** Bucht jemand zum ersten Mal per Lastschrift von deinem Konto ab, kommt eine Mitteilung, mit Gläubiger-ID und dem Datum, bis zu dem du die Lastschrift ohne Begründung zurückgeben kannst. Erkannt wird der Gläubiger an seiner Gläubiger-ID, nicht nur an der IBAN: Wer über einen Zahlungsdienstleister einzieht, nutzt dessen IBAN, und die kennt die App oft schon. Kartenzahlungen zählen nicht mit. Neu in der Seitenleiste: „Lastschriften" listet jeden, der im geladenen Zeitraum abgebucht hat, mit Händlerlogo und einer Spalte „Bekannt" zum Abhaken. Ein Klick auf die Mitteilung öffnet diese Ansicht. Dort lässt sich auch der Modus „Wachsam nach einem Datenleck" einschalten: Sechs Monate lang meldet sich dann jede Lastschrift, nicht nur die von neuen Gläubigern. Abschalten lässt sich der Wächter in den Einstellungen unter den Mitteilungen.
