@@ -314,6 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     @AppStorage("balanceMoodEmojiEnabled") private var balanceMoodEmojiEnabled: Bool = false
     @AppStorage("refreshInterval") private var refreshInterval: Int = 240
     @AppStorage("showNotifications") private var showNotifications: Bool = true
+    /// Buchungen, die der Lastschrift-Wächter schon gemeldet hat; der allgemeine Push lässt sie aus.
+    private var waechterGemeldet: Set<String> = []
     @AppStorage("loadTransactionsOnStart") private var loadTransactionsOnStart: Bool = false
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     /// Mausklick-Tausch wurde in v1.5.0 entfernt — Click-Verhalten ist
@@ -1429,6 +1431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppLogger.log("Application did finish launching")
+        UNUserNotificationCenter.current().delegate = self
         Doppelinstallation.protokolliereInstallationsort()
         // Stabilen MCP-Symlink nach App-Move/Update auf das aktuelle Bundle nachziehen,
         // damit eine bereits geschriebene Claude-Config gültig bleibt (No-op, wenn nicht
@@ -6378,6 +6381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
             if (resp.ok ?? false), let tx = resp.transactions {
                 let sortedNetwork = sortTransactionsNewestFirst(tx)
+                lastschriftenPruefen(sortedNetwork, slotId: TransactionsDatabase.activeSlotId)
 
                 do {
                     if sortedNetwork.isEmpty {
@@ -6639,6 +6643,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // Bail wenn Slot mid-await gewechselt hat — Ergebnis gehört zum alten Slot.
             guard slotEpoch == epochAtStart else { return }
             guard (resp.ok ?? false), let tx = resp.transactions, !tx.isEmpty else { return }
+            lastschriftenPruefen(tx, slotId: slotId)
             let sorted = tx.sorted { ($0.bookingDate ?? $0.valueDate ?? "") > ($1.bookingDate ?? $1.valueDate ?? "") }
             let sig = computeTxSignature(sorted[0])
 
@@ -6658,7 +6663,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             }
 
             // Send notification for new bookings (dedup: only once across all slots in unified mode)
-            if isNew && showNotifications {
+            if isNew && showNotifications
+                && !waechterGemeldet.contains(TransactionRecord.fingerprint(for: sorted[0])) {
                 let newest = sorted[0]
                 sendNewBookingNotification(transaction: newest)
             }
@@ -6741,6 +6747,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             }
         }
     }
+
+    // MARK: - Lastschrift-Wächter
+
+    private func lastschriftenPruefen(_ buchungen: [TransactionsResponse.Transaction], slotId: String) {
+        for meldung in Lastschriftwaechter.abrufPruefen(buchungen, slotId: slotId) {
+            let fp = TransactionRecord.fingerprint(for: meldung.buchung)
+            guard waechterGemeldet.insert(fp).inserted else { continue }
+            sendLastschriftNotification(meldung, kennung: fp)
+        }
+    }
+
+    private func sendLastschriftNotification(_ meldung: Lastschriftwaechter.Meldung, kennung: String) {
+        let tx = meldung.buchung
+        let name = Self.truncateNotifName(MerchantResolver.resolve(transaction: tx).effectiveMerchant
+            .trimmingCharacters(in: .whitespacesAndNewlines))
+        let wert = abs(tx.parsedAmount)
+        let betrag = Self.eurCurrencyFormatter.string(from: NSNumber(value: wert)) ?? String(format: "%.2f €", wert)
+
+        let content = UNMutableNotificationContent()
+        content.title = meldung.fremd
+            ? L10n.t("Lastschrift von neuem Gläubiger", "Direct debit from a new creditor")
+            : L10n.t("Lastschrift", "Direct debit")
+        content.subtitle = "\(name.isEmpty ? "?" : name) · −\(betrag)"
+        var zeilen: [String] = []
+        if let id = tx.creditorId, !id.isEmpty { zeilen.append(L10n.t("Gläubiger-ID ", "Creditor ID ") + id) }
+        if let bis = Lastschriftwaechter.rueckgabeBis(tx) {
+            let tag = bis.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year())
+            zeilen.append(L10n.t("Nicht von dir? Über deine Bank zurückgeben, bis \(tag) ohne Begründung.",
+                                 "Not yours? Return it via your bank, no reason needed until \(tag)."))
+        }
+        content.body = zeilen.joined(separator: "\n")
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: Self.lastschriftKennung + kennung, content: content, trigger: nil)
+        // Die async-Fassungen: Ein Abschluss-Block hier erbte die Main-Isolation (siehe CLAUDE.md).
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+            do { try await center.add(request) } catch {
+                AppLogger.log("Lastschrift-Mitteilung: \(error.localizedDescription)", category: "Notif", level: "WARN")
+            }
+        }
+    }
+
+    /// Präfix der Wächter-Mitteilungen; daran erkennt der Klick-Handler sie.
+    nonisolated static let lastschriftKennung = "lastschrift-"
 
     // MARK: - Notification helpers
 
@@ -9771,3 +9822,18 @@ private struct StatusBalanceFlyoutCardView: View {
     }
 }
 
+
+// MARK: - Klick auf Mitteilungen
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    /// Klick auf eine Lastschrift-Mitteilung öffnet die Lastschriften-Ansicht. Andere
+    /// Mitteilungen bleiben wie bisher: Der Klick holt nur die App nach vorn.
+    ///
+    /// Die async-Fassung, nicht die mit Abschluss-Block: Der Rückruf kommt auf einer
+    /// fremden Queue, ein Block hier erbte die Main-Isolation (siehe CLAUDE.md).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.notification.request.identifier.hasPrefix(Self.lastschriftKennung) else { return }
+        await openDashboard(tab: .lastschriften)
+    }
+}

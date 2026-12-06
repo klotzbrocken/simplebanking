@@ -4,7 +4,13 @@
 
 ### Neu
 
+- **Lastschrift-Wächter.** Bucht jemand zum ersten Mal per Lastschrift von deinem Konto ab, kommt eine Mitteilung, mit Gläubiger-ID und dem Datum, bis zu dem du die Lastschrift ohne Begründung zurückgeben kannst. Erkannt wird der Gläubiger an seiner Gläubiger-ID, nicht nur an der IBAN: Wer über einen Zahlungsdienstleister einzieht, nutzt dessen IBAN, und die kennt die App oft schon. Kartenzahlungen zählen nicht mit. Neu in der Seitenleiste: „Lastschriften" listet jeden, der im geladenen Zeitraum abgebucht hat, mit Händlerlogo und einer Spalte „Bekannt" zum Abhaken. Ein Klick auf die Mitteilung öffnet diese Ansicht. Dort lässt sich auch der Modus „Wachsam nach einem Datenleck" einschalten: Sechs Monate lang meldet sich dann jede Lastschrift, nicht nur die von neuen Gläubigern. Abschalten lässt sich der Wächter in den Einstellungen unter den Mitteilungen.
+
 - **Mit KI verbinden.** Einstellungen → Erweiterungen zeigt Claude Desktop, Claude Code und Codex mit je einem Knopf „Verbinden". Er legt einen eigenen Zugang an und trägt ihn samt Merkmal in die Konfiguration des Clients ein; bisher musste man das Merkmal von Hand unter `env` einfügen. Je Client lässt sich aufklappen, was er lesen darf. „Trennen" entfernt den Eintrag und widerruft den Zugang. Bestehende Einrichtungen ohne eigenen Zugang laufen weiter, die Zeile bietet die Umstellung an. Für alle anderen MCP-Clients legt „Anderer Client …" einen Zugang an und kopiert die fertige Konfiguration. Vor jedem Schreiben bleibt eine Sicherung der alten Datei daneben liegen.
+
+- **Umsatzliste: eine Leiste für alles.** Alle Aktionen stehen in einer einzigen Leiste statt verteilt auf Titelleiste, Symbolzeile und Footer. Im schmalen Fenster schwebt sie unten über der Liste: Suche, Filter, Kategorien · Dashboard, Posteingang, Senden · Aktualisieren, Mehr. Öffnet man Suche oder Filter, wächst sie um eine Zeile nach oben. Im breiten Fenster steht sie senkrecht am rechten Rand, dort mit eigenen Knöpfen für Aufrunden, Oben halten und Einstellungen. Unter dem Saldo stehen nur noch die Konten.
+
+- **Auswertungen aufgeräumt.** Die Reiter brechen nicht mehr um, jede Auswertung endet an einer Fußleiste (dort steht jetzt der Hinweis auf ausgelassene Überträge). Im Kalender steht die Tageszahl oben links und die Händlerlogos daneben über die volle Zellhöhe; bisher ragten Zahl, Logo und Farbbalken in niedrigen Fenstern in die nächste Reihe.
 
 - **Kleines UX-Paket aus dem Audit vom 30.11.2026.**
   - Das Flyout hat neben dem Papierflieger „Umsätze", bisher führte nur ein Doppelklick auf die Karte zur Liste. Ab fünf Konten zeigt er nur das Symbol, bei offener Schnellüberweisung ist er ausgeblendet.
