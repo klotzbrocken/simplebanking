@@ -3283,7 +3283,7 @@ struct SettingsView: View {
             licenseKeyInput = ""
         } catch let error as LicenseError {
             switch error {
-            case .invalid(let m):    licenseStatusMessage = m
+            case .invalid(let m), .notFound(let m): licenseStatusMessage = m
             case .network(let e):    licenseStatusMessage = t(
                                         "Netzwerkfehler: \(e.localizedDescription)",
                                         "Network error: \(e.localizedDescription)")

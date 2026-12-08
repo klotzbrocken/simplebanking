@@ -211,18 +211,27 @@ final class LicenseManager: ObservableObject {
             UserDefaults.standard.set(now, forKey: Self.lastValidatedKey)
             status = .licensed(lastValidatedAt: now)
         } catch let error as LicenseError {
-            switch error {
-            case .invalid:
+            if Self.verwirftGespeichertenKey(error) {
                 // Server hat klar gesagt: Lizenz ungültig. Lokal aufräumen.
                 AppLogger.log("license: invalidated by server: \(error)", category: "License", level: "WARN")
                 deactivateLocally()
                 status = .unlicensed
-            case .network, .notConfigured:
+            } else {
+                AppLogger.log("license: revalidation failed, key kept: \(error)", category: "License", level: "WARN")
                 applyOfflineGrace()
             }
         } catch {
             applyOfflineGrace()
         }
+    }
+
+    /// Ob ein Fehler bei der Nachprüfung den gespeicherten Key löschen darf.
+    /// Nur eine ausdrückliche Ablehnung (422, abgelaufen, gesperrt). Ein 404 nicht:
+    /// Polar antwortet so auch auf eine abgeschaltete API-Version, und genau das
+    /// hätte am 11.01.2027 jedem Kunden mit 2.0.3 bis 2.5.0 die Lizenz gelöscht.
+    nonisolated static func verwirftGespeichertenKey(_ error: LicenseError) -> Bool {
+        if case .invalid = error { return true }
+        return false
     }
 
     /// Deaktiviert die Lizenz lokal — entfernt den Key aus dem Keychain
@@ -333,9 +342,10 @@ final class LicenseManager: ObservableObject {
         guard let http = response as? HTTPURLResponse else {
             throw LicenseError.network(NSError(domain: "License", code: -2))
         }
-        // 404 = Key/org-Combination existiert nicht
+        // 404 = Key/org-Kombination existiert nicht, oder die gepinnte API-Version
+        // ist abgeschaltet. Darum eigener Fall, siehe `verwirftGespeichertenKey`.
         if http.statusCode == 404 {
-            throw LicenseError.invalid(
+            throw LicenseError.notFound(
                 message: L10n.t("Lizenz-Key nicht gefunden – bitte prüfen.",
                                 "License key not found – please verify.")
             )
@@ -404,6 +414,7 @@ final class LicenseManager: ObservableObject {
 
 enum LicenseError: Error {
     case invalid(message: String)
+    case notFound(message: String)
     case network(Error)
     case notConfigured
 }

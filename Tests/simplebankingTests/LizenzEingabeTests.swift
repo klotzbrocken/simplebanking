@@ -43,4 +43,18 @@ final class LizenzEingabeTests: XCTestCase {
                        "SMPLBNKNG-4F2A9C01-1B2C-4D3E-9F10-ABCDEF123456")
         XCTAssertNil(LicenseClipboardScanner.extractKey(from: "Bestellnummer 06675d99-f56d"))
     }
+
+    /// Am 11.01.2027 schaltet Polar die API-Version 2026-04 ab und beantwortet sie mit 404.
+    /// Bis 2.5.0 löschte die stündliche Nachprüfung daraufhin den Key aus dem Schlüsselbund.
+    /// Nur eine ausdrückliche Ablehnung darf das; 404 und Netzfehler führen in die Kulanz.
+    func testNurAusdruecklicheAblehnungLoeschtDenKey() {
+        XCTAssertTrue(LicenseManager.verwirftGespeichertenKey(.invalid(message: "revoked")))
+        XCTAssertFalse(LicenseManager.verwirftGespeichertenKey(.notFound(message: "404")))
+        XCTAssertFalse(LicenseManager.verwirftGespeichertenKey(.network(URLError(.notConnectedToInternet))))
+        XCTAssertFalse(LicenseManager.verwirftGespeichertenKey(.notConfigured))
+    }
+
+    func testPolarVersionIstNichtDieAbgeschaltete() {
+        XCTAssertNotEqual(LicenseConfig.polarAPIVersion, "2026-04")
+    }
 }
