@@ -178,8 +178,11 @@ enum FakeData {
                 let amountStr = String(format: "%.2f", txAmount)
                 let dateStr = formatDate(recurringDate)
                 let merchantIBAN = consistentIBAN(for: template.merchant + template.remittance)
+                // Miete, Unterhalt und Haushaltsgeld überweist man selbst; Abos, Verträge
+                // und Raten zieht der Anbieter ein. Sonst bliebe die Lastschriften-Ansicht leer.
+                let istLastschrift = !isIncome && !["housing", "other"].contains(template.category)
 
-                let tx = TransactionsResponse.Transaction(
+                var tx = TransactionsResponse.Transaction(
                     bookingDate: dateStr,
                     valueDate: dateStr,
                     status: "Booked",
@@ -188,9 +191,13 @@ enum FakeData {
                     creditor: isIncome ? nil : TransactionsResponse.Party(name: template.merchant, iban: merchantIBAN, bic: "COBADEFFXXX"),
                     debtor: isIncome ? TransactionsResponse.Party(name: template.merchant, iban: merchantIBAN, bic: "COBADEFFXXX") : nil,
                     remittanceInformation: [template.remittance],
-                    additionalInformation: isIncome ? "LOHN/GEHALT" : "DAUERAUFTRAG",
+                    additionalInformation: isIncome ? "LOHN/GEHALT" : (istLastschrift ? "SEPA-LASTSCHRIFT" : "DAUERAUFTRAG"),
                     purposeCode: isIncome ? "SALA" : "RINP"
                 )
+                if istLastschrift {
+                    tx.creditorId = demoGlaeubigerId(for: template.merchant)
+                    tx.mandateId = "MD-" + String(demoGlaeubigerId(for: template.merchant + template.remittance).suffix(8))
+                }
                 transactions.append(tx)
             }
         }
@@ -218,7 +225,7 @@ enum FakeData {
                     creditor: sign < 0 ? TransactionsResponse.Party(name: merchant, iban: generateIBAN(&seed), bic: "COBADEFFXXX") : nil,
                     debtor: sign > 0 ? TransactionsResponse.Party(name: merchant, iban: generateIBAN(&seed), bic: "COBADEFFXXX") : nil,
                     remittanceInformation: [rem],
-                    additionalInformation: pick(["ÜBERWEISUNG", "LASTSCHRIFT", "KARTENZAHLUNG"], seed: &seed),
+                    additionalInformation: pick(["ÜBERWEISUNG", "KARTENZAHLUNG", "KARTENZAHLUNG"], seed: &seed),
                     purposeCode: pick(["RINP", "OTHR", "CCRD"], seed: &seed)
                 )
                 transactions.append(tx)
@@ -246,8 +253,8 @@ enum FakeData {
         func daysAgo(_ n: Int) -> String {
             formatDate(cal.date(byAdding: .day, value: -n, to: now) ?? now)
         }
-        func expenseTx(merchant: String, iban: String, remittance: String, amount: Double, date: String, addInfo: String = "LASTSCHRIFT") -> TransactionsResponse.Transaction {
-            TransactionsResponse.Transaction(
+        func expenseTx(merchant: String, iban: String, remittance: String, amount: Double, date: String, addInfo: String = "SEPA-LASTSCHRIFT") -> TransactionsResponse.Transaction {
+            var tx = TransactionsResponse.Transaction(
                 bookingDate: date, valueDate: date, status: "Booked",
                 endToEndId: UUID().uuidString,
                 amount: TransactionsResponse.Amount(currency: "EUR", amount: String(format: "-%.2f", amount)),
@@ -257,6 +264,9 @@ enum FakeData {
                 additionalInformation: addInfo,
                 purposeCode: "RINP"
             )
+            // Dieselbe Gläubiger-ID wie die regulären Abbuchungen, sonst stünde Netflix zweimal da.
+            if addInfo.contains("LASTSCHRIFT") { tx.creditorId = demoGlaeubigerId(for: merchant) }
+            return tx
         }
 
         return [
@@ -347,20 +357,38 @@ enum FakeData {
     }
     
     private static func generateIBAN(_ seed: inout UInt64) -> String {
-        let bankCode = String(format: "%08d", Int(nextDouble(&seed) * 99999999))
-        let accountNum = String(format: "%010d", Int(nextDouble(&seed) * 9999999999))
+        let bankCode = String(format: "%08ld", Int(nextDouble(&seed) * 99999999))
+        let accountNum = String(format: "%010ld", Int(nextDouble(&seed) * 9999999999))
         return "DE89\(bankCode)\(accountNum)"
     }
     
     /// Generates a consistent IBAN for a given merchant name (deterministic hash-based)
+    /// IBAN eines Demo-Kontos: das bekannte Beispielkonto der Commerzbank Köln
+    /// (DE89 3704 0044 0532 0130 00), je Konto um eins weitergezählt, mit echter
+    /// Prüfziffer. „DE000…" sah in Screenshots erfunden aus.
+    static func demoIBAN(index: Int) -> String {
+        let bban = "37040044" + String(format: "%010d", 532_013_000 + index)
+        // ISO 13616: BBAN + "DE00" als Ziffern (D=13, E=14), Rest mod 97.
+        var rest = 0
+        for ch in bban + "131400" { rest = (rest * 10 + Int(String(ch))!) % 97 }
+        return "DE" + String(format: "%02d", 98 - rest) + bban
+    }
+
+    /// Erfundene, aber je Anbieter gleichbleibende Gläubiger-ID im deutschen Format.
+    static func demoGlaeubigerId(for merchant: String) -> String {
+        var hash: UInt64 = 5381
+        for char in merchant.utf8 { hash = ((hash << 5) &+ hash) &+ UInt64(char) }
+        return String(format: "DE%02dZZZ%011llu", Int(hash % 89) + 10, (hash >> 8) % 100_000_000_000)
+    }
+
     private static func consistentIBAN(for merchant: String) -> String {
         // Simple hash of merchant name to create consistent IBAN
         var hash: UInt64 = 5381
         for char in merchant.utf8 {
             hash = ((hash << 5) &+ hash) &+ UInt64(char)
         }
-        let bankCode = String(format: "%08d", Int(hash % 99999999))
-        let accountNum = String(format: "%010d", Int((hash >> 32) % 9999999999))
+        let bankCode = String(format: "%08ld", Int(hash % 99999999))
+        let accountNum = String(format: "%010ld", Int((hash >> 32) % 9999999999))
         return "DE89\(bankCode)\(accountNum)"
     }
     

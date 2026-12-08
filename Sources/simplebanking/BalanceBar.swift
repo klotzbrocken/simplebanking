@@ -2916,12 +2916,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let brands = BankLogoAssets.brands
         let demoSlot: BankSlot
         if brands.isEmpty {
-            demoSlot = BankSlot(id: "demo-slot-0", iban: "DE00000000000000000000",
+            demoSlot = BankSlot(id: "demo-slot-0", iban: FakeData.demoIBAN(index: 0),
                                 displayName: "Demo-Bank", logoId: nil)
         } else {
             let idx = max(0, min(brands.count - 1, Int(FakeData.nextDouble(&brandSeed) * Double(brands.count))))
             let brand = brands[idx]
-            demoSlot = BankSlot(id: "demo-slot-0", iban: "DE00000000000000000000",
+            demoSlot = BankSlot(id: "demo-slot-0", iban: FakeData.demoIBAN(index: 0),
                                 displayName: brand.displayName, logoId: brand.id)
         }
         MultibankingStore.shared.injectDemoSlots([demoSlot])
@@ -3065,7 +3065,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }
 
         let demoSlots = picked.enumerated().map { i, brand -> BankSlot in
-            BankSlot(id: "demo-slot-\(i)", iban: "DE\(String(format: "%020d", i))",
+            BankSlot(id: "demo-slot-\(i)", iban: FakeData.demoIBAN(index: i),
                      displayName: brand.displayName, logoId: brand.id)
         }
         MultibankingStore.shared.injectDemoSlots(demoSlots)
@@ -6176,6 +6176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 txVM.transactions = allTx
                 txVM.resetPaging()
                 txVM.isLoading = false
+                // Wie im Live-Zweig: sonst blieben die Auswertungen der Seitenleiste
+                // (Abos, Lastschriften, Kalender …) im Demo leer.
+                refreshDashboardIfOpen()
                 return
             }
 
@@ -6189,6 +6192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             txVM.transactions = FakeData.generateDemoTransactions(seed: &seed, days: daysToFetch)
             txVM.resetPaging()
             txVM.isLoading = false
+            refreshDashboardIfOpen()
             if !didTriggerInitialConfetti {
                 maybeTriggerTransactionsConfetti(transactions: txVM.transactions, currentBalance: fakeBalance)
             }

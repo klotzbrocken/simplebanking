@@ -8,6 +8,8 @@
 
 - **Lizenz bleibt nach dem 11.01.2027 erhalten.** Polar schaltet an dem Tag die API-Version 2026-04 ab, die 2.0.3 bis 2.5.0 bei jeder Lizenzprüfung mitschicken, und beantwortet sie dann mit 404. Die App las das als „Key nicht gefunden" und löschte den Key aus dem Schlüsselbund. Jetzt fragt sie mit 2026-10, und ein 404 bei der stündlichen Nachprüfung löscht nichts mehr, sondern führt wie ein Netzfehler in die 14 Tage Kulanz. Wer bis zum 11.01. nicht aktualisiert, muss den Key nach dem Update einmal neu eingeben.
 
+- **Demo-Modus: Lastschriften und Auswertungen gefüllt.** Die Auswertungen in der Seitenleiste (Abos & Verträge, Lastschriften, Kalender …) bekamen im Demo keine Umsätze und blieben leer. Demo-Abos tragen jetzt Gläubiger-ID und Mandat, Einkäufe zählen nicht mehr als Lastschrift. Demo-Konten haben gültige Beispiel-IBANs statt „DE000…", und die IBANs der Gegenkonten enthalten kein Minuszeichen mehr.
+
 ## [2.5.0] — 2026-12-06
 
 ### Neu
