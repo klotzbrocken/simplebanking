@@ -40,6 +40,7 @@ enum WhatsNewTrigger {
             }
         }
         if lastSeen == current { return false }
+        if let lastSeen, WhatsNewContent.gleicherInhalt(lastSeen, current) { return false }
         return WhatsNewContent.highlights(for: current) != nil
     }
 
@@ -265,9 +266,19 @@ enum WhatsNewContent {
 
     /// Liefert nil wenn für diese Version keine Highlights kuratiert wurden
     /// — dann zeigt der Trigger keine Sheet (still update).
+    /// Zwei Versionen mit derselben Liste, etwa ein Fehlerbehebungs-Release, das die
+    /// Highlights der Vorversion weiterreicht. Dann gibt es kein zweites Fenster.
+    static func gleicherInhalt(_ a: String, _ b: String) -> Bool {
+        guard let alt = highlights(for: a), let neu = highlights(for: b) else { return false }
+        return alt.map(\.title) == neu.map(\.title)
+    }
+
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
-        case "2.5.0":
+        case "2.5.0", "2.5.1":
+            // 2.5.1 behebt nur die Lizenzprüfung. Wer von 2.4 kommt, soll trotzdem
+            // sehen, was 2.5 bringt; wer 2.5.0 schon gesehen hat, sieht es nicht
+            // noch einmal (`gleicherInhalt`).
             return v250
         case "2.4.0":
             return v240

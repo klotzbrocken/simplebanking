@@ -59,10 +59,11 @@ enum LicenseConfig {
     /// gleichzeitig: Current, Deprecated, Next. Ohne Header läuft ein Request auf
     /// Current — und der wechselt mit jedem Quartal (Januar, April, Juli, Oktober).
     /// Ein ausgelieferter Build kann seinen Vertrag nicht nachträglich wählen, also
-    /// muss er ihn hier festhalten. Fristen: 2026-04 wird am 01.10.2026 Deprecated
-    /// und im Januar 2027 abgeschaltet. Vorher gegen 2026-10 testen (Sandbox reicht)
-    /// und den Wert hochziehen.
-    static let polarAPIVersion: String = "2026-04"
+    /// muss er ihn hier festhalten. Eine abgeschaltete Version beantwortet Polar mit
+    /// 404. Fristen: 2026-04 fällt am 11.01.2027 weg (2.0.3 bis 2.5.0 senden sie),
+    /// 2026-10 voraussichtlich im April 2027. Vor jedem Wechsel das API-Changelog
+    /// lesen und in der Sandbox gegenprüfen.
+    static let polarAPIVersion: String = "2026-10"
 
     static var apiBaseURL: URL {
         URL(string: useSandbox
