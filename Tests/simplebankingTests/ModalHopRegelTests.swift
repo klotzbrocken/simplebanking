@@ -54,6 +54,23 @@ final class ModalHopRegelTests: XCTestCase {
                       + treffer.map { "\($0.nr)" }.joined(separator: ", "))
     }
 
+    /// `stopModal` per `Task` kommt während der modalen Sitzung nie an. So schloss das
+    /// rote X am „Neu in simplebanking"-Fenster nur das Fenster: Die Sitzung lief
+    /// unsichtbar weiter, Entsperren und Beenden taten nichts (gemeldet 09.12.2026, 2.5.0).
+    func test_stopModal_nieUeberTask() throws {
+        let ordner = Quelltext.paketwurzel.appendingPathComponent("Sources/simplebanking")
+        let dateien = try FileManager.default.contentsOfDirectory(atPath: ordner.path)
+            .filter { $0.hasSuffix(".swift") }
+        var treffer: [String] = []
+        for datei in dateien {
+            for zeile in codezeilen(try Quelltext.datei(datei))
+            where zeile.inhalt.contains("Task") && zeile.inhalt.contains("stopModal") {
+                treffer.append("\(datei):\(zeile.nr)")
+            }
+        }
+        XCTAssertTrue(treffer.isEmpty, "stopModal über Task: " + treffer.joined(separator: ", "))
+    }
+
     /// Gegenprobe: Der Ersatz ist auch wirklich im Einsatz. Ohne diese Prüfung bestünde
     /// der Test oben auch dann, wenn jemand die Aufrufe ersatzlos strichen hätte.
     func test_onMainRunLoop_wirdBenutzt() throws {
