@@ -86,7 +86,9 @@ final class InitialSetupExtensionPanel: NSObject, NSWindowDelegate {
     }
 
     nonisolated func windowShouldClose(_ sender: NSWindow) -> Bool {
-        Task { @MainActor in NSApp.stopModal() }
+        // Direkt, nicht per Task: Während runModal läuft der Haupt-Actor nicht an, die
+        // Sitzung bliebe unsichtbar offen und die App ließe sich nicht mehr beenden.
+        MainActor.assumeIsolated { NSApp.stopModal() }
         return true
     }
 }
