@@ -2313,6 +2313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private var upsellWindow: NSWindow?
     private var transferVoucherWindow: NSWindow?
     private var licenseStartWindow: NSWindow?
+    private var whatsNewPanel: WhatsNewPanel?
     private var bankDiagnosticsWindow: NSWindow?
     private var roundupWindow: NSWindow?
 
@@ -7096,16 +7097,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // nicht mitten ins Status-Item-Setup fällt.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
-            if willShowWhatsNew, let version = WhatsNewTrigger.currentVersion() {
-                WhatsNewTrigger.markShown()
-                let panel = WhatsNewPanel(version: version)
-                panel.runModal()
-            }
             // Direkt nach (oder anstelle von) WhatsNew einmalig den
             // Launch-Voucher für „Geld senden" anbieten.
-            self.showTransferVoucherIfNeeded(existingUser: existingUser)
-            // Kauf-/Freischalt-Screen bei jedem Start (bis lizenziert oder abgehakt).
-            self.showLicenseStartScreenIfNeeded()
+            let danach = { [weak self] in
+                guard let self else { return }
+                self.whatsNewPanel = nil
+                self.showTransferVoucherIfNeeded(existingUser: existingUser)
+                // Kauf-/Freischalt-Screen bei jedem Start (bis lizenziert oder abgehakt).
+                self.showLicenseStartScreenIfNeeded()
+            }
+            guard willShowWhatsNew, let version = WhatsNewTrigger.currentVersion() else {
+                danach()
+                return
+            }
+            WhatsNewTrigger.markShown()
+            let panel = WhatsNewPanel(version: version, onClose: danach)
+            self.whatsNewPanel = panel
+            panel.show()
         }
     }
 

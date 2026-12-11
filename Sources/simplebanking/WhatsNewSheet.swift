@@ -54,14 +54,18 @@ enum WhatsNewTrigger {
     }
 }
 
+/// Bewusst nicht modal: Unter `runModal` sperrte das Fenster die ganze App, auch wenn es
+/// gar nicht zu sehen war. Entsperren und Beenden taten dann nichts (Issue #20).
 @MainActor
 final class WhatsNewPanel: NSObject, NSWindowDelegate {
 
-    private let panel: NSPanel
+    let panel: NSPanel
     private let version: String
+    private let onClose: () -> Void
 
-    init(version: String) {
+    init(version: String, onClose: @escaping () -> Void) {
         self.version = version
+        self.onClose = onClose
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 540),
             styleMask: [.titled, .closable],
@@ -71,20 +75,19 @@ final class WhatsNewPanel: NSObject, NSWindowDelegate {
         panel.title = "Neu in simplebanking"
         panel.isFloatingPanel = true
         panel.level = .floating
+        // Ein NSPanel blendet sich sonst aus, sobald eine andere App vorn ist.
+        panel.hidesOnDeactivate = false
         panel.minSize = NSSize(width: 480, height: 540)
         panel.maxSize = NSSize(width: 480, height: 540)
         super.init()
         panel.delegate = self
     }
 
-    func runModal() {
+    func show() {
         let view = WhatsNewSheet(
             version: version,
             highlights: WhatsNewContent.highlights(for: version) ?? [],
-            onClose: { [weak self] in
-                guard self != nil else { return }
-                NSApp.stopModal()
-            }
+            onClose: { [weak self] in self?.panel.close() }
         )
         let host = NSHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
@@ -102,15 +105,10 @@ final class WhatsNewPanel: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.center()
         panel.makeKeyAndOrderFront(nil)
-        _ = NSApp.runModal(for: panel)
-        panel.orderOut(nil)
     }
 
-    nonisolated func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // Direkt, nicht per Task: Während runModal läuft der Haupt-Actor nicht an, die
-        // Sitzung bliebe unsichtbar offen und die App ließe sich nicht mehr beenden.
-        MainActor.assumeIsolated { NSApp.stopModal() }
-        return true
+    func windowWillClose(_ notification: Notification) {
+        onClose()
     }
 }
 

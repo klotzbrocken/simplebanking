@@ -71,6 +71,22 @@ final class ModalHopRegelTests: XCTestCase {
         XCTAssertTrue(treffer.isEmpty, "stopModal über Task: " + treffer.joined(separator: ", "))
     }
 
+    /// Das „Neu in simplebanking"-Fenster darf die App nie sperren (Issue #20: vier Tage
+    /// unsichtbar modal). Ohne Modalität blendet sich ein NSPanel aus, sobald eine andere
+    /// App vorn ist, deshalb auch `hidesOnDeactivate`.
+    @MainActor
+    func test_neuigkeitenfenster_istNichtModalUndBleibtSichtbar() throws {
+        let modal = codezeilen(try Quelltext.datei("WhatsNewSheet.swift"))
+            .filter { $0.inhalt.contains("runModal") }
+        XCTAssertTrue(modal.isEmpty, "WhatsNewSheet.swift öffnet wieder modal")
+
+        var geschlossen = 0
+        let fenster = WhatsNewPanel(version: "2.5.0") { geschlossen += 1 }
+        XCTAssertFalse(fenster.panel.hidesOnDeactivate)
+        fenster.panel.close()
+        XCTAssertEqual(geschlossen, 1, "Nach dem Schließen folgen Voucher und Lizenzfenster")
+    }
+
     /// Gegenprobe: Der Ersatz ist auch wirklich im Einsatz. Ohne diese Prüfung bestünde
     /// der Test oben auch dann, wenn jemand die Aufrufe ersatzlos strichen hätte.
     func test_onMainRunLoop_wirdBenutzt() throws {
