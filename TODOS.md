@@ -56,3 +56,42 @@ Key questions: what's the primary metric (net savings? spending delta? category 
 What's the UI surface (flyout extension? separate panel? weekly digest notification)?
 
 **Depends on:** Unified inbox core shipped.
+
+---
+
+## TODO: Per-account switch "include pending debits in the balance"
+
+**What:** A per-account setting (default off) that makes the main balance show
+booked minus pending debits, instead of only offering that figure as the
+"Verfügbar" position in the subtitle. Planned for after 2.5.1.
+
+**Why:** User request (2026-12-11). Some banking apps (Finom, ING) already show the
+reduced balance, so the two apps disagree at first glance. The "Verfügbar" line exists
+but is hard to find: it only appears after clicking through the subtitle icon.
+
+**Current state:** The maths is done and tested: `AvailableBalance.compute`, pending
+credits deliberately excluded. Shown in flyout and transaction list via
+`BalanceSubtitleSwitch` (style 4). The main number is always the booked balance.
+
+**Watch out:**
+- *Double deduction.* Balance and transactions are fetched separately, and
+  `loadTransactionsOnStart` is off by default. A pending debit that has since been
+  booked would be subtracted twice while the list is stale. Only deduct when the
+  transactions are at least as recent as the balance; otherwise show the booked balance.
+- *Bank already deducts.* If the bank reports a balance that already nets pending
+  debits, the switch would subtract them again. Check what YAXI delivers for Finom first.
+- *One number everywhere.* `simplebanking.cachedBalance.<slotId>` is read by the menu
+  bar, flyout, sidebar, all-accounts view, App Intents, CLI and MCP. Keep that key as
+  the booked balance and derive the displayed figure in one shared place.
+- *Movement arrow.* `Saldobewegung` compares consecutive balances. It must keep comparing
+  booked balances, or a new pending debit triggers it and the booking triggers it again.
+- *Open recurring costs.* "Verfügbar bis Gehalt" subtracts open fixed costs. Check that a
+  pending fixed cost is not subtracted both there and in the reduced balance.
+
+**How to start:** Add a `Bool` to `BankSlotSettings` (decode with default `false`, like
+`creditLimitIncluded`) and a toggle next to the overdraft override in `SettingsPanel`.
+Put the decision in a pure function (booked, pending, both timestamps, setting) and test
+it, including the stale-list case. When active, hide the "Verfügbar" subtitle, which
+would repeat the main number.
+
+**Depends on:** 2.5.1 shipped.
