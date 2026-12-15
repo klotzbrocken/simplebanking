@@ -124,6 +124,11 @@ struct RulesManagerView: View {
                     Label("Neue Regel", systemImage: "plus")
                 }
                 .buttonStyle(.borderedProminent)
+                // Als Blatt (aus dem Umsatzdetail) gäbe es sonst keinen Weg zurück.
+                if !embedded {
+                    Button("Fertig") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
             }
             Divider()
 
