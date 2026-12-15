@@ -49,6 +49,32 @@
             Gültig für: simplebanking-20260726-100455.dmg (Build 20260726541).
         -->
         <item>
+            <title>2.5.1</title>
+            <pubDate>Tue, 15 Dec 2026 04:13:49 +0100</pubDate>
+            <sparkle:version>20261215853</sparkle:version>
+            <sparkle:shortVersionString>2.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:informationalUpdate>
+                <sparkle:belowVersion>20260725535</sparkle:belowVersion>
+            </sparkle:informationalUpdate>
+            <enclosure url="https://github.com/klotzbrocken/simplebanking/releases/download/v2.5.1/simplebanking-2.5.1.dmg" length="37928420" type="application/octet-stream" sparkle:edSignature="vEu/9BcxvW64Gg7c9h5PejnStVRodURZEsYhMIKuFImxrp/cGhvqoIY2AZyKk4hkAwhXLsHcb4w5AsNUJv6eAQ=="/>
+            <link>https://github.com/klotzbrocken/simplebanking/releases/latest</link>
+            <description><![CDATA[
+                <h2>simplebanking 2.5.1</h2>
+                <h3>Neu</h3>
+                <ul>
+                    <li><strong>Kontostand als Widget.</strong> Deine Kontost&#228;nde auf dem Schreibtisch oder in der Mitteilungszentrale, in drei Gr&#246;&#223;en: alle Konten mit Summe oder ein einzelnes, mit Banklogo und in der Farbe der Money-Mood. Einschalten unter Einstellungen &#8594; Verhalten, dann per Rechtsklick auf den Schreibtisch hinzuf&#252;gen. Das Widget fragt nie selbst die Bank an, die Zahlen bleiben auf deinem Mac.</li>
+                </ul>
+                <h3>Behoben</h3>
+                <ul>
+                    <li><strong>Lizenz bleibt nach dem 11.01.2027 erhalten.</strong> Ab dem Tag h&#228;tten &#228;ltere Versionen den Lizenzschl&#252;ssel bei der Pr&#252;fung verworfen. 2.5.1 fragt mit der neuen Schnittstelle und l&#246;scht bei einem Fehler nichts mehr. Wer bis zum 11.01. nicht aktualisiert, gibt den Schl&#252;ssel nach dem Update einmal neu ein.</li>
+                    <li><strong>&#8222;Neu in simplebanking&#8220; legt die App nicht mehr lahm.</strong> Wurde das Fenster &#252;ber den roten Knopf geschlossen, blieb die App gesperrt: Entsperren und Beenden taten nichts. Jetzt ist es ein gew&#246;hnliches Fenster.</li>
+                    <li><strong>&#8222;Regeln &amp; Zuordnungen&#8220; l&#228;sst sich wieder schlie&#223;en.</strong> Aus dem Umsatzdetail ge&#246;ffnet, fehlte der Knopf zum Schlie&#223;en. Jetzt gibt es &#8222;Fertig&#8220;, auch per Esc.</li>
+                    <li><strong>Demo-Modus.</strong> Lastschriften und Auswertungen sind im Demo gef&#252;llt.</li>
+                </ul>
+            ]]></description>
+        </item>
+        <item>
             <title>2.5.0</title>
             <pubDate>Sun, 06 Dec 2026 16:15:50 +0100</pubDate>
             <sparkle:version>20261206847</sparkle:version>
