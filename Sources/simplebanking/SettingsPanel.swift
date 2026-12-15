@@ -227,6 +227,7 @@ struct SettingsView: View {
     @AppStorage(MerchantLogoService.remoteLogosKey) private var remoteLogosEnabled: Bool = true
     @AppStorage(Freigabefenster.einstellungKey) private var scaEphemeralWindow: Bool = true
     @AppStorage("balanceMoodEmojiEnabled") private var balanceMoodEmojiEnabled: Bool = false
+    @AppStorage(Kontostandwidget.schalterKey) private var kontostandWidgetAktiv: Bool = false
     @AppStorage("monthRingEnabled") private var monthRingEnabled: Bool = true
     @AppStorage("pendingAsPill") private var pendingAsPill: Bool = true
     @AppStorage(BankTintProvider.globalKey) private var bankTintEnabled: Bool = BankTintProvider.globalDefault
@@ -2736,6 +2737,30 @@ struct SettingsView: View {
                         // in BalanceBar (`.slotSettingsChanged`) wird auch für
                         // Menüleisten-Refresh genutzt.
                         NotificationCenter.default.post(name: .slotSettingsChanged, object: nil)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("Kontostand-Widget", "Balance widget"))
+                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Text(t("Zeigt deine Kontostände als Widget auf dem Schreibtisch und in der Mitteilungszentrale, auch wenn simplebanking gesperrt ist. Die Zahlen bleiben auf diesem Mac. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“.",
+                           "Shows your balances as a widget on the desktop and in Notification Center, even while simplebanking is locked. The numbers stay on this Mac. To add it: right-click the desktop → “Edit Widgets…”."))
+                        .font(ThemeFonts.body(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { kontostandWidgetAktiv },
+                    set: { newValue in
+                        kontostandWidgetAktiv = newValue
+                        Kontostandwidget.aktualisieren()
                     }
                 ))
                 .labelsHidden()

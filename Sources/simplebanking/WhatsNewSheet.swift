@@ -275,10 +275,10 @@ enum WhatsNewContent {
 
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
-        case "2.5.0", "2.5.1":
-            // 2.5.1 behebt nur die Lizenzprüfung. Wer von 2.4 kommt, soll trotzdem
-            // sehen, was 2.5 bringt; wer 2.5.0 schon gesehen hat, sieht es nicht
-            // noch einmal (`gleicherInhalt`).
+        case "2.5.1":
+            // Das Widget vorneweg; wer von 2.4 kommt, sieht darunter, was 2.5 brachte.
+            return [kontostandWidget] + v250
+        case "2.5.0":
             return v250
         case "2.4.0":
             return v240
@@ -313,6 +313,16 @@ enum WhatsNewContent {
 
     /// 2.5.0. Sieben Einträge, höchstens rund 300 Zeichen. Die MCP-Einzelheiten
     /// stehen nur im CHANGELOG, sie sind für Entwickler.
+    private static let kontostandWidget = WhatsNewItem(
+        icon: "square.grid.2x2",
+        tint: .sbBlueStrong,
+        title: L10n.t("Kontostand als Widget", "Balance as a widget"),
+        description: L10n.t(
+            "Deine Kontostände auf dem Schreibtisch oder in der Mitteilungszentrale, alle zusammen oder ein einzelnes Konto, mit Money-Mood. Einschalten unter Einstellungen, Verhalten, dann per Rechtsklick auf den Schreibtisch hinzufügen. Die Zahlen bleiben auf diesem Mac.",
+            "Your balances on the desktop or in Notification Center, all together or one account, with Money Mood. Turn it on in Settings, Behavior, then add it by right-clicking the desktop. The numbers stay on this Mac."
+        )
+    )
+
     private static let v250: [WhatsNewItem] = [
         WhatsNewItem(
             icon: "checkmark.shield",

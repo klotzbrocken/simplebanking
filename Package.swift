@@ -19,7 +19,9 @@ let package = Package(
         // Eigener Prozess, weil SQLCipher dieselben `sqlite3_*`-Symbole exportiert
         // wie das System-SQLite, an dem GRDB hängt — und weil in derselben Datei
         // die Bank-PIN des Nutzers liegt.
-        .executable(name: "simplebanking-mmimport", targets: ["simplebanking-mmimport"])
+        .executable(name: "simplebanking-mmimport", targets: ["simplebanking-mmimport"]),
+        // Kontostand-Widget (WidgetKit). build-app.sh legt es als .appex in Contents/PlugIns.
+        .executable(name: "simplebanking-widget", targets: ["simplebanking-widget"])
         // Der REWE-Prüfstand gehört bewusst **nicht** mehr hierher, siehe
         // `scripts/REWEPoc/Package.swift`. Ein `executableTarget` bekommt von
         // SwiftPM immer ein implizites Produkt — „Ziel, aber kein Produkt" gibt es
@@ -45,7 +47,8 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "RoutexClient", package: "routex-client-swift"),
                 .product(name: "RoutexRefresh", package: "routex-client-swift"),
-                "MoneyMoneyForm"
+                "MoneyMoneyForm",
+                "WidgetDaten"
             ],
             exclude: [
                 // Entitlements-Dateien werden von build-app.sh zur Signing-Zeit verwendet,
@@ -121,12 +124,34 @@ let package = Package(
             // Ohne das Define übersetzt alles, nur die Schlüsselfunktionen fehlen.
             cSettings: [.define("SQLITE_HAS_CODEC")]
         ),
+        // Drahtform zwischen App und Kontostand-Widget. Eigenes Ziel aus demselben Grund
+        // wie `MCPRahmen`: Das Widget ist ein Executable.
+        .target(
+            name: "WidgetDaten",
+            path: "Sources/WidgetDaten"
+        ),
+        .executableTarget(
+            name: "simplebanking-widget",
+            dependencies: ["WidgetDaten"],
+            path: "Sources/simplebanking-widget",
+            exclude: ["simplebanking-widget.entitlements"],
+            swiftSettings: [.unsafeFlags(["-application-extension"])],
+            // `-e _NSExtensionMain` ist Pflicht: Xcode setzt den Einstiegspunkt still.
+            // Ohne ihn startet das Widget und stürzt sofort in ExtensionFoundation ab
+            // (`_EXRunningExtension._shared`), gemessen am 15.12.2026.
+            linkerSettings: [
+                .linkedFramework("WidgetKit"),
+                .unsafeFlags(["-Xlinker", "-application_extension",
+                              "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+            ]
+        ),
         .testTarget(
             name: "simplebankingTests",
             dependencies: [
                 "simplebanking",
                 "MCPRahmen",
                 "MoneyMoneyForm",
+                "WidgetDaten",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Tests/simplebankingTests"
