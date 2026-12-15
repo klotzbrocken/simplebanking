@@ -10,6 +10,8 @@
 
 - **„Neu in simplebanking" legt die App nicht mehr lahm.** Das Fenster nach einem Update sperrte die ganze App, bis man es mit „Loslegen" schloss. Wer den roten Knopf der Titelleiste nahm, sah das Fenster verschwinden, die Sperre blieb aber: Entsperren und Beenden taten nichts, und der Speicherverbrauch wuchs tagelang ([#20](https://github.com/klotzbrocken/simplebanking/issues/20)). Jetzt ist es ein gewöhnliches Fenster, das nichts blockiert. Beim Fenster zur Erweiterung der Ersteinrichtung hebt der rote Knopf die Sperre jetzt ebenfalls auf.
 
+- **„Regeln & Zuordnungen" lässt sich wieder schließen.** Aus dem Umsatzdetail über „Regeln verwalten…" geöffnet, hatte das Blatt keinen Knopf zum Schließen und hielt das Umsatzfenster fest. Jetzt gibt es „Fertig", auch per Esc.
+
 - **Demo-Modus: Lastschriften und Auswertungen gefüllt.** Die Auswertungen in der Seitenleiste (Abos & Verträge, Lastschriften, Kalender …) bekamen im Demo keine Umsätze und blieben leer. Demo-Abos tragen jetzt Gläubiger-ID und Mandat, Einkäufe zählen nicht mehr als Lastschrift. Demo-Konten haben gültige Beispiel-IBANs statt „DE000…", und die IBANs der Gegenkonten enthalten kein Minuszeichen mehr.
 
 ## [2.5.0] — 2026-12-06
