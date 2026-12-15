@@ -151,8 +151,8 @@ enum TransferEmailService {
             Der Auftrag ist bei meiner Bank rausgegangen – die genauen Details \
             findest du im PDF im Anhang.
 
-            Die Überweisung ist auf dem Weg, sollte je nach Bank in Sekunden \
-            bis wenigen Stunden bei dir ankommen.
+            Die Überweisung ist auf dem Weg und je nach Bank in Sekunden, \
+            spätestens meist am nächsten Bankarbeitstag bei dir.
 
             Liebe Grüße
             """,
@@ -163,7 +163,7 @@ enum TransferEmailService {
             The transfer is on its way – full details are in the PDF attached.
 
             Depending on the banks, it should land in your account within \
-            seconds to a few hours.
+            seconds, or usually by the next banking day.
 
             Cheers
             """
