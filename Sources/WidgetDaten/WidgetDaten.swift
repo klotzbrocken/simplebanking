@@ -13,18 +13,6 @@ public struct WidgetSchnappschuss: Codable, Equatable, Sendable {
     public enum Stimmung: String, Codable, Sendable {
         case tief, dispo, niedrig, mittel, gut, sehrGut
 
-        /// Dieselben Gesichter wie in der Menüleiste (`BalanceSignal.emoji`).
-        public var emoji: String {
-            switch self {
-            case .tief: "💀"
-            case .dispo: "😟"
-            case .niedrig: "🥵"
-            case .mittel: "🙃"
-            case .gut: "🙂"
-            case .sehrGut: "😎"
-            }
-        }
-
         /// Money-Heat im hellen Modus, dieselben Werte wie `BalanceWash` im Flyout:
         /// Verlauf oben, unten, Farbe des Betrags (Hex ohne „#").
         public var waschHell: (oben: String, unten: String, betrag: String) {

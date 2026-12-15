@@ -48,14 +48,6 @@ final class KontostandwidgetTests: XCTestCase {
         XCTAssertEqual(s.konten.map(\.id), ["giro", "usd"])
     }
 
-    /// Widget und Menüleiste zeigen dasselbe Gesicht für denselben Stand.
-    func test_stimmungsEmoji_gleichWieMenueleiste() {
-        let stufen: [BalanceSignalLevel] = [.deepOverdraft, .overdraft, .low, .medium, .good, .veryGood, .unknown]
-        for stufe in stufen {
-            XCTAssertEqual(Kontostandwidget.stimmung(stufe)?.emoji, BalanceSignal.emoji(for: stufe), "\(stufe)")
-        }
-    }
-
     func test_dateiRundreise_undLoeschen() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("widgettest-\(UUID().uuidString)/kontostand.json")
