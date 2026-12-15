@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Behoben
+
+- **Ein falsches Passwort geht nur noch einmal an die Bank.** Lehnte die Bank die Zugangsdaten ab, versuchte es die App beim Einrichten, bei Salden, Umsätzen und Daueraufträgen sofort ein zweites Mal. Nach einem abgelehnten Saldo folgte beim Öffnen der Umsatzliste, bei `sb refresh` und in der Diagnose noch der Umsatzabruf mit denselben Daten. Ein Tippfehler konnte so mehrere der wenigen Versuche bis zur Sperre verbrauchen. Auch bei gesperrtem Zugang, erreichtem Abruflimit und abgelehnter Freigabe fragt die App nicht mehr von selbst nach.
+- **Der automatische Abruf hört nach einem abgelehnten Passwort auf.** Der Schutz vor der Banksperre griff bisher nur, wenn die Umsatzliste offen war. Zeitgeber, Kontowechsel, Entsperren und `sb refresh` schickten das alte Passwort weiter. Jetzt ruft die App das Konto erst wieder ab, wenn du neue Zugangsdaten hinterlegst oder selbst aktualisierst. Andere Konten laufen normal weiter.
+
 ## [2.5.1] — 2026-12-15
 
 ### Neu

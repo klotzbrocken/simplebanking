@@ -255,6 +255,7 @@ final class DiagnosticSession: ObservableObject {
         // auswerten, sonst lügt der Diagnose-Report.
         let balanceStart = Date()
         let balanceResult: ProbeResult
+        var zugangAbgelehnt = false
         do {
             // Ausdrücklich `.hintergrund`, obwohl der Nutzer die Diagnose selbst startet:
             // Sie soll berichten, dass eine Freigabe fällig ist — nicht mitten im Bericht
@@ -285,6 +286,7 @@ final class DiagnosticSession: ObservableObject {
             let dur = msSince(balanceStart)
             let msg = humanReadable(error)
             balanceResult = .failed(message: msg, durationMs: dur)
+            zugangAbgelehnt = YaxiService.zugangsdatenAbgelehnt(error)
             AppLogger.log("diagnostic: \(slot.id.prefix(8)) balance THREW in \(dur)ms: \(msg)",
                           category: "Diagnostic", level: "ERROR")
         }
@@ -299,6 +301,16 @@ final class DiagnosticSession: ObservableObject {
                 slotId: slot.id, bankName: bankName, ibanPrefix: ibanPrefix,
                 balance: balanceResult,
                 transactions: .skipped(reason: L10n.t("Abgebrochen", "Cancelled"))
+            )
+        }
+
+        // Dasselbe falsche Passwort nicht ein zweites Mal senden: Das brächte keine neue
+        // Auskunft, nur die Sperre näher.
+        if zugangAbgelehnt {
+            return SlotProbe(
+                slotId: slot.id, bankName: bankName, ibanPrefix: ibanPrefix,
+                balance: balanceResult,
+                transactions: .skipped(reason: L10n.t("Zugangsdaten abgelehnt", "Credentials rejected"))
             )
         }
 
