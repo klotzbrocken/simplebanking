@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.5.2] — 2026-12-15
+
 ### Neu
 
 - **Überweisungen auch normal statt in Echtzeit.** Im Überweisungsdialog steht jetzt die Auswahl „Ausführung“: „Automatisch“ versucht wie bisher Echtzeit und weicht sonst auf die normale Überweisung aus, „Nur Echtzeit“ bricht ab, wenn die Bank es nicht kann, „Normal“ versucht Echtzeit gar nicht erst. Die Wahl gilt je Überweisung. Schnell senden im Flyout läuft weiter automatisch.

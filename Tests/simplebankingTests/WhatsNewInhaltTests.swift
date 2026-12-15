@@ -125,6 +125,16 @@ final class WhatsNewInhaltTests: XCTestCase {
         XCTAssertFalse(WhatsNewContent.gleicherInhalt("0.0.1", "2.5.1"))
     }
 
+    /// Wer 2.5.1 schon hat, muss das Fenster für 2.5.2 wieder sehen.
+    func test_252_zweiNeueVorneweg() throws {
+        let items = try XCTUnwrap(WhatsNewContent.highlights(for: "2.5.2"))
+        XCTAssertEqual(items.count, try XCTUnwrap(WhatsNewContent.highlights(for: "2.5.1")).count + 2)
+        XCTAssertFalse(WhatsNewContent.gleicherInhalt("2.5.1", "2.5.2"))
+        for item in items.prefix(2) {
+            XCTAssertLessThanOrEqual(item.description.count, 300, item.title)
+        }
+    }
+
     /// Versionen ohne kuratierte Highlights zeigen bewusst kein Fenster.
     func test_unbekannteVersion_zeigtNichts() {
         XCTAssertNil(WhatsNewContent.highlights(for: "0.0.1"))

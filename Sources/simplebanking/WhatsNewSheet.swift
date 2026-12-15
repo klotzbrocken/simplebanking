@@ -275,6 +275,9 @@ enum WhatsNewContent {
 
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
+        case "2.5.2":
+            // Nur zwei Neuerungen; darunter 2.5.1, das am selben Tag erschien.
+            return v252 + [kontostandWidget] + v250
         case "2.5.1":
             // Das Widget vorneweg; wer von 2.4 kommt, sieht darunter, was 2.5 brachte.
             return [kontostandWidget] + v250
@@ -310,6 +313,29 @@ enum WhatsNewContent {
             return nil
         }
     }
+
+    private static let v252: [WhatsNewItem] = [
+        WhatsNewItem(
+            icon: "paperplane",
+            tint: .sbGreenStrong,
+            title: L10n.t("Überweisungen auch normal statt in Echtzeit",
+                          "Send regular transfers, not only instant ones"),
+            description: L10n.t(
+                "Im Überweisungsdialog wählst du unter \u{201E}Ausführung\u{201C}: \u{201E}Automatisch\u{201C} versucht wie bisher Echtzeit und sonst normal, \u{201E}Nur Echtzeit\u{201C} bricht ab, wenn die Bank es nicht kann, \u{201E}Normal\u{201C} versucht Echtzeit gar nicht erst.",
+                "In the transfer dialog, pick a \u{201C}Speed\u{201D}: the automatic setting tries instant first and falls back to regular, as before. You can also insist on instant, or send a regular transfer without trying instant at all."
+            )
+        ),
+        WhatsNewItem(
+            icon: "lock.shield",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Ein falsches Passwort geht nur einmal an die Bank",
+                          "A wrong password goes to your bank only once"),
+            description: L10n.t(
+                "Lehnt die Bank deine Zugangsdaten ab, schickt die App sie nicht von selbst noch einmal. Das schützt vor einer Sperre. Automatisch abgerufen wird das Konto erst wieder, wenn du neue Zugangsdaten hinterlegst oder selbst aktualisierst.",
+                "If your bank rejects your login, the app no longer sends it again on its own. That protects you from being locked out. Automatic refresh resumes once you enter new credentials or refresh the account yourself."
+            )
+        )
+    ]
 
     /// 2.5.0. Sieben Einträge, höchstens rund 300 Zeichen. Die MCP-Einzelheiten
     /// stehen nur im CHANGELOG, sie sind für Entwickler.
