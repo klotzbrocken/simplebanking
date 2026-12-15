@@ -348,6 +348,75 @@ lipo -create -output "$MM_UNIVERSAL" "$MM_ARM64" "$MM_X86"
 cp "$MM_UNIVERSAL" "$APP/Contents/MacOS/simplebanking-mmimport"
 echo "MoneyMoney-Helfer bundled: $(lipo -archs "$MM_UNIVERSAL")"
 
+# Kontostand-Widget (WidgetKit) als .appex in Contents/PlugIns. Der Einstiegspunkt
+# `_NSExtensionMain` steht in Package.swift; ohne ihn stürzt das Widget beim Start ab.
+# Die Kontoauswahl ist ein App Intent: wie bei der App eigene Const-Values, eigene Datei.
+WIDGET_CONSTVALS="$INTENTS_WORK/simplebanking-widget.swiftconstvalues"
+WIDGET_INTENTS_FLAGS=()
+if [[ ${#INTENTS_FLAGS[@]} -gt 0 ]]; then
+    WIDGET_INTENTS_FLAGS=(
+        -Xswiftc -Xfrontend -Xswiftc -const-gather-protocols-file
+        -Xswiftc -Xfrontend -Xswiftc "$INTENTS_PROTOCOLS"
+        -Xswiftc -emit-const-values-path -Xswiftc "$WIDGET_CONSTVALS"
+    )
+    # Inkrementell entstünde die Datei nicht neu (siehe oben bei der App).
+    rm -f "$WIDGET_CONSTVALS"
+    touch "$ROOT/Sources/simplebanking-widget/KontostandWidget.swift"
+fi
+swift build --build-system native -c release --arch arm64 --product simplebanking-widget "${WIDGET_INTENTS_FLAGS[@]+"${WIDGET_INTENTS_FLAGS[@]}"}"
+swift build --build-system native -c release --arch x86_64 --product simplebanking-widget
+WIDGET_UNIVERSAL="$ROOT/.build/universal/simplebanking-widget"
+lipo -create -output "$WIDGET_UNIVERSAL" \
+    "$ROOT/.build/arm64-apple-macosx/release/simplebanking-widget" \
+    "$ROOT/.build/x86_64-apple-macosx/release/simplebanking-widget"
+APPEX="$APP/Contents/PlugIns/simplebanking-widget.appex"
+mkdir -p "$APPEX/Contents/MacOS"
+cp "$WIDGET_UNIVERSAL" "$APPEX/Contents/MacOS/simplebanking-widget"
+cat > "$APPEX/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>de</string>
+  <key>CFBundleDisplayName</key><string>simplebanking</string>
+  <key>CFBundleExecutable</key><string>simplebanking-widget</string>
+  <key>CFBundleIdentifier</key><string>tech.yaxi.simplebanking.widget</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>simplebanking-widget</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION_BASE}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+  </dict>
+</dict>
+</plist>
+PLIST
+if [[ ${#WIDGET_INTENTS_FLAGS[@]} -gt 0 ]]; then
+    find "$ROOT/Sources/simplebanking-widget" -name "*.swift" > "$INTENTS_WORK/widget-sources.txt"
+    printf "%s\n" "$WIDGET_CONSTVALS" > "$INTENTS_WORK/widget-constvals.txt"
+    "$INTENTS_PROCESSOR" \
+        --output "$APPEX/Contents/Resources" \
+        --toolchain-dir "$TOOLCHAIN_DIR" \
+        --module-name simplebanking_widget \
+        --sdk-root "$(xcrun --show-sdk-path)" \
+        --xcode-version "$(xcodebuild -version 2>/dev/null | awk '/Build version/ { print $3 }')" \
+        --platform-family macOS \
+        --deployment-target 14.0 \
+        --target-triple arm64-apple-macos14.0 \
+        --source-file-list "$INTENTS_WORK/widget-sources.txt" \
+        --swift-const-vals-list "$INTENTS_WORK/widget-constvals.txt" \
+        --force >/dev/null 2>&1
+    # Ohne die Metadaten bietet macOS beim Bearbeiten des Widgets keine Kontoauswahl an.
+    if [[ ! -f "$APPEX/Contents/Resources/Metadata.appintents/extract.actionsdata" ]]; then
+        echo "FATAL: Metadata.appintents für das Widget wurde nicht erzeugt." >&2
+        exit 1
+    fi
+fi
+echo "Widget bundled: $(lipo -archs "$WIDGET_UNIVERSAL")"
+
 # Embed Sparkle.framework
 #
 # Die Suche lief früher per `find … | head -1` über eine UNGEORDNETE Menge, in der
@@ -405,13 +474,25 @@ print(len(json.load(open('$APP/Contents/Resources/Metadata.appintents/extract.ac
     fi
 fi
 
-# ad-hoc sign — use dev entitlements (no sandbox; sandbox requires Developer ID)
+# Signieren für Entwicklungsbauten (die App selbst ohne Sandbox).
+#
+# Mit Developer ID, wenn das Zertifikat da ist: Ad hoc signiert verweigert macOS den
+# gemeinsamen Ordner mit dem Kontostand-Widget (EPERM, gemessen am 15.12.2026), das
+# Widget bliebe leer. Ohne Zertifikat (fremder Rechner) bleibt es bei ad hoc.
+# Überschreibbar mit DEV_SIGN_IDENTITY=- bzw. einer anderen Identität.
 DEV_ENTITLEMENTS="$ROOT/Sources/simplebanking/simplebanking-dev.entitlements"
-if [[ -f "$DEV_ENTITLEMENTS" ]]; then
-    codesign --force --deep --sign - --entitlements "$DEV_ENTITLEMENTS" "$APP"
-else
-    codesign --force --deep --sign - "$APP"
+WIDGET_ENTITLEMENTS="$ROOT/Sources/simplebanking-widget/simplebanking-widget.entitlements"
+DEV_SIGN="${DEV_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
+    | awk '/Developer ID Application: .*\(FTJLR8JRNS\)/ { print $2; exit }')}"
+if [[ -z "$DEV_SIGN" || "$DEV_SIGN" == "-" ]]; then
+    DEV_SIGN="-"
+    echo "Hinweis: ad hoc signiert, das Kontostand-Widget bleibt in diesem Bau leer."
 fi
+codesign --force --deep --sign "$DEV_SIGN" --entitlements "$DEV_ENTITLEMENTS" "$APP"
+# `--deep` hat dem Widget die Entitlements der App gegeben. Es braucht seine eigenen
+# (Sandbox), danach die App ohne `--deep` neu versiegeln.
+codesign --force --sign "$DEV_SIGN" --entitlements "$WIDGET_ENTITLEMENTS" "$APPEX"
+codesign --force --sign "$DEV_SIGN" --entitlements "$DEV_ENTITLEMENTS" "$APP"
 
 echo "Built app: $APP"
 echo "Version: ${VERSION_BASE} (Build ${BUILD_NUMBER})"

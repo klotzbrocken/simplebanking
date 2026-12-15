@@ -631,6 +631,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     private func updateStatusBalanceTitle() {
         updateMenuBarButton()
+        // Jeder neue Saldo und jede Kontoänderung läuft hier durch; schreibt nur bei Änderung.
+        Kontostandwidget.aktualisieren()
     }
 
     // Returns the bank logo (16×16, template) for the menu bar, or nil if none available.

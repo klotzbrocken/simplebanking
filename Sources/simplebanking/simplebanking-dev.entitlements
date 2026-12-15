@@ -13,5 +13,10 @@
     <true/>
     <key>com.apple.security.personal-information.calendars</key>
     <true/>
+    <!-- Gemeinsamer Ordner mit dem Kontostand-Widget (Team-Präfix, kein Profil nötig). -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>FTJLR8JRNS.tech.yaxi.simplebanking</string>
+    </array>
 </dict>
 </plist>

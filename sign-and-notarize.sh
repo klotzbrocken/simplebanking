@@ -135,6 +135,18 @@ if [[ -f "$MM_BIN" ]]; then
         "$MM_BIN"
 fi
 
+# Kontostand-Widget — eigene Entitlements (Sandbox + App Group), vor dem App-Bundle.
+# Fehlt es, ist der Bau unvollständig: lieber hier abbrechen als ohne Widget ausliefern.
+APPEX="$APP/Contents/PlugIns/simplebanking-widget.appex"
+if [[ ! -d "$APPEX" ]]; then
+    echo "Error: $APPEX fehlt. Mit BUILD_FIRST=1 neu bauen." >&2
+    exit 1
+fi
+codesign --force --timestamp --options runtime \
+    --sign "$SIGN_IDENTITY" \
+    --entitlements "$ROOT/Sources/simplebanking-widget/simplebanking-widget.entitlements" \
+    "$APPEX"
+
 # Main Swift binary — with sandbox entitlements
 codesign --force --timestamp --options runtime \
     --sign "$SIGN_IDENTITY" \

@@ -115,10 +115,12 @@ final class WhatsNewInhaltTests: XCTestCase {
         }
     }
 
-    /// 2.5.1 reicht die Liste von 2.5.0 weiter, zeigt sie aber nicht zweimal.
-    func test_251_zeigt250NichtNochEinmal() {
-        XCTAssertNotNil(WhatsNewContent.highlights(for: "2.5.1"))
-        XCTAssertTrue(WhatsNewContent.gleicherInhalt("2.5.0", "2.5.1"))
+    /// 2.5.1 bringt das Kontostand-Widget vorneweg und reicht 2.5.0 darunter weiter.
+    /// Wer von 2.5.0 kommt, bekommt das Fenster also wieder, wegen des Widgets.
+    func test_251_widgetVorneweg() throws {
+        let items = try XCTUnwrap(WhatsNewContent.highlights(for: "2.5.1"))
+        XCTAssertEqual(items.count, try XCTUnwrap(WhatsNewContent.highlights(for: "2.5.0")).count + 1)
+        XCTAssertFalse(WhatsNewContent.gleicherInhalt("2.5.0", "2.5.1"))
         XCTAssertFalse(WhatsNewContent.gleicherInhalt("2.4.0", "2.5.1"))
         XCTAssertFalse(WhatsNewContent.gleicherInhalt("0.0.1", "2.5.1"))
     }

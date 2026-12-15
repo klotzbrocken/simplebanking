@@ -4,6 +4,10 @@
 
 ## [2.5.1] — 2026-12-07
 
+### Neu
+
+- **Kontostand als Widget.** Ein macOS-Widget für Schreibtisch und Mitteilungszentrale zeigt die Kontostände: klein die Summe, mittel und groß dazu die einzelnen Konten in ihrer Bankfarbe, jedes mit seiner Money-Mood. Über „Widget bearbeiten“ lässt sich statt aller Konten ein einzelnes wählen; dann füllt sein Saldo das Widget, der Hintergrund färbt sich nach der Money-Mood. Summiert wird je Währung, Belegkonten (REWE, dm, Amazon) bleiben draußen. Das Widget fragt nie selbst die Bank an, es zeigt, was die App zuletzt abgerufen hat, mit dem Zeitpunkt des ältesten Kontos. Die Zahlen bleiben auf dem Mac, in einem gemeinsamen Ordner von App und Widget. Ab Werk aus, weil das Widget Salden auch bei gesperrter App zeigt: einschalten unter Einstellungen → Verhalten. Beim Ausschalten wird die Datei gelöscht.
+
 ### Behoben
 
 - **Lizenz bleibt nach dem 11.01.2027 erhalten.** Polar schaltet an dem Tag die API-Version 2026-04 ab, die 2.0.3 bis 2.5.0 bei jeder Lizenzprüfung mitschicken, und beantwortet sie dann mit 404. Die App las das als „Key nicht gefunden" und löschte den Key aus dem Schlüsselbund. Jetzt fragt sie mit 2026-10, und ein 404 bei der stündlichen Nachprüfung löscht nichts mehr, sondern führt wie ein Netzfehler in die 14 Tage Kulanz. Wer bis zum 11.01. nicht aktualisiert, muss den Key nach dem Update einmal neu eingeben.

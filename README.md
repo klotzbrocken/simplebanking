@@ -77,6 +77,8 @@ NOTARY_PROFILE="simplebanking-notary" \
 
 No `npm install`, no Node.js runtime needed.
 
+> **Balance widget in self-built apps:** App and widget share data through the app group `FTJLR8JRNS.tech.yaxi.simplebanking`, which only works when both are signed by that team. An ad-hoc build runs fine, but the widget stays empty. To use it with your own Developer ID, replace the group in `Sources/WidgetDaten/WidgetDaten.swift` and the three `*.entitlements` files with `<YOURTEAMID>.tech.yaxi.simplebanking`.
+
 ---
 
 ## Architecture
