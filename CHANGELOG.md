@@ -6,7 +6,7 @@
 
 ### Neu
 
-- **Kontostand als Widget.** Ein macOS-Widget für Schreibtisch und Mitteilungszentrale zeigt die Kontostände: klein die Summe, mittel und groß dazu die einzelnen Konten in ihrer Bankfarbe, jedes mit seiner Money-Mood. Über „Widget bearbeiten“ lässt sich statt aller Konten ein einzelnes wählen; dann füllt sein Saldo das Widget, der Hintergrund färbt sich nach der Money-Mood. Summiert wird je Währung, Belegkonten (REWE, dm, Amazon) bleiben draußen. Das Widget fragt nie selbst die Bank an, es zeigt, was die App zuletzt abgerufen hat, mit dem Zeitpunkt des ältesten Kontos. Die Zahlen bleiben auf dem Mac, in einem gemeinsamen Ordner von App und Widget. Ab Werk aus, weil das Widget Salden auch bei gesperrter App zeigt: einschalten unter Einstellungen → Verhalten. Beim Ausschalten wird die Datei gelöscht.
+- **Kontostand als Widget.** Ein macOS-Widget für Schreibtisch und Mitteilungszentrale zeigt die Kontostände: klein die Summe, mittel und groß dazu die einzelnen Konten mit Banklogo, jedes in der Farbe seiner Money-Mood. Über „Widget bearbeiten“ lässt sich statt aller Konten ein einzelnes wählen; dann füllt sein Saldo das Widget, der Hintergrund färbt sich nach der Money-Mood. Summiert wird je Währung, Belegkonten (REWE, dm, Amazon) bleiben draußen. Das Widget fragt nie selbst die Bank an, es zeigt, was die App zuletzt abgerufen hat, mit dem Zeitpunkt des ältesten Kontos. Die Zahlen bleiben auf dem Mac, in einem gemeinsamen Ordner von App und Widget. Ab Werk aus, weil das Widget Salden auch bei gesperrter App zeigt: einschalten unter Einstellungen → Verhalten. Beim Ausschalten wird die Datei gelöscht.
 
 ### Behoben
 

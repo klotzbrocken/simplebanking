@@ -140,7 +140,7 @@ struct KontostandAnsicht: View {
     @ViewBuilder
     private func einzeln(_ k: WidgetSchnappschuss.Konto, stand: Date?) -> some View {
         let w = wasch(k)
-        let gross: CGFloat = g == .systemSmall ? 34 : g == .systemMedium ? 46 : 62
+        let gross: CGFloat = g == .systemSmall ? 34 : g == .systemMedium ? 52 : 72
         let saldo = Text(betrag(k.saldo, k.waehrung))
             .font(.system(size: gross, weight: .bold, design: .rounded))
             .foregroundStyle(w?.betrag ?? (k.saldo < 0 ? .red : .primary))
@@ -149,47 +149,17 @@ struct KontostandAnsicht: View {
         let stimmung = Text(k.stimmung?.text ?? "")
             .font(.system(size: g == .systemSmall ? 12 : g == .systemMedium ? 14 : 17, weight: .medium))
             .foregroundStyle(.secondary).lineLimit(1)
-        let emoji = Text(k.stimmung?.emoji ?? "")
+        let logo: CGFloat = g == .systemSmall ? 22 : g == .systemMedium ? 24 : 30
 
-        switch g {
-        case .systemSmall:
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .top) {
-                    kopf(k, logo: 22, schrift: 13)
-                    Spacer(minLength: 4)
-                    emoji.font(.system(size: 24))
-                }
-                Spacer(minLength: 0)
-                saldo
-                stimmung
-                Spacer(minLength: 0)
-                standzeile(stand)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        case .systemMedium:
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    kopf(k, logo: 24, schrift: 14)
-                    Spacer(minLength: 0)
-                    saldo
-                    stimmung
-                    Spacer(minLength: 0)
-                    standzeile(stand)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                emoji.font(.system(size: 64))
-            }
-        default:
-            VStack(spacing: 6) {
-                HStack { kopf(k, logo: 30, schrift: 16); Spacer() }
-                Spacer(minLength: 0)
-                emoji.font(.system(size: 96))
-                saldo
-                stimmung
-                Spacer(minLength: 0)
-                HStack { standzeile(stand); Spacer() }
-            }
+        VStack(alignment: .leading, spacing: 2) {
+            kopf(k, logo: logo, schrift: g == .systemLarge ? 16 : 13)
+            Spacer(minLength: 0)
+            saldo
+            stimmung
+            Spacer(minLength: 0)
+            standzeile(stand)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Alle Konten
@@ -313,7 +283,6 @@ struct KontostandAnsicht: View {
                 .foregroundStyle(w?.betrag ?? (k.saldo < 0 ? .red : .primary))
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .privacySensitive()
-            Text(k.stimmung?.emoji ?? " ").font(.system(size: schrift))
         }
         .padding(.horizontal, mitName ? 8 : 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
