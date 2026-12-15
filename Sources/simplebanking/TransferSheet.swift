@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import enum RoutexModels.PaymentProduct
 
 // MARK: - TransferSheet (v3 — linearer Flow, kein Picker)
 //
@@ -91,14 +92,10 @@ struct TransferSheet: View {
 
     // Empfänger informieren (Mail-Quittung)
     @State private var informRecipient: Bool = false
-    /// Echtzeit erzwingen statt sie nur zu versuchen.
-    ///
-    /// Aus heißt **nicht** „langsam": Die Voreinstellung `.defaultSEPACreditTransfer`
-    /// versucht ohnehin zuerst Echtzeit und fällt still zurück, wenn die Bank nicht kann.
-    /// An heißt „lieber abbrechen als heimlich normal überweisen" — für Zahlungen, bei
-    /// denen die Gewissheit wichtiger ist als das Durchkommen. Bewusst nicht gespeichert:
-    /// Das ist eine Entscheidung je Überweisung, keine Einstellung.
-    @State private var echtzeitErzwingen: Bool = false
+    /// Automatisch versucht Echtzeit und fällt still auf die normale Überweisung zurück.
+    /// „Nur Echtzeit" bricht lieber ab, „Normal" versucht sie gar nicht erst. Bewusst nicht
+    /// gespeichert: Das ist eine Entscheidung je Überweisung, keine Einstellung.
+    @State private var produkt: PaymentProduct = .defaultSEPACreditTransfer
     @State private var recipientEmail: String = ""
 
     // Scheduling
@@ -401,7 +398,7 @@ struct TransferSheet: View {
                 betragSection
                 verwendungszweckSection
                 flowCardSection
-                echtzeitSection
+                ausfuehrungSection
                 informRecipientSection
                 if let err = bodyError {
                     Text(err)
@@ -600,10 +597,10 @@ struct TransferSheet: View {
             }
         } else {
             HStack(spacing: 6) {
-                Image(systemName: "bolt.fill")
+                Image(systemName: produkt == .sepaCreditTransfer ? "arrow.right" : "bolt.fill")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.sbBlueStrong)
-                Text(L10n.t("Sofort", "Now"))
+                Text(produkt == .sepaCreditTransfer ? L10n.t("Normal", "Regular") : L10n.t("Sofort", "Now"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.sbTextPrimary)
                 Button(action: {
@@ -1099,32 +1096,46 @@ struct TransferSheet: View {
     /// Optional: Empfänger bekommt nach erfolgreichem Send eine E-Mail mit
     /// PDF-Quittung. Mail-Compose öffnet im System-Mail-Client; nichts wird
     /// ohne explizite Bestätigung versendet.
-    /// „Echtzeit erzwingen" — bewusst als Ausnahme formuliert, nicht als Hauptweg.
-    /// Normal wird Echtzeit ohnehin versucht; dieser Schalter macht aus dem Versuch eine
-    /// Bedingung und nimmt in Kauf, dass die Bank ablehnt.
-    @ViewBuilder
-    private var echtzeitSection: some View {
-        HStack(spacing: 8) {
-            Toggle(isOn: $echtzeitErzwingen) { EmptyView() }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+    /// Ein Termin bestimmt den Tag, nicht die Sekunde: Echtzeit lässt sich dann nicht
+    /// erzwingen. „Normal" bleibt auch mit Termin normal.
+    nonisolated static func produkt(gewaehlt: PaymentProduct, termin: Date?) -> PaymentProduct {
+        termin != nil && gewaehlt == .sepaInstantCreditTransfer ? .defaultSEPACreditTransfer : gewaehlt
+    }
+
+    private var ausfuehrungSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(L10n.t("Ausführung", "Speed"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.sbTextPrimary)
+                Spacer()
+                Picker(L10n.t("Ausführung", "Speed"), selection: $produkt) {
+                    Text(L10n.t("Automatisch", "Automatic")).tag(PaymentProduct.defaultSEPACreditTransfer)
+                    Text(L10n.t("Nur Echtzeit", "Instant only")).tag(PaymentProduct.sepaInstantCreditTransfer)
+                    Text(L10n.t("Normal", "Regular")).tag(PaymentProduct.sepaCreditTransfer)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
                 .labelsHidden()
-                .disabled(scheduledDate != nil)
-            Text(L10n.t("Nur als Echtzeitüberweisung senden",
-                        "Send only as instant transfer"))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.sbTextPrimary)
-            Spacer()
-            if scheduledDate != nil {
-                Text(L10n.t("nicht bei Termin", "not for scheduled"))
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.sbTextSecondary)
-            } else if echtzeitErzwingen {
-                Text(L10n.t("bricht ab, wenn die Bank es nicht kann",
-                            "fails if the bank cannot"))
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.sbTextSecondary)
+                .fixedSize()
+                .disabled(phase != .idle)
             }
+            Text(ausfuehrungHinweis)
+                .font(.system(size: 10.5))
+                .foregroundColor(.sbTextSecondary)
+        }
+    }
+
+    private var ausfuehrungHinweis: String {
+        switch produkt {
+        case .sepaInstantCreditTransfer:
+            return scheduledDate == nil
+                ? L10n.t("Bricht ab, wenn die Bank es nicht kann.", "Fails if the bank cannot.")
+                : L10n.t("Bei einem Termin nicht möglich, läuft automatisch.", "Not for scheduled transfers, runs as automatic.")
+        case .sepaCreditTransfer:
+            return L10n.t("Kommt meist am nächsten Bankarbeitstag an.", "Usually arrives on the next banking day.")
+        default:
+            return L10n.t("In Echtzeit, wenn die Bank es kann, sonst normal.", "Instant if the bank supports it, otherwise regular.")
         }
     }
 
@@ -1738,7 +1749,9 @@ struct TransferSheet: View {
             return L10n.t("am \(TransferScheduleHelpers.formatDateDisplay(d))",
                           "on \(TransferScheduleHelpers.formatDateDisplay(d))")
         }
-        return L10n.t("sofort", "now")
+        return produkt == .sepaCreditTransfer
+            ? L10n.t("als normale Überweisung", "as a regular transfer")
+            : L10n.t("sofort", "now")
     }
 
     private var sentTitle: String {
@@ -1755,6 +1768,10 @@ struct TransferSheet: View {
         if let d = scheduledDate {
             return L10n.t("Ausführung am \(TransferScheduleHelpers.formatDateDisplay(d))",
                           "executes on \(TransferScheduleHelpers.formatDateDisplay(d))")
+        }
+        if produkt == .sepaCreditTransfer {
+            return L10n.t("als normale Überweisung, meist am nächsten Bankarbeitstag auf dem Konto",
+                          "as a regular transfer, usually there on the next banking day")
         }
         return L10n.t("in 1–2 Sekunden auf seinem Konto",
                       "arrives in 1–2 seconds")
@@ -1835,6 +1852,7 @@ struct TransferSheet: View {
         amountInput = ""
         purpose = ""
         scheduledDate = nil
+        produkt = .defaultSEPACreditTransfer
         showSchedulePicker = false
         bodyError = nil
         informRecipient = false
@@ -1937,11 +1955,7 @@ struct TransferSheet: View {
                     userId: userId,
                     password: password,
                     requestedExecutionDate: scheduledDate,
-                    // Bei einer Terminüberweisung ergibt Echtzeit keinen Sinn — das Datum
-                    // bestimmt den Tag, nicht die Sekunde.
-                    produkt: (echtzeitErzwingen && scheduledDate == nil)
-                        ? .sepaInstantCreditTransfer
-                        : .defaultSEPACreditTransfer
+                    produkt: Self.produkt(gewaehlt: produkt, termin: scheduledDate)
                 )
             }
             await MainActor.run {

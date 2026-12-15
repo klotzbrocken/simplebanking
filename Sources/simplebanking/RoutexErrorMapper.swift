@@ -193,8 +193,8 @@ enum RoutexErrorMapper {
                                   "Instant transfer unavailable at this bank"),
                     detail: msg,
                     suggestion: L10n.t(
-                        "Schalte „Nur als Echtzeitüberweisung senden\u{201C} aus – dann geht sie als normale Überweisung raus.",
-                        "Turn off \u{201C}Send only as instant transfer\u{201D} and it goes out as a regular transfer."),
+                        "Wähle bei „Ausführung\u{201C} statt „Nur Echtzeit\u{201C} die Option „Automatisch\u{201C} oder „Normal\u{201C}.",
+                        "Under \u{201C}Speed\u{201D}, pick \u{201C}Automatic\u{201D} or \u{201C}Regular\u{201D} instead of \u{201C}Instant only\u{201D}."),
                     isRetryable: false
                 )
             }

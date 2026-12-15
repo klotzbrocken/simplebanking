@@ -48,12 +48,15 @@ final class UeberweisungsproduktTests: XCTestCase {
         XCTAssertEqual(PaymentProduct.sepaCreditTransfer.rawValue, "SepaCreditTransfer")
     }
 
-    /// Termin und Echtzeit schließen einander aus — ein Datum bestimmt den Tag, nicht die
-    /// Sekunde. Der Schalter wird bei gesetztem Termin gesperrt, und der Aufruf verlangt
-    /// zusätzlich `scheduledDate == nil`, damit beides nicht auseinanderlaufen kann.
-    func test_terminUndEchtzeitSchliessenEinanderAus() throws {
-        let quelle = try Quelltext.datei("TransferSheet.swift")
-        XCTAssertTrue(quelle.contains("(echtzeitErzwingen && scheduledDate == nil)"))
-        XCTAssertTrue(quelle.contains(".disabled(scheduledDate != nil)"))
+    /// Termin und Echtzeit schließen einander aus: Ein Datum bestimmt den Tag, nicht die
+    /// Sekunde. „Normal" muss dagegen auch mit Termin normal bleiben, sonst ginge eine
+    /// bewusst langsame Überweisung doch in Echtzeit raus.
+    func test_gewaehltesProduktMitUndOhneTermin() throws {
+        let wahl: [PaymentProduct] = [.defaultSEPACreditTransfer, .sepaInstantCreditTransfer, .sepaCreditTransfer]
+        XCTAssertEqual(wahl.map { TransferSheet.produkt(gewaehlt: $0, termin: nil) }, wahl)
+        XCTAssertEqual(wahl.map { TransferSheet.produkt(gewaehlt: $0, termin: .now) },
+                       [.defaultSEPACreditTransfer, .defaultSEPACreditTransfer, .sepaCreditTransfer])
+        XCTAssertTrue(try Quelltext.datei("TransferSheet.swift")
+            .contains("produkt: Self.produkt(gewaehlt: produkt, termin: scheduledDate)"))
     }
 }

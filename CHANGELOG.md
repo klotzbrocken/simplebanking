@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Neu
+
+- **Überweisungen auch normal statt in Echtzeit.** Im Überweisungsdialog steht jetzt die Auswahl „Ausführung“: „Automatisch“ versucht wie bisher Echtzeit und weicht sonst auf die normale Überweisung aus, „Nur Echtzeit“ bricht ab, wenn die Bank es nicht kann, „Normal“ versucht Echtzeit gar nicht erst. Die Wahl gilt je Überweisung. Schnell senden im Flyout läuft weiter automatisch.
+
 ### Behoben
 
 - **Ein falsches Passwort geht nur noch einmal an die Bank.** Lehnte die Bank die Zugangsdaten ab, versuchte es die App beim Einrichten, bei Salden, Umsätzen und Daueraufträgen sofort ein zweites Mal. Nach einem abgelehnten Saldo folgte beim Öffnen der Umsatzliste, bei `sb refresh` und in der Diagnose noch der Umsatzabruf mit denselben Daten. Ein Tippfehler konnte so mehrere der wenigen Versuche bis zur Sperre verbrauchen. Auch bei gesperrtem Zugang, erreichtem Abruflimit und abgelehnter Freigabe fragt die App nicht mehr von selbst nach.
