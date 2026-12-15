@@ -2843,7 +2843,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // den impliziten TX-Fetch starten, sonst rennen zwei parallel gegen den
             // HBCI-Mutex. Der Pflicht-Fetch passiert direkt danach sequentiell.
             await refreshAsync(suppressTransactionsFetch: true)
-            await checkNewBookings(userId: creds.userId, password: creds.password)
+            if !credentialsRejectedSlotIds.contains(aktuellerSlotId) {
+                await checkNewBookings(userId: creds.userId, password: creds.password)
+            }
 
             // SCA-Backoff wurde während refreshAsync gesetzt → als failed werten,
             // auch wenn kein einzelner catch-Block Detail geliefert hat.
@@ -5919,6 +5921,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             return
         }
         
+        // Sperrschutz für alles, was niemand angestoßen hat: Zeitgeber, Kontowechsel,
+        // Entsperren, `sb refresh`. Der manuelle Abruf bleibt erlaubt.
+        if ausloeser == .hintergrund, credentialsRejectedSlotIds.contains(slotFuerAufruf) {
+            zeigeZugangAbgelehnt()
+            AppLogger.log("Abruf übersprungen (Zugangsdaten abgelehnt)", category: "Auth")
+            return
+        }
+
         // SCA backoff: after a missed redirect approval, pause auto-refresh for 1 hour
         // to avoid exhausting the bank's daily SCA authorization limit (~4/day at Sparkasse).
         if let backoff = scaBackoffUntil, backoff > Date() {
@@ -5973,6 +5983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 // Der Abruf lief durch — eine etwaige fällige Freigabe ist erledigt, das
                 // Konto darf wieder von selbst abrufen.
                 Self.freigabeErledigt(slotId: YaxiService.activeSlotId)
+                clearCredentialRejection(slotId: slotFuerAufruf)
                 // Wenn die Bank den Kontostand inkl. Dispokredit liefert (z.B. C24),
                 // ziehen wir den Dispo ab. Primärer Auslöser ist der API-Flag
                 // `creditLimitIncluded` aus der YAXI/Routex-Response; die per-Slot-Einstellung
@@ -6095,6 +6106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             statusItem.button?.toolTip = "Fehler: \(error.localizedDescription)"
             txVM.currentBalance = "– €"
             AppLogger.log("Balance refresh failed: \(error.localizedDescription)", category: "Network", level: "ERROR")
+            if YaxiService.zugangsdatenAbgelehnt(error) {
+                sperreAutomatischenAbruf(slotId: slotFuerAufruf)
+                if slotEpoch == epochAtStart { zeigeZugangAbgelehnt() }
+            }
             recordCLIRefreshError(error.localizedDescription)
         }
     }
@@ -6332,8 +6347,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // `.hintergrund`, lehnte die Freigabe-Schranke ab, und ein Konto mit
             // abgelaufener Zustimmung ließ sich über die Liste nicht mehr
             // wiederbeleben (gemeldet am 16.10.2026).
-            let balancesResp = try? await YaxiService.fetchBalances(
-                userId: userId, password: password, ausloeser: .nutzerhandlung)
+            let balancesResp: BalancesResponse?
+            do {
+                balancesResp = try await YaxiService.fetchBalances(
+                    userId: userId, password: password, ausloeser: .nutzerhandlung)
+            } catch where !YaxiService.zugangsdatenAbgelehnt(error) {
+                balancesResp = nil
+            }
             guard slotEpoch == epochAtStart else {
                 txVM.isLoading = false
                 return
@@ -6344,6 +6364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // bei Fehler Balance einfach überspringen, Transaktionen-Anzeige bleibt davon
             // unberührt.
             if let bResp = balancesResp, bResp.ok, let booked = bResp.booked {
+                clearCredentialRejection(slotId: aktuellerSlotId)
                 let slotSettings = BankSlotSettingsStore.load(slotId: YaxiService.activeSlotId)
                 let rawParsed = AmountParser.parse(booked.amount)
                 let bankReportsIncluded = (booked.creditLimitIncluded == true)
@@ -6462,12 +6483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Zugangsdaten-Ablehnung gewinnt über jede andere Meldung — auch über
         // „Offline, zeige gespeicherte Umsätze". Sonst sieht der Nutzer nur einen
         // harmlosen Offline-Hinweis, während im Hintergrund die Sperre droht.
-        if txVM.errorNeedsCredentialUpdate {
-            txVM.error = t(
-                "Die Bank lehnt die gespeicherten Zugangsdaten ab. Automatischer Abruf gestoppt, damit die Bank den Zugang nicht sperrt.",
-                "The bank rejected the stored credentials. Automatic refresh stopped so the bank does not lock your access."
-            )
-        }
+        if txVM.errorNeedsCredentialUpdate { zeigeZugangAbgelehnt() }
 
         txVM.isLoading = false
         if !didTriggerInitialConfetti {
@@ -6678,6 +6694,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         } catch {
             // Silent in UI (das ist ein Hintergrund-Poll), aber wenn wir gerade
             // im CLI-Pfad sind, soll `sb refresh` den Fehler ehrlich sehen.
+            if YaxiService.zugangsdatenAbgelehnt(error) {
+                sperreAutomatischenAbruf(slotId: slotFuerAufruf)
+                if slotEpoch == epochAtStart { zeigeZugangAbgelehnt() }
+            }
             recordCLIRefreshError(error.localizedDescription)
         }
     }
@@ -7279,6 +7299,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
         // Freigabe-Hinweis gehört zum Konto: Nach dem Wechsel gilt der Stand des neuen.
         aktualisiereTanAnzeige()
+
+        // Ebenso der Hinweis auf abgelehnte Zugangsdaten. Der Abruf unten setzt ihn neu,
+        // wenn das neue Konto gesperrt ist.
+        if txVM.errorNeedsCredentialUpdate {
+            txVM.errorNeedsCredentialUpdate = false
+            txVM.error = nil
+        }
 
         // Clear displayed data immediately
         txVM.transactions = []
@@ -7894,23 +7921,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// binnen weniger Versuche zur Sperrung des Online-Bankings.
     private func noteCredentialRejectionIfNeeded(_ message: String?) {
         guard let message, Self.isLikelyCredentialError(message) else { return }
-        let slotId = MultibankingStore.shared.activeSlot?.id ?? "legacy"
         txVM.errorNeedsCredentialUpdate = true
-        guard !credentialsRejectedSlotIds.contains(slotId) else { return }
-        credentialsRejectedSlotIds.insert(slotId)
-        timer?.invalidate()
-        timer = nil
+        sperreAutomatischenAbruf(slotId: aktuellerSlotId)
+    }
+
+    /// Sperrt nur dieses Konto. Der Zeitgeber läuft weiter, sonst bekämen auch die
+    /// übrigen Konten keinen automatischen Abruf mehr.
+    private func sperreAutomatischenAbruf(slotId: String) {
+        guard credentialsRejectedSlotIds.insert(slotId).inserted else { return }
         AppLogger.log(
             "Zugangsdaten abgelehnt für Slot \(slotId.prefix(8)) – Auto-Refresh gestoppt (Sperrschutz)",
             category: "Auth", level: "WARN"
         )
     }
 
-    /// Hebt den Sperrschutz auf, sobald neue Zugangsdaten hinterlegt wurden.
+    private func zeigeZugangAbgelehnt() {
+        txVM.errorNeedsCredentialUpdate = true
+        txVM.error = t(
+            "Die Bank lehnt die gespeicherten Zugangsdaten ab. Automatischer Abruf gestoppt, damit die Bank den Zugang nicht sperrt.",
+            "The bank rejected the stored credentials. Automatic refresh stopped so the bank does not lock your access."
+        )
+        statusItem.button?.toolTip = txVM.error
+        recordCLIRefreshError("Die Bank lehnt die gespeicherten Zugangsdaten ab")
+    }
+
+    /// Hebt den Sperrschutz auf: neue Zugangsdaten hinterlegt oder ein Abruf gelungen.
     private func clearCredentialRejection(slotId: String) {
         guard credentialsRejectedSlotIds.remove(slotId) != nil else { return }
         txVM.errorNeedsCredentialUpdate = false
-        setupRefreshTimer()
+        txVM.error = nil
     }
 
     /// Deutet die Fehlermeldung der Bank auf falsche Zugangsdaten hin?
@@ -8616,18 +8655,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     }
 
     @objc private func autoRefresh() {
-        // Sperrschutz: nach abgelehnten Zugangsdaten kein automatischer Versuch mehr.
-        // Der manuelle Abruf bleibt erlaubt — das ist eine bewusste Nutzerentscheidung,
-        // der Timer dagegen läuft unbeaufsichtigt in die Sperre.
-        let slotId = MultibankingStore.shared.activeSlot?.id ?? "legacy"
-        guard !credentialsRejectedSlotIds.contains(slotId) else {
-            AppLogger.log("Auto-Refresh übersprungen (Zugangsdaten abgelehnt)", category: "Auth")
-            return
-        }
-        // Dasselbe für ein Konto, dessen Zustimmung abgelaufen ist. Ein unbeaufsichtigter
-        // Versuch kann dort nur in einer Freigabe-Aufforderung enden, und genau die soll
-        // der Nutzer nicht ungefragt vorgesetzt bekommen. Anders als oben überlebt dieser
+        // Kein Versuch für ein Konto, dessen Zustimmung abgelaufen ist. Er könnte nur in
+        // einer Freigabe-Aufforderung enden, und genau die soll der Nutzer nicht ungefragt
+        // vorgesetzt bekommen. Anders als der Sperrschutz in `refreshAsync` überlebt dieser
         // Zustand den Programmstart — sonst öffnete schon der nächste Start wieder etwas.
+        let slotId = MultibankingStore.shared.activeSlot?.id ?? "legacy"
         if let seit = BankSlotSettingsStore.load(slotId: slotId).freigabeFaelligSeit {
             AppLogger.log("Auto-Refresh übersprungen (Freigabe fällig seit \(seit)) slot=\(slotId.prefix(8))",
                           category: "Auth")

@@ -185,6 +185,65 @@ final class SDKFehlerfamilienTests: XCTestCase {
         XCTAssertFalse(gesperrt.isRetryable)
     }
 
+    // MARK: Ein falsches Passwort geht nur einmal raus
+
+    func test_endgueltigeAntwortWirdNichtWiederholt() {
+        for fehler: RoutexError in [.invalidCredentials(userMessage: nil),
+                                    .invalidCredentials(userMessage: "PIN falsch"),
+                                    .serviceBlocked(code: nil, userMessage: nil),
+                                    .accessExceeded(userMessage: nil),
+                                    .canceled,
+                                    .unsupportedProduct(reason: nil, userMessage: nil)] {
+            XCTAssertFalse(YaxiService.darfMitDenselbenZugangsdatenWiederholen(fehler), "\(fehler)")
+        }
+        // Was ein frisches Ticket oder eine verworfene Sitzung heilen kann, läuft weiter.
+        let heilbar: [any Error] = [RoutexError.unexpectedError(userMessage: nil),
+                                    RoutexError.unauthorized(userMessage: nil),
+                                    RoutexError.ticketError(error: "x", code: .expired),
+                                    HTTPError.noResponse,
+                                    RoutexClientError.malformedResponse(message: "x", underlying: nil)]
+        for fehler in heilbar {
+            XCTAssertTrue(YaxiService.darfMitDenselbenZugangsdatenWiederholen(fehler), "\(fehler)")
+        }
+    }
+
+    func test_nurAbgelehnteZugangsdatenStoppenDenNaechstenAbruf() {
+        XCTAssertTrue(YaxiService.zugangsdatenAbgelehnt(RoutexError.invalidCredentials(userMessage: nil)))
+        XCTAssertFalse(YaxiService.zugangsdatenAbgelehnt(RoutexError.accessExceeded(userMessage: nil)))
+        XCTAssertFalse(YaxiService.zugangsdatenAbgelehnt(HTTPError.noResponse))
+    }
+
+    /// Die Regel nützt nur, wo sie gefragt wird. Die Antworten der Bank sind verschlüsselt
+    /// und lassen sich im Test nicht nachstellen, also prüft er den Quelltext.
+    func test_jederWiederholendeAbrufFragtDieRegel() throws {
+        let yaxi = Quelltext.ohneKommentare(try Quelltext.datei("YaxiService.swift"))
+        for (von, bis) in [("func fetchAccounts(", "func fetchBalances("),
+                           ("func fetchBalancesLocked(", "func fetchTransactions("),
+                           ("func fetchTransactionsLocked(", "func previewBank("),
+                           ("func fetchStandingOrders(", "func sendTransfer(")] {
+            let abruf = Quelltext.abschnitt(yaxi, von: von, bis: bis)
+            XCTAssertTrue(abruf.contains("darfMitDenselbenZugangsdatenWiederholen(error)"), von)
+        }
+        for datei in ["BalanceBar.swift", "DiagnosticSession.swift"] {
+            let quelle = Quelltext.ohneKommentare(try Quelltext.datei(datei))
+            XCTAssertTrue(quelle.contains("zugangsdatenAbgelehnt(error)"), datei)
+            XCTAssertFalse(quelle.contains("try? await YaxiService.fetchBalances"),
+                           "\(datei): `try?` verschluckt die Ablehnung, der nächste Abruf schickt das Passwort erneut")
+        }
+    }
+
+    /// Der Sperrschutz sitzt im Abruf selbst. Stand er nur im Zeitgeber, schickte jeder
+    /// Kontowechsel das abgelehnte Passwort erneut.
+    func test_sperrschutzGiltFuerJedenUnbeaufsichtigtenAbruf() throws {
+        let quelle = Quelltext.ohneKommentare(try Quelltext.datei("BalanceBar.swift"))
+        let abruf = Quelltext.abschnitt(quelle, von: "func refreshAsync(", bis: "func openTransactionsPanel(")
+        let vorher = Quelltext.abschnitt(abruf, von: "async {", bis: "YaxiService.fetchBalances(")
+        XCTAssertTrue(vorher.contains("ausloeser == .hintergrund, credentialsRejectedSlotIds.contains(slotFuerAufruf)"))
+        XCTAssertTrue(abruf.contains("sperreAutomatischenAbruf(slotId: slotFuerAufruf)"))
+        let umsaetze = Quelltext.abschnitt(quelle, von: "func checkNewBookings(", bis: "func sendNewBookingNotification(")
+        XCTAssertTrue(umsaetze.contains("sperreAutomatischenAbruf(slotId: slotFuerAufruf)"))
+    }
+
     // MARK: Werttypen dürfen nicht in die Einstellungen
 
     /// **Der Absturz vom 23.08.2026.** Beim Einrichten einer neuen Bank beendete sich die

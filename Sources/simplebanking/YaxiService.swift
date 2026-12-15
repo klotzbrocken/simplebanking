@@ -759,7 +759,10 @@ enum YaxiService {
                 recurringConsents: true
             )
         } catch {
-            // **Absichtlich jeder Fehler.** Bis SDK 0.4.1 stand hier
+            // Sagt die Bank „Passwort falsch", bleibt es beim zweiten Mal falsch und kostet
+            // nur einen weiteren der wenigen Versuche bis zur Sperre.
+            guard darfMitDenselbenZugangsdatenWiederholen(error) else { throw error }
+            // **Sonst absichtlich jeder Fehler.** Bis SDK 0.4.1 stand hier
             // `catch let error as RoutexClientError`, und das fing die Bankfehler mit.
             // Seit 0.5 heißen die `RoutexError`; die alte Klausel hätte weiter
             // kompiliert, aber nie wieder zugegriffen — der zweite Versuch wäre
@@ -1055,7 +1058,7 @@ enum YaxiService {
                         AppLogger.log("fetchBalances: consent expired, retrying without connectionData", category: "YaxiService", level: "WARN")
                         resp = try await ohneCD(ticket)
                     }
-                } else if storedSession != nil {
+                } else if storedSession != nil, darfMitDenselbenZugangsdatenWiederholen(error) {
                     // Retry without session token (e.g. Revolut/Open Banking returns
                     // UnexpectedError when a stale YAXI session token is sent).
                     // UnexpectedError ist explizit nicht in isConnectionResetError,
@@ -1420,7 +1423,7 @@ enum YaxiService {
                         AppLogger.log("fetchTransactions: consent expired, retrying without connectionData", category: "YaxiService", level: "WARN")
                         resp = try await ohneCD(ticket)
                     }
-                } else if storedSession != nil {
+                } else if storedSession != nil, darfMitDenselbenZugangsdatenWiederholen(error) {
                     // Stale-Session-Retry für Revolut/Open-Banking-Quirks
                     // (UnexpectedError, nicht in isConnectionResetError).
                     AppLogger.log("fetchTransactions: error with session, retrying without: \(error)", category: "YaxiService", level: "WARN")
@@ -1861,6 +1864,30 @@ enum YaxiService {
         }
     }
 
+    /// Darf derselbe Aufruf mit denselben Zugangsdaten noch einmal raus?
+    ///
+    /// Nicht, wenn die Antwort der Bank endgültig ist. Bei `invalidCredentials` schadet der
+    /// zweite Versuch sogar: Banken sperren den Zugang nach wenigen falschen Anmeldungen,
+    /// und bis 2.5.1 zählte ein Tippfehler doppelt. Ohne `default`, damit ein neuer Fall
+    /// des SDK hier eine Entscheidung verlangt.
+    static func darfMitDenselbenZugangsdatenWiederholen(_ error: Error) -> Bool {
+        guard let re = error as? RoutexError else { return true }
+        switch re {
+        case .invalidCredentials, .serviceBlocked, .accessExceeded, .canceled, .unsupportedProduct:
+            return false
+        case .unexpectedError, .unauthorized, .periodOutOfBounds, .paymentFailed, .unexpectedValue,
+             .ticketError, .providerError, .interruptError, .notFound, .unrecognizedResponse:
+            return true
+        }
+    }
+
+    /// Die Bank hat Anmeldename oder Passwort abgelehnt. Dann darf auch kein
+    /// **anderer** Abruf mit denselben Daten folgen, etwa Umsätze nach dem Saldo.
+    static func zugangsdatenAbgelehnt(_ error: Error) -> Bool {
+        guard let re = error as? RoutexError, case .invalidCredentials = re else { return false }
+        return true
+    }
+
     private static func shouldRetryWithoutUserId(error: Error, model: CredentialsModel, userId: String?) -> Bool {
         guard model.full, !model.userID, userId?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty != nil else {
             return false
@@ -1985,7 +2012,7 @@ enum YaxiService {
                 // sie verbraucht, hilft ein Versuch ohne sie — er kostet höchstens eine
                 // Freigabe. Die gespeicherte Session wird dabei **nicht** gelöscht; sie
                 // gehört dem Salden-Abruf, und der soll sie behalten.
-                guard storedSession != nil else { throw error }
+                guard storedSession != nil, darfMitDenselbenZugangsdatenWiederholen(error) else { throw error }
                 AppLogger.log("fetchStandingOrders: Fehler mit Session, einmal ohne: \(error)",
                               category: "YaxiService", level: "WARN")
                 ticket = try YaxiTicketMaker.standingOrdersTicket(iban: iban)
