@@ -217,6 +217,10 @@ final class TransferRecipientStoreTests: XCTestCase {
 
     // MARK: - Filter
 
+    func test_weekdayShort_hatNurEinenPunkt() {
+        XCTAssertEqual(TransferRecipientStore.weekdayShort("2026-12-14"), "Mo.")
+    }
+
     func test_filter_emptyQuery_returnsAll() {
         let cs = [
             TransferRecipientCandidate(creditorName: "Spotify", creditorIban: "IE29AIBK93115212345678",

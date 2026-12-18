@@ -175,7 +175,7 @@ enum TransferRecipientStore {
     private static let weekdayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "EE."
+        f.dateFormat = "EE" // Der Punkt steckt im deutschen Kürzel schon drin.
         return f
     }()
 

@@ -395,6 +395,7 @@ struct TransferSheet: View {
                     clipboardBanner(parsed: parsed)
                 }
                 empfaengerSection
+                    .zIndex(1) // Die Trefferliste ragt über den Betrag.
                 betragSection
                 verwendungszweckSection
                 flowCardSection
@@ -666,16 +667,17 @@ struct TransferSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             CapsLabel(L10n.t("Empfänger", "Recipient"))
 
-            // Name + Autocomplete-Overlay
-            ZStack(alignment: .topLeading) {
-                nameField
-                if !acMatches.isEmpty {
-                    autocompleteList
-                        .offset(y: 38)
-                        .zIndex(2)
+            // Die Trefferliste als Überlagerung: Im Stapel zählte sie zur Höhe der Form, das
+            // Fenster wuchs mit und schrumpfte danach nicht zurück.
+            nameField
+                .overlay(alignment: .topLeading) {
+                    if !acMatches.isEmpty {
+                        autocompleteList
+                            .fixedSize(horizontal: false, vertical: true)
+                            .offset(y: 38)
+                    }
                 }
-            }
-            .zIndex(1)
+                .zIndex(1)
 
             ibanField
 
