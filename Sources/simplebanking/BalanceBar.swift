@@ -3712,7 +3712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                                   userInfo: [NSLocalizedDescriptionKey: "Wrong password"])
                 }
             } else {
-                _ = try CredentialsStore.load(masterPassword: pw)
+                try CredentialsStore.pruefe(masterPassword: pw)
             }
             masterPassword = pw
             locked = false
@@ -3740,14 +3740,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 await refreshAsync()
             }
         } catch {
-            failedAttempts += 1
+            // Gar keine Zugangsdatei: Das Passwort war nicht falsch, also kein Fehlversuch.
+            let ohneDatei = (error as? CocoaError)?.code == .fileReadNoSuchFile
+            if !ohneDatei { failedAttempts += 1 }
             if resetAttemptsLimit > 0 && failedAttempts >= resetAttemptsLimit {
                 performSecurityReset()
                 return
             }
             let alert = NSAlert()
             alert.messageText = t("Falsches Passwort", "Wrong password")
-            if resetAttemptsLimit > 0 {
+            if ohneDatei {
+                alert.messageText = t("Keine Zugangsdaten gefunden", "No credentials found")
+                alert.informativeText = t("Für dieses Konto sind keine Zugangsdaten gespeichert. Richte es in den Einstellungen neu ein.",
+                                          "No credentials are stored for this account. Set it up again in Settings.")
+            } else if resetAttemptsLimit > 0 {
                 let remaining = resetAttemptsLimit - failedAttempts
                 alert.informativeText = t(
                     "Das eingegebene Passwort ist nicht korrekt.\n\nNoch \(remaining) Versuch\(remaining == 1 ? "" : "e") bevor alle Daten gelöscht werden.",
@@ -5951,10 +5957,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         do {
             creds = try CredentialsStore.load(masterPassword: pw)
         } catch {
+            AppLogger.log("Unlock failed during refresh: \(error.localizedDescription)", category: "Auth", level: "WARN")
+            // Fehlt nur die Datei dieses Kontos, stimmt das Passwort trotzdem. Sperren hieße:
+            // entsperren, abrufen, wieder gesperrt, ohne Ende.
+            if (error as? CocoaError)?.code == .fileReadNoSuchFile {
+                setzeLeistentitel(t("Zugangsdaten fehlen", "Credentials missing"))
+                statusItem.button?.toolTip = t("Konto in den Einstellungen neu einrichten", "Set up the account again in Settings")
+                return
+            }
             setzeLeistentitel(t("Gesperrt", "Locked"))
             statusItem.button?.toolTip = t("Entsperren fehlgeschlagen", "Unlock failed")
             locked = true
-            AppLogger.log("Unlock failed during refresh: \(error.localizedDescription)", category: "Auth", level: "WARN")
             return
         }
 

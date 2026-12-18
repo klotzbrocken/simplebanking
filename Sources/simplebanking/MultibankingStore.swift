@@ -159,6 +159,7 @@ final class MultibankingStore: ObservableObject {
 
     private init() {
         load()
+        echteKontenZurueckholen()
         migrateFromLegacyIfNeeded()
         fixDuplicateDisplayNames()
     }
@@ -351,9 +352,6 @@ final class MultibankingStore: ObservableObject {
             .sorted { (rang[$0.element.id] ?? Int.max, $0.offset) < (rang[$1.element.id] ?? Int.max, $1.offset) }
             .map(\.element)
         behalteAktiv(aktiv)
-        // Im Demo-Modus stehen Demo-Konten im Speicher; gespeichert ersetzten sie die
-        // echten. Dort nur sortieren, nichts schreiben.
-        guard !slots.contains(where: { $0.id.hasPrefix("demo-slot-") }) else { return }
         save()
     }
 
@@ -446,12 +444,50 @@ final class MultibankingStore: ObservableObject {
         OwnPartyRegistry.ersetzen(slots.map { ($0.id, $0.iban, $0.ownerName) })
     }
 
+    /// Im Demo-Modus stehen Demo-Konten im Speicher; gespeichert ersetzen sie die echten.
+    /// Bis 2.5.2 konnte jeder Aufrufer von `save()` das auslösen, danach war „Demo aus"
+    /// wirkungslos und die echten Konten fehlten. Darum hier, an der einzigen Schreibstelle.
     private func save() {
+        guard !slots.contains(where: { $0.id.hasPrefix("demo-slot-") }) else { return }
         let d = Self.defaults
         if let data = try? JSONEncoder().encode(slots) {
             d.set(data, forKey: slotsKey)
         }
         d.set(activeIndex, forKey: activeIndexKey)
+    }
+
+    // MARK: - Rettung nach dem Demo-Modus
+
+    /// Steht die Demo auf der Platte, war es der Fehler oben. Die Liste ist dann weg, die
+    /// Konten selbst nicht: IBAN und Bankname liegen je Konto unter eigenem Schlüssel und
+    /// verschwinden nur mit `purgePerSlotData`, also beim Entfernen. Daraus neu bauen.
+    /// Verloren bleiben Kürzel, Farbe, Reihenfolge und Händler-Konten (REWE, dm, Amazon).
+    private func echteKontenZurueckholen() {
+        guard slots.contains(where: { $0.id.hasPrefix("demo-slot-") }) else { return }
+        let ordner = try? CredentialsStore.appSupportURL()
+        slots = Self.konten(aus: Self.defaults.dictionaryRepresentation(), namen: MCPSchnappschuss.bankNamen()) { id in
+            ordner.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("credentials-\(id).json").path) } ?? false
+        }
+        activeIndex = 0
+        save()
+    }
+
+    /// `hatZugang`: Ohne Zugangsdaten ist es ein Überbleibsel, kein Konto.
+    /// `namen`: Bankname je Konto aus der Auswertung, falls die Banksuche keinen hinterlassen hat.
+    nonisolated static func konten(aus werte: [String: Any], namen: [String: String] = [:],
+                                   hatZugang: (String) -> Bool) -> [BankSlot] {
+        let praefix = "simplebanking.iban."
+        return werte.compactMap { schluessel, wert -> BankSlot? in
+            guard schluessel.hasPrefix(praefix), let iban = wert as? String, !iban.isEmpty else { return nil }
+            let id = String(schluessel.dropFirst(praefix.count))
+            guard !id.hasPrefix("demo-slot-"), hatZugang(id) else { return nil }
+            let marke = BankLogoAssets.find(byIBAN: iban)
+            let name = (werte["simplebanking.yaxi.connectionName.\(id)"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? namen[id] ?? marke?.displayName ?? ""
+            // Der Name sagt es genauer als die Bankleitzahl, die nicht jede Bank kennt (C24).
+            return BankSlot(id: id, iban: iban, displayName: name, logoId: (BankLogoAssets.find(byName: name) ?? marke)?.id)
+        }
+        .sorted { $0.id < $1.id }
     }
 
     // MARK: - Legacy migration

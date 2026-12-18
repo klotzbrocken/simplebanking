@@ -150,6 +150,14 @@ enum MCPSchnappschuss {
         }
     }
 
+    /// Bankname je Konto. Gebraucht, wenn die Kontoliste verloren ging (`MultibankingStore`).
+    static func bankNamen() -> [String: String] {
+        guard let daten = try? Data(contentsOf: dateiURL),
+              let wurzel = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
+              let slots = wurzel["slots"] as? [String: [String: Any]] else { return [:] }
+        return slots.compactMapValues { ($0["bank_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+    }
+
     /// Räumt Konten weg, die es nicht mehr gibt. Ohne das bliebe ein gelöschtes Konto
     /// für einen Agenten sichtbar — mit Händlernamen und Beträgen.
     static func entferne(slotId: String) {

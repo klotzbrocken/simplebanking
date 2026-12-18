@@ -381,7 +381,26 @@ enum CredentialsStore {
     }
 
     static func load(masterPassword: String) throws -> StoredCredentials {
-        let url = try defaultURL()
+        try load(masterPassword: masterPassword, url: defaultURL())
+    }
+
+    /// Prüft nur das Master-Passwort. Es gilt für alle Konten, also reicht jede Zugangsdatei:
+    /// Fehlt dem aktiven Konto seine, ist das Passwort deshalb nicht falsch. Bis 2.5.2 zählte
+    /// so ein Konto jeden Versuch als Fehlversuch, mit eingeschalteter Löschung bis zum Ende.
+    static func pruefe(masterPassword: String) throws {
+        let aktiv = try defaultURL()
+        let ordner = try appSupportURL()
+        let andere = (try? FileManager.default.contentsOfDirectory(atPath: ordner.path))?
+            .filter { $0.hasPrefix("credentials") && $0.hasSuffix(".json") }
+            .sorted()
+            .map { ordner.appendingPathComponent($0) } ?? []
+        guard let datei = FileManager.default.fileExists(atPath: aktiv.path) ? aktiv : andere.first else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        _ = try load(masterPassword: masterPassword, url: datei)
+    }
+
+    private static func load(masterPassword: String, url: URL) throws -> StoredCredentials {
         let data = try Data(contentsOf: url)
         let env = try JSONDecoder().decode(Envelope.self, from: data)
         guard env.v == 1 || env.v == currentVersion else {
