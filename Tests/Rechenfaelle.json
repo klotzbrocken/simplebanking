@@ -1,0 +1,665 @@
+[
+ {
+  "name": "Miete steht noch aus",
+  "heute": "2026-10-20",
+  "gehaltstag": 15,
+  "saldo": 1500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-06-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-07-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-08-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-09-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-10-03"
+   }
+  ],
+  "erwartet": {
+   "offen": 900,
+   "termine": [
+    "2026-11-03"
+   ],
+   "gehaltAm": "2026-11-15",
+   "proTag": 23.07
+  }
+ },
+ {
+  "name": "Neuer Preis, erst einmal abgebucht",
+  "heute": "2026-11-20",
+  "gehaltstag": 15,
+  "saldo": 1500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-06-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-07-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-08-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-09-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-10-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -995,
+    "datum": "2026-11-03"
+   }
+  ],
+  "erwartet": {
+   "offen": 995,
+   "termine": [
+    "2026-12-03"
+   ],
+   "gehaltAm": "2026-12-15",
+   "proTag": 20.2
+  }
+ },
+ {
+  "name": "Deutlich teurer, erst einmal abgebucht",
+  "heute": "2026-11-20",
+  "gehaltstag": 15,
+  "saldo": 1500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-06-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-07-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-08-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-09-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-10-03"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -1100,
+    "datum": "2026-11-03"
+   }
+  ],
+  "erwartet": {
+   "offen": 1100,
+   "termine": [
+    "2026-12-03"
+   ],
+   "gehaltAm": "2026-12-15",
+   "proTag": 16.0
+  }
+ },
+ {
+  "name": "Privater Vermieter, neuer Preis",
+  "heute": "2026-11-20",
+  "gehaltstag": 15,
+  "saldo": 1500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Erika Muster",
+    "betrag": -900,
+    "datum": "2026-06-03"
+   },
+   {
+    "name": "Erika Muster",
+    "betrag": -900,
+    "datum": "2026-07-03"
+   },
+   {
+    "name": "Erika Muster",
+    "betrag": -900,
+    "datum": "2026-08-03"
+   },
+   {
+    "name": "Erika Muster",
+    "betrag": -900,
+    "datum": "2026-09-03"
+   },
+   {
+    "name": "Erika Muster",
+    "betrag": -900,
+    "datum": "2026-10-03"
+   },
+   {
+    "name": "Erika Muster",
+    "betrag": -995,
+    "datum": "2026-11-03"
+   }
+  ],
+  "erwartet": {
+   "offen": 995,
+   "termine": [
+    "2026-12-03"
+   ],
+   "gehaltAm": "2026-12-15",
+   "proTag": 20.2
+  }
+ },
+ {
+  "name": "Wochenende schiebt die Miete hinter den Gehaltstag",
+  "heute": "2026-11-10",
+  "gehaltstag": 25,
+  "saldo": 1500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -1000,
+    "datum": "2026-06-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -1000,
+    "datum": "2026-07-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -1000,
+    "datum": "2026-08-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -1000,
+    "datum": "2026-09-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -1000,
+    "datum": "2026-10-26"
+   }
+  ],
+  "erwartet": {
+   "offen": 1000,
+   "termine": [
+    "2026-11-24"
+   ],
+   "gehaltAm": "2026-11-25",
+   "proTag": 33.33
+  }
+ },
+ {
+  "name": "Monatsletzter nach dem Februar",
+  "heute": "2027-03-05",
+  "gehaltstag": 1,
+  "saldo": 1000,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -50,
+    "datum": "2026-10-31"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -50,
+    "datum": "2026-11-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -50,
+    "datum": "2026-12-31"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -50,
+    "datum": "2027-01-31"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -50,
+    "datum": "2027-02-28"
+   }
+  ],
+  "erwartet": {
+   "offen": 50,
+   "termine": [
+    "2027-03-31"
+   ],
+   "gehaltAm": "2027-04-01",
+   "proTag": 35.18
+  }
+ },
+ {
+  "name": "Zwei gleiche Verträge",
+  "heute": "2026-10-20",
+  "gehaltstag": 15,
+  "saldo": 1000,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-10-05"
+   }
+  ],
+  "erwartet": {
+   "offen": 140,
+   "termine": [
+    "2026-11-05",
+    "2026-11-05"
+   ],
+   "gehaltAm": "2026-11-15",
+   "proTag": 33.07
+  }
+ },
+ {
+  "name": "Fünf Tage überfällig zählt noch",
+  "heute": "2026-11-10",
+  "gehaltstag": 15,
+  "saldo": 1000,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-10-05"
+   }
+  ],
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-05"
+   ],
+   "gehaltAm": "2026-11-15",
+   "proTag": 186.0
+  }
+ },
+ {
+  "name": "Sechs Tage überfällig kommt nicht mehr",
+  "heute": "2026-11-11",
+  "gehaltstag": 15,
+  "saldo": 1000,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-10-05"
+   }
+  ],
+  "erwartet": {
+   "offen": 0,
+   "termine": [],
+   "gehaltAm": "2026-11-15",
+   "proTag": 250.0
+  }
+ },
+ {
+  "name": "Am Gehaltstag fällig zahlt das neue Gehalt",
+  "heute": "2026-11-10",
+  "gehaltstag": 15,
+  "saldo": 1000,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-06-15"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-07-15"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-08-15"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-09-15"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-10-15"
+   }
+  ],
+  "erwartet": {
+   "offen": 0,
+   "termine": [],
+   "gehaltAm": "2026-11-15",
+   "proTag": 200.0
+  }
+ },
+ {
+  "name": "Gehalt kam früher, zwei Mieten bis zum nächsten",
+  "heute": "2026-11-23",
+  "gehaltstag": 25,
+  "saldo": 3000,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-06-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-07-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-08-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-09-24"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-10-24"
+   }
+  ],
+  "erwartet": {
+   "offen": 1800,
+   "termine": [
+    "2026-11-24",
+    "2026-12-24"
+   ],
+   "gehaltAm": "2026-12-25",
+   "proTag": 37.5
+  },
+  "letztesGehalt": "2026-11-23"
+ },
+ {
+  "name": "Gehalt kam später, der Gehaltstag bleibt",
+  "heute": "2026-11-04",
+  "gehaltstag": 1,
+  "saldo": 1500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-06-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-07-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-08-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-09-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -900,
+    "datum": "2026-10-20"
+   }
+  ],
+  "erwartet": {
+   "offen": 900,
+   "termine": [
+    "2026-11-20"
+   ],
+   "gehaltAm": "2026-12-01",
+   "proTag": 22.22
+  },
+  "letztesGehalt": "2026-11-03"
+ },
+ {
+  "name": "Vorgemerkt ist noch nicht abgebucht",
+  "heute": "2026-11-10",
+  "gehaltstag": 15,
+  "saldo": 570,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-06-12"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-07-12"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-08-12"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-09-12"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-10-12"
+   },
+   {
+    "name": "Versicherung Muster",
+    "betrag": -70,
+    "datum": "2026-11-12",
+    "vorgemerkt": true
+   }
+  ],
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-12"
+   ],
+   "gehaltAm": "2026-11-15",
+   "proTag": 100.0
+  }
+ },
+ {
+  "name": "Geteilt wird abgerundet",
+  "heute": "2026-11-25",
+  "gehaltstag": 1,
+  "saldo": 100,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-05-30"
+   }
+  ],
+  "erwartet": {
+   "offen": 0,
+   "termine": [],
+   "gehaltAm": "2026-12-01",
+   "proTag": 16.66
+  }
+ }
+]

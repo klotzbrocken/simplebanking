@@ -175,7 +175,7 @@ enum SubscriptionDetector {
             // Preisstufen gehören zusammen, und die Preisänderungs-Zeile braucht sie.
             let einMandat = Set(buchungen.compactMap(mandatsschluessel)).count == 1
             guard schluessel.hasSuffix("|agg") || !einMandat else { ergebnis[schluessel] = buchungen; continue }
-            let serien = serienAusSammelposten(buchungen)
+            let serien = serienAusSammelposten(buchungen, einzelkaeufe: schluessel.hasSuffix("|agg"))
             switch serien.count {
             case 0: ergebnis[schluessel] = buchungen
             case 1: ergebnis[schluessel] = serien[0].buchungen
@@ -204,8 +204,11 @@ enum SubscriptionDetector {
     /// 3,99 am 12. und 27.) und Abos, deren Betrag auch als Einzelkauf vorkommt (Apple
     /// 0,99, 9,99), ergeben keinen sauberen Kern und erscheinen nicht. Erst angehen, wenn
     /// ein Termin-Muster je Monatstag statt je Betrag gebraucht wird.
+    /// `einzelkaeufe`: Über PayPal oder Klarna kommen beim selben Anbieter auch Einkäufe. Ein neuer
+    /// Preis zählt dort erst, wenn er sich wiederholt.
     static func serienAusSammelposten(
-        _ buchungen: [TransactionsResponse.Transaction]
+        _ buchungen: [TransactionsResponse.Transaction],
+        einzelkaeufe: Bool = true
     ) -> [(kennung: String, buchungen: [TransactionsResponse.Transaction])] {
         let tage = buchungen.map { isoFormatter.date(from: $0.bookingDate ?? $0.valueDate ?? "") }
         let cents = buchungen.map { Int((abs($0.parsedAmount) * 100).rounded()) }
@@ -251,6 +254,25 @@ enum SubscriptionDetector {
             guard let t = tage[i] else { return false }
             return abs(t.timeIntervalSince(d) / 86_400 - richtung * 30.44) <= 7
         }
+        /// Die erste Buchung zum neuen Preis, bevor sie sich wiederholen konnte. Dieselbe Regel wie auf
+        /// dem iPhone: höchstens 50 % Unterschied, und nur, wenn eindeutig ist, was zusammengehört.
+        /// Bis 2.5.1 galt der Vertrag bis zur zweiten Buchung als ausgeblieben, und in
+        /// „Fixkosten offen" fehlte einen Zyklus lang die ganze Miete.
+        func ersterNeuerPreis(nach letzte: (Int, Date), in fenster: Set<Int>, serie s: Int) -> Int? {
+            func nah(_ a: Int, _ b: Int, _ anteil: Double) -> Bool {
+                Double(abs(cents[a] - cents[b])) <= Double(cents[b]) * anteil
+            }
+            let passend = fenster.filter { nah($0, letzte.0, 0.5) }
+            guard passend.count == 1, let i = passend.first, let d = tage[i] else { return nil }
+            // Kam im Monat davor schon etwas Ähnliches, gehört die Buchung dorthin.
+            guard !frei.contains(where: { $0 != i && imFenster($0, vonTag: d, richtung: -1) && nah($0, i, 0.1) }) else { return nil }
+            // Endet gerade noch eine Serie, kann der neue Preis auch ihrer sein.
+            let strittig = serien.indices.contains { o in
+                guard o != s, let ende = serien[o].idx.max(by: { (tage[$0] ?? .distantPast) < (tage[$1] ?? .distantPast) }) else { return false }
+                return imFenster(ende, vonTag: d, richtung: -1) && nah(i, ende, 0.5)
+            }
+            return strittig ? nil : i
+        }
         for s in serien.indices {
             // Zurück: frühere Preisstufen, je Schritt höchstens 20 % Unterschied zum
             // Nachbarn (Formel Skin 249 → 299 → 349, Anthropic 98,03 → 107,10).
@@ -275,7 +297,8 @@ enum SubscriptionDetector {
                     guard (0.5...2.0).contains(Double(cents[i]) / basis), let d = tage[i] else { return false }
                     return frei.contains { j in j != i && cents[j] == cents[i] && imFenster(j, vonTag: d, richtung: 1) }
                 }.min { abs(cents[$0] - cents[letzte.0]) < abs(cents[$1] - cents[letzte.0]) }
-                guard let naechste = gleich ?? neuerPreis else { break }
+                guard let naechste = gleich ?? neuerPreis
+                        ?? (einzelkaeufe ? nil : ersterNeuerPreis(nach: letzte, in: imNaechsten, serie: s)) else { break }
                 serien[s].idx.append(naechste)
                 frei.remove(naechste)
             }
@@ -641,6 +664,24 @@ enum SubscriptionDetector {
         return Double(vergangen) > max(2 * abstand, 62)
     }
 
+    /// Größte Abweichung vom Durchschnitt, in Euro und anteilig. Nach mindestens drei Beträgen darf
+    /// einmal ein neuer Preis kommen, höchstens 50 % daneben; dann zählt jede Stufe für sich.
+    static func schwankung(_ betraege: [Double]) -> (euro: Double, anteil: Double) {
+        func einer(_ b: ArraySlice<Double>) -> (euro: Double, anteil: Double) {
+            let mittel = b.reduce(0, +) / Double(max(b.count, 1))
+            let abweichung = b.map { abs($0 - mittel) }.max() ?? 0
+            return (abweichung, mittel > 0 ? abweichung / mittel : 1)
+        }
+        var beste = einer(betraege[...])
+        for i in betraege.indices.dropFirst(3) where abs(betraege[i] - betraege[i - 1]) <= betraege[i - 1] * 0.5 {
+            let a = einer(betraege[..<i]), b = einer(betraege[i...])
+            // Nur eine echte Stufe: Beide Seiten müssen für sich gleich bleiben.
+            guard a.anteil <= 0.05, b.anteil <= 0.05, max(a.anteil, b.anteil) < beste.anteil else { continue }
+            beste = a.anteil >= b.anteil ? a : b
+        }
+        return beste
+    }
+
     private static func scoreGroup(merchantKey: String,
                                    transactions: [TransactionsResponse.Transaction],
                                    jetzt: Date) -> SubscriptionCandidate? {
@@ -682,8 +723,8 @@ enum SubscriptionDetector {
         let avgAmount = amounts.reduce(0, +) / Double(amounts.count)
         let category = FixedCostsAnalyzer.categoryForMerchant(merchantName)
 
-        let maxDev = amounts.map { abs($0 - avgAmount) }.max() ?? 0
-        let relVar = avgAmount > 0 ? maxDev / avgAmount : 1.0
+        // Ein neuer Preis nach gleichbleibenden Beträgen ist keine Schwankung: gemessen wird je Preisstufe.
+        let (maxDev, relVar) = schwankung(datumUndBetrag.sorted { $0.datum < $1.datum }.map(\.betrag))
 
         // Amount ceiling — higher for obligations and savings.
         //

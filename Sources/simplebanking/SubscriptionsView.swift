@@ -802,7 +802,8 @@ private struct SubscriptionDetailView: View {
     /// „17.10.2026 (in 138 Tagen)" — nächste erwartete Abbuchung aus Frequenz + letztem Datum.
     private var nextPaymentText: String? {
         let lastStr = Self.isoOut.string(from: candidate.lastDate)
-        guard let next = AbosForecast.nextPaymentDate(after: Date(), lastDate: lastStr, frequency: candidate.cadence)
+        guard let next = AbosForecast.nextPaymentDate(after: Date(), lastDate: lastStr, frequency: candidate.cadence,
+                                                      stichtag: candidate.stichtag)
         else { return nil }
         let days = AbosForecast.daysUntil(from: Date(), to: next)
         let dateStr = Self.dateFormatter.string(from: next)

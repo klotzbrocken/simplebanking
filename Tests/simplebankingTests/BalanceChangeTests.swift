@@ -193,6 +193,15 @@ final class BalanceChangeTests: XCTestCase {
         XCTAssertEqual(euro, -150, accuracy: 0.001)
     }
 
+    /// Verglichen wird mit dem Ende des Stichtags, wie auf dem iPhone: Was an dem Tag kam, war da schon gebucht.
+    func test_buchungAmStichtagZaehltNicht() {
+        let (_, euro) = BalanceChange.ausHistorie(
+            [tx("-10,00", "2026-05-01", status: "booked"), tx("2500,00", "2026-06-01", status: "booked"),
+             tx("-100,00", "2026-06-02", status: "booked")],
+            stand: 1_000, bezug: .init(stichtag: datum("2026-06-01")))
+        XCTAssertEqual(euro, -100, accuracy: 0.001)
+    }
+
     /// Vorgemerkte bleiben draußen — egal wie die Bank sie schreibt.
     func test_filter_schliesstPendingAus() {
         let (_, euro) = BalanceChange.ausHistorie(

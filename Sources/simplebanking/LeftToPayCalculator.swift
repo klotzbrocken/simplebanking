@@ -26,7 +26,8 @@ enum LeftToPayCalculator {
     /// - Standard = NOMINALER Gehaltszyklus (Gehaltstag → Gehaltstag, OHNE Toleranz).
     /// - Wenn `actualSalaryArrival` gesetzt ist (real erkannte Gehalts-Gutschrift)
     ///   und aktueller als der nominale Start liegt (= Gehalt kam diesen Monat,
-    ///   evtl. früher) → Start = dieses Eingangsdatum, Ende = +1 Monat.
+    ///   evtl. früher) → Start = dieses Eingangsdatum.
+    /// - Ende = der nächste Gehaltstag. Kam das Gehalt bis zu fünf Tage davor, der übernächste.
     /// So schaltet der Zyklus NUR bei tatsächlich früherem Geldeingang um, nicht
     /// schon im Toleranzfenster davor.
     static func cycleBounds(
@@ -36,15 +37,12 @@ enum LeftToPayCalculator {
     ) -> (start: Date, end: Date) {
         let cal = Calendar.current
         let nominalStart = cycleStart(salaryDay: salaryDay, toleranceBefore: 0, today: today)
-        let nominalEnd   = cycleEnd(salaryDay: salaryDay, toleranceBefore: 0, toleranceAfter: 0, today: today)
+        let ende = Faelligkeit.gehalt(tag: salaryDay, heute: today, letzterEingang: actualSalaryArrival, cal)
         if let arrival = actualSalaryArrival {
             let a = cal.startOfDay(for: arrival)
-            if a > nominalStart && a <= cal.startOfDay(for: today) {
-                let end = cal.date(byAdding: .month, value: 1, to: a) ?? nominalEnd
-                return (a, end)
-            }
+            if a > nominalStart && a <= cal.startOfDay(for: today) { return (a, ende) }
         }
-        return (nominalStart, nominalEnd)
+        return (nominalStart, ende)
     }
 
     // MARK: - Cycle boundaries
@@ -140,10 +138,10 @@ enum LeftToPayCalculator {
         var kosten: Double = 0
         var sparen: Double = 0
         var posten: [SubscriptionCandidate] = []
-        /// Fälligkeit je Posten (Schlüssel `id`), so wie `offen` sie bestimmt hat. Die
+        /// Offene Termine je Posten (Schlüssel `id`), so wie `offen` sie bestimmt hat. Die
         /// Zeitleiste „Bis zum Gehalt" setzt ihre Punkte daran; nachrechnen hieße, die
         /// Regel für schon gebuchte Daueraufträge ein zweites Mal zu schreiben.
-        var faellig: [String: Date] = [:]
+        var faellig: [String: [Date]] = [:]
     }
 
     /// „Fixkosten offen" aus derselben Liste, die „Abos & Verträge" zeigt
@@ -151,63 +149,72 @@ enum LeftToPayCalculator {
     /// Zwei Provinzial-Verträge zählten einmal, das Anthropic-Abo fehlte, Daueraufträge
     /// der Bank kamen nicht vor.
     ///
-    /// Gezählt wird, was bestätigt ist und einen Takt hat, in diesem Zyklus noch nicht
-    /// gebucht wurde und dessen nächster Termin im Zyklus liegt. Ein Dauerauftrag der Bank
-    /// mit ihrem Termin, notfalls vom letzten Abruf aus weitergezählt. Unter „Sparen"
-    /// nur, was von selbst rausgeht (Dauerauftrag, Lastschrift).
+    /// Gezählt wird, was bestätigt ist und einen Takt hat, mit jedem offenen Termin vor dem
+    /// Gehalt (`Faelligkeit`, dieselben Regeln wie auf dem iPhone). Bis 2.5.1 galt als erledigt,
+    /// was seit dem letzten Gehalt gebucht war. Fiel ein Termin kurz vor dem Gehaltstag auf ein
+    /// Wochenende, wurde dahinter gebucht, und die nächste Miete fehlte.
+    /// Unter „Sparen" nur, was von selbst rausgeht (Dauerauftrag, Lastschrift).
     /// Betrag ist der, den die Zeile zeigt. Ein Posten unter „Sparen" zählt zu `sparen`.
     static func offen(
         kandidaten: [SubscriptionCandidate],
         zuordnung: RecurringAssignments,
-        cycleStart cStart: Date,
-        cycleEnd cEnd: Date
+        gehaltAm: Date,
+        heute: Date = Date()
     ) -> Offen {
         var ergebnis = Offen()
-        for k in kandidaten where k.cadence != .irregular && Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung) {
-            let faellig: Date
-            if k.vonDerBank {
-                // In diesem Zyklus schon gebucht heißt erledigt, wie bei erkannten Posten.
-                // Fünf Tage Vorlauf, weil eine Bank einen Termin am Wochenende vorzieht.
-                // Bis 2.3.1 zählte hier der nächste Termin, sobald der aktuelle gebucht
-                // war: Ein Auftrag zum 15., wegen des Sonntags am 16.11. gebucht, stand
-                // mit dem 15.12. noch einmal in „offen" (gemeldet am 20.11.2026).
-                let schonGebucht = k.matchedTransactions.contains { tx in
-                    guard let d = isoFormatter.date(from: String((tx.bookingDate ?? tx.valueDate ?? "").prefix(10)))
-                    else { return false }
-                    return d >= cStart.addingTimeInterval(-5 * 86_400) && d <= cEnd
-                }
-                guard !schonGebucht else { continue }
-                var termin = k.lastDate
-                while termin < cStart { termin = nextExpected(last: termin, frequency: k.cadence) }
-                faellig = termin
-            } else {
-                guard k.lastDate < cStart else { continue }   // in diesem Zyklus schon gebucht
-                faellig = nextExpected(last: k.lastDate, frequency: k.cadence)
-            }
-            guard faellig >= cStart, faellig <= cEnd else { continue }
+        for k in kandidaten where Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung) {
+            let termine = k.offeneTermine(vor: gehaltAm, heute: heute)
+            guard !termine.isEmpty else { continue }
+            let summe = abs(k.lastAmount) * Double(termine.count)
             if Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen {
                 // Nur was von selbst rausgeht; eine selbst ausgelöste Überweisung liegt
                 // in der Hand des Nutzers (`Verpflichtungen.laeuftAutomatisch`).
                 guard Verpflichtungen.laeuftAutomatisch(k) else { continue }
-                ergebnis.sparen += abs(k.lastAmount)
+                ergebnis.sparen += summe
             } else {
-                ergebnis.kosten += abs(k.lastAmount)
+                ergebnis.kosten += summe
             }
             ergebnis.posten.append(k)
-            ergebnis.faellig[k.id] = faellig
+            ergebnis.faellig[k.id] = termine
         }
         return ergebnis
     }
+}
 
-    // MARK: - Frequency step
+extension SubscriptionCandidate {
+    /// Gebuchte Tage, älteste zuerst. Vorgemerktes fehlt im Saldo noch, ist also nicht bezahlt.
+    private var gebuchteTage: [Date] {
+        matchedTransactions.filter { ($0.status ?? "").lowercased() != "pending" }
+            .compactMap { ($0.bookingDate ?? $0.valueDate).flatMap { AbosForecast.parseDate(String($0.prefix(10))) } }
+            .sorted()
+    }
 
-    static func nextExpected(last: Date, frequency: PaymentFrequency) -> Date {
-        let cal = Calendar.current
-        switch frequency {
-        case .monthly:   return cal.date(byAdding: .month, value: 1,  to: last) ?? last
-        case .quarterly: return cal.date(byAdding: .month, value: 3,  to: last) ?? last
-        case .yearly:    return cal.date(byAdding: .month, value: 12, to: last) ?? last
-        case .irregular: return last
+    /// Der vereinbarte Tag im Monat. Ein Dauerauftrag der Bank nennt ihn, am Monatsletzten hilft die Historie.
+    var stichtag: Int {
+        Calendar.current.stichtag(vonDerBank ? Array(gebuchteTage.suffix(2)) + [lastDate] : gebuchteTage.isEmpty ? [lastDate] : gebuchteTage)
+    }
+
+    /// Der nächste Termin, der noch nicht gebucht ist. `nil` ohne Takt oder wenn nichts mehr kommt.
+    func naechsterTermin(heute: Date) -> Date? {
+        guard let monate = AbosForecast.monthStep(cadence) else { return nil }
+        let kalender = Calendar.current, gebucht = gebuchteTage, tag = stichtag
+        guard vonDerBank else {
+            return Faelligkeit.naechster(nach: gebucht.last ?? lastDate, tag: tag, monate: monate, heute: heute, kalender)
         }
+        // `lastDate` ist hier die nächste Ausführung laut Bank, notfalls vom letzten Abruf aus weitergezählt.
+        // Eine Bank bucht neben dem Termin, wenn er auf ein Wochenende fällt.
+        var n = 0, termin = lastDate
+        while kalender.tage(von: termin, bis: heute) > Faelligkeit.verzug(monate: monate)
+                || gebucht.contains(where: { abs(kalender.tage(von: $0, bis: termin)) <= 6 }) {
+            n += monate
+            termin = kalender.termin(tag, monate: n, nach: lastDate)
+        }
+        return termin
+    }
+
+    func offeneTermine(vor ende: Date, heute: Date) -> [Date] {
+        guard let monate = AbosForecast.monthStep(cadence), let erster = naechsterTermin(heute: heute) else { return [] }
+        let kalender = Calendar.current
+        return Faelligkeit.alle(ab: erster, tag: stichtag, monate: monate, vor: kalender.startOfDay(for: ende), kalender)
     }
 }

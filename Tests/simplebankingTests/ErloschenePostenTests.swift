@@ -12,9 +12,10 @@ import XCTest
 /// dauerhaft in „Noch offen" — mit jedem Monat ein Posten mehr.
 ///
 /// Die Grenze verläuft zwischen zwei Arten von „überfällig":
-/// - **in diesem Zyklus** überfällig: zählt weiter mit, das ist vielleicht nur ein paar
-///   Tage Verzug.
-/// - **vor diesem Zyklus** überfällig: zählt nicht mehr mit, da kommt nichts.
+/// - **bis zu fünf Tage** überfällig: zählt weiter mit, das ist vielleicht nur Verzug.
+/// - **länger** überfällig: zählt nicht mehr mit, da kommt nichts. Bis 2.5.1 galt der ganze
+///   Zyklus als Verzug; an 4.116 Buchungen gemessen kommt nach fünf Tagen noch jede sechste
+///   Zahlung. Die iPhone-App rechnet gleich (`Faelligkeit.verzug`).
 final class ErloschenePostenTests: XCTestCase {
 
     private static let iso: DateFormatter = {
@@ -39,13 +40,12 @@ final class ErloschenePostenTests: XCTestCase {
     }
 
     /// Zyklus wie im gemeldeten Fall: Gehalt am 15., heute der 1.
-    private let start = "2026-09-15"
+    private let heute = "2026-10-01"
     private let ende = "2026-10-15"
 
     private func offen(_ p: [RecurringPayment]) -> [String] {
         OffenAdapter.countedPayments(payments: p,
-                                           cycleStart: tag(start),
-                                           cycleEnd: tag(ende))
+                                           cycleEnd: tag(ende), heute: tag(heute))
             .map(\.merchant)
     }
 
@@ -82,23 +82,17 @@ final class ErloschenePostenTests: XCTestCase {
                        ["Unbekannt"])
     }
 
-    /// Innerhalb des Zyklus überfällig: Termin war der 25.09., heute ist der 01.10., es
-    /// kam nichts. Das kann Verzug sein — bleibt drin. Genau hier verläuft die Grenze.
-    func test_imZyklusUeberfaellig_bleibtOffen() {
-        XCTAssertEqual(offen([posten("Zalando", zuletzt: "2026-08-25", betrag: 63.30, konfidenz: 0.70)]),
+    /// Termin war der 26.09., heute ist der 01.10., es kam nichts. Das kann Verzug sein und
+    /// bleibt drin. Genau hier verläuft die Grenze: Einen Tag länger, und der Posten fällt raus.
+    func test_fuenfTageUeberfaellig_bleibtOffen() {
+        XCTAssertEqual(offen([posten("Zalando", zuletzt: "2026-08-26", betrag: 63.30, konfidenz: 0.70)]),
                        ["Zalando"])
+        XCTAssertEqual(offen([posten("Zalando", zuletzt: "2026-08-25", betrag: 63.30, konfidenz: 0.70)]), [])
     }
 
-    /// Direkt am Rand: Termin genau am Zyklusanfang zählt noch.
-    func test_terminGenauAmZyklusanfang_zaehltMit() {
-        XCTAssertEqual(offen([posten("Grenzfall", zuletzt: "2026-08-15")]), ["Grenzfall"])
-    }
-
-    /// Und am anderen Rand: Termin genau am Zyklusende zählt auch noch.
-    func test_terminGenauAmZyklusende_zaehltMit() {
+    /// Und am anderen Rand: Was am Gehaltstag abgeht, bezahlt das neue Gehalt. Einen Tag davor zählt es.
+    func test_terminGenauAmGehaltstag_zaehltNicht() {
         XCTAssertEqual(offen([posten("Grenzfall", zuletzt: "2026-09-15")]), [])
-        // 15.09. ist der Zyklusanfang selbst — nicht „noch nicht gebucht". Einen Tag
-        // davor schon:
         XCTAssertEqual(offen([posten("Grenzfall", zuletzt: "2026-09-14")]), ["Grenzfall"])
     }
 

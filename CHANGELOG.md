@@ -10,6 +10,15 @@
 
 ### Behoben
 
+- **„Fixkosten offen“ und „frei bis zum Gehalt“ rechnen wie auf dem iPhone.** Beide Apps nutzen jetzt dieselben Regeln und bestehen dieselben Rechenfälle. Dabei sind diese Fehler weg:
+  - Nach der ersten Abbuchung zu einem neuen Preis fehlte der ganze Posten einen Zyklus lang, bei einer Mieterhöhung also die Miete.
+  - Schob ein Wochenende eine Abbuchung hinter den Gehaltstag, fehlte die nächste.
+  - Verträge am Monatsletzten rutschten im Abo-Kalender nach dem Februar dauerhaft auf den 28.
+  - Kommt das Gehalt ein paar Tage früher, zählt jeder Termin bis zum übernächsten Gehaltstag.
+  - Vorgemerkte Abbuchungen gelten nicht mehr als bezahlt, weil sie im Kontostand noch fehlen.
+  - Was am Gehaltstag selbst abgeht, zählt nicht mehr als offen.
+  - Ausgebliebene Zahlungen zählen nur noch fünf Tage als offen (bei Quartal und Jahr fünfzehn) statt bis zum nächsten Gehalt.
+  - Der Betrag pro Tag wird abgerundet. Der Vergleich zum Vormonat nimmt das Ende des Tages.
 - **simplesend wächst bei der Empfängersuche nicht mehr.** Die Trefferliste vergrößerte das Fenster, und es blieb danach zu groß. Jetzt liegt sie über dem Formular.
 - **Erstattungen zählen nicht mehr als Einkommen.** Geld zurück von einem bekannten Händler, etwa eine Amazon-Retoure, bekommt jetzt die Kategorie des Händlers. Steht Lohn, Gehalt oder Bezüge im Text, bleibt es Einkommen. Schon gespeicherte Kategorien ändern sich nicht.
 - **Ein falsches Passwort geht nur noch einmal an die Bank.** Lehnte die Bank die Zugangsdaten ab, versuchte es die App beim Einrichten, bei Salden, Umsätzen und Daueraufträgen sofort ein zweites Mal. Nach einem abgelehnten Saldo folgte beim Öffnen der Umsatzliste, bei `sb refresh` und in der Diagnose noch der Umsatzabruf mit denselben Daten. Ein Tippfehler konnte so mehrere der wenigen Versuche bis zur Sperre verbrauchen. Auch bei gesperrtem Zugang, erreichtem Abruflimit und abgelehnter Freigabe fragt die App nicht mehr von selbst nach.

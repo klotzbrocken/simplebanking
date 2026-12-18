@@ -174,7 +174,7 @@ final class VerpflichtungenTests: XCTestCase {
                 kandidat("Haushaltsgeld", betrag: 1000, letzte: "2026-11-01", bank: true, umbuchung: true),
                 kandidat("Unsicher", betrag: 50, letzte: "2026-11-01", konfidenz: 8),    // nur moeglich
             ],
-            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+            zuordnung: leer, gehaltAm: stichtag("2026-12-15"), heute: stichtag("2026-11-20"))
         XCTAssertEqual(o.kosten, 25, accuracy: 0.001)
         XCTAssertEqual(o.sparen, 1000, accuracy: 0.001)
     }
@@ -196,7 +196,7 @@ final class VerpflichtungenTests: XCTestCase {
                 additionalInformation: "SEPA LASTSCHRIFT", purposeCode: nil)])
         let o = LeftToPayCalculator.offen(
             kandidaten: [selbst, lastschrift],
-            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+            zuordnung: leer, gehaltAm: stichtag("2026-12-15"), heute: stichtag("2026-11-20"))
         XCTAssertEqual(o.sparen, 25, accuracy: 0.001, "die Lastschrift zaehlt, die eigene Ueberweisung nicht")
         XCTAssertFalse(Verpflichtungen.laeuftAutomatisch(selbst))
         XCTAssertTrue(Verpflichtungen.laeuftAutomatisch(lastschrift))
@@ -206,7 +206,7 @@ final class VerpflichtungenTests: XCTestCase {
     func test_dauerauftragMitTerminDerBank() {
         let o = LeftToPayCalculator.offen(
             kandidaten: [kandidat("Miete", betrag: 970, letzte: "2026-11-01", bank: true)],
-            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+            zuordnung: leer, gehaltAm: stichtag("2026-12-15"), heute: stichtag("2026-11-20"))
         XCTAssertEqual(o.kosten, 970, accuracy: 0.001, "vom 01.11. weitergezaehlt auf den 01.12.")
     }
 
@@ -214,7 +214,7 @@ final class VerpflichtungenTests: XCTestCase {
     func test_gebuchterTerminIstErledigt() {
         let o = LeftToPayCalculator.offen(
             kandidaten: [kandidat("Miete", betrag: 970, letzte: "2026-12-01", bank: true, gebucht: ["2026-12-01"])],
-            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+            zuordnung: leer, gehaltAm: stichtag("2026-12-15"), heute: stichtag("2026-11-20"))
         XCTAssertEqual(o.kosten, 0)
     }
 
@@ -225,7 +225,7 @@ final class VerpflichtungenTests: XCTestCase {
         let o = LeftToPayCalculator.offen(
             kandidaten: [kandidat("C24", betrag: 600, letzte: "2026-11-15", bank: true,
                                   umbuchung: true, gebucht: ["2026-10-14", "2026-11-16"])],
-            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+            zuordnung: leer, gehaltAm: stichtag("2026-12-15"), heute: stichtag("2026-11-20"))
         XCTAssertEqual(o.sparen, 0)
     }
 
@@ -233,7 +233,7 @@ final class VerpflichtungenTests: XCTestCase {
     func test_vorgezogeneBuchungZaehltFuerDiesenZyklus() {
         let o = LeftToPayCalculator.offen(
             kandidaten: [kandidat("Rate", betrag: 100, letzte: "2026-11-15", bank: true, gebucht: ["2026-11-13"])],
-            zuordnung: leer, cycleStart: stichtag("2026-11-15"), cycleEnd: stichtag("2026-12-15"))
+            zuordnung: leer, gehaltAm: stichtag("2026-12-15"), heute: stichtag("2026-11-20"))
         XCTAssertEqual(o.kosten, 0)
     }
 

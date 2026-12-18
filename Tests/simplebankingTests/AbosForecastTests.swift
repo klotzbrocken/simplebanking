@@ -44,6 +44,18 @@ final class AbosForecastTests: XCTestCase {
         XCTAssertEqual(next, date("2026-10-17"))
     }
 
+    /// Bis 2.5.1 blieb ein Vertrag vom 31. nach dem Februar für immer am 28.
+    func test_monatsletzterKommtNachDemFebruarZurueck() {
+        let erster = AbosForecast.nextPaymentDate(after: AbosForecast.parseDate("2027-03-05")!,
+                                                  lastDate: "2027-01-31", frequency: .monthly)
+        XCTAssertEqual(erster.map(AbosForecast.dayKey), "2027-03-31")
+        let posten = RecurringPayment(merchant: "Police", groupKey: "police", averageAmount: 50, occurrences: 5, months: 5,
+                                      frequency: .monthly, lastDate: "2027-01-31", category: .other, confidence: 1)
+        let termine = AbosForecast.project(payments: [posten], from: AbosForecast.parseDate("2027-02-01")!,
+                                           until: AbosForecast.parseDate("2027-05-31")!)
+        XCTAssertEqual(termine.map { AbosForecast.dayKey($0.date) }, ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"])
+    }
+
     func test_nextPaymentDate_irregular_isNil() {
         XCTAssertNil(AbosForecast.nextPaymentDate(after: date("2026-06-02"), lastDate: "2026-05-01", frequency: .irregular))
     }

@@ -7,7 +7,7 @@ import Foundation
 /// ohne Zeitstempel, bei jedem Refresh überschrieben. Der Stand am Stichtag ergibt sich
 /// deshalb aus den vorhandenen Buchungen:
 ///
-///     Stand am Stichtag = aktueller Stand − Σ(gebuchte Umsätze seit dem Stichtag)
+///     Stand am Ende des Stichtags = aktueller Stand − Σ(gebuchte Umsätze danach)
 ///
 /// **Nur gebuchte Umsätze.** Vorgemerkte sind im Bank-Saldo noch gar nicht enthalten
 /// (siehe `AvailableBalance`) — sie mitzuzählen verschöbe den Vergangenheitswert
@@ -83,7 +83,7 @@ enum BalanceChange {
     ///
     /// - Parameters:
     ///   - aktuellerStand: der angezeigte (dispo-bereinigte) Saldo. `nil` → `.nichts`.
-    ///   - gebuchteSeitStichtag: Beträge der **gebuchten** Umsätze ab Stichtag,
+    ///   - gebuchteSeitStichtag: Beträge der **gebuchten** Umsätze nach dem Stichtag,
     ///     vorzeichenbehaftet wie in der Buchung (Ausgaben negativ).
     ///   - bezug: Stichtag samt seiner Bedeutung.
     ///   - historieReichtBis: ältestes Datum, für das lokal Buchungen vorliegen. Liegt
@@ -122,7 +122,7 @@ enum BalanceChange {
         guard let aeltestes = gebucht.compactMap(buchungsdatum).min() else { return (.nichts, 0) }
 
         let seitStichtag = gebucht
-            .filter { (buchungsdatum($0) ?? .distantPast) >= bezug.stichtag }
+            .filter { (buchungsdatum($0) ?? .distantPast) > bezug.stichtag }
             .map { $0.parsedAmount }
 
         return (berechne(aktuellerStand: stand,

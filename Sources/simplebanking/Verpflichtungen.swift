@@ -142,7 +142,7 @@ enum Verpflichtungen {
                                 averageAmount: abs(posten.lastAmount), occurrences: posten.occurrences,
                                 months: posten.occurrences, frequency: posten.cadence,
                                 lastDate: tag.string(from: posten.lastDate), category: posten.category,
-                                confidence: 1.0)
+                                confidence: 1.0, stichtag: posten.stichtag)
     }
 
     /// Die abgerufenen Daueraufträge eines Kontos, ohne den Haupt-Actor.

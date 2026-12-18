@@ -10,7 +10,7 @@ import SwiftUI
 struct BalanceSubMetrics: Equatable {
     let availableAmount: Double   // Saldo − leftToPay (kann negativ sein)
     let daysUntilSalary: Int      // Tage bis Gehaltseingang (≥ 1 außer im .unknown-State)
-    let dailyBudget: Double       // availableAmount / daysUntilSalary
+    let dailyBudget: Double       // availableAmount / daysUntilSalary, abgerundet
     let salaryDayOfMonth: Int     // Tag-des-Monats des nächsten Gehaltseingangs
     let cycleEnd: Date            // konkretes Datum des Cycle-Ends, fürs Compact-Format im Flyout
     let state: State
@@ -80,7 +80,7 @@ struct BalanceSubMetrics: Equatable {
                                      cycleEnd: cycleEnd, state: .overdrawn)
         }
 
-        let daily = available / Double(daysRaw)
+        let daily = Faelligkeit.proTag(available, daysRaw)
         return BalanceSubMetrics(availableAmount: available, daysUntilSalary: daysRaw,
                                  dailyBudget: daily, salaryDayOfMonth: salaryDom,
                                  cycleEnd: cycleEnd, state: .normal)
@@ -193,8 +193,8 @@ struct BalanceSubMetricsLabel: View {
         case .normal:
             if dayOnly {
                 Text(L10n.t(
-                    "\(euro(metrics.dailyBudget))/Tag verfügbar",
-                    "\(euro(metrics.dailyBudget))/day available"
+                    "\(euro(metrics.dailyBudget.rounded(.down)))/Tag verfügbar",
+                    "\(euro(metrics.dailyBudget.rounded(.down)))/day available"
                 ))
                 .font(normalFont)
                 .textCase(textCase)

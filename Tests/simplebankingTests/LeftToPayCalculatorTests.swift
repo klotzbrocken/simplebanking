@@ -145,11 +145,11 @@ final class LeftToPayCalculatorTests: XCTestCase {
     }
 
     /// Die Gegenprobe zum vorigen Test, damit „überfällig" nicht pauschal herausfällt:
-    /// Zuletzt 02.03. → nächster Termin 02.04., im Zyklus 28.03.–28.04. und heute (14.04.)
-    /// vorbei, ohne dass etwas kam. Das kann schlicht Verzug sein und zählt weiter mit.
-    func test_compute_imZyklusUeberfaellig_zaehltMit() {
+    /// Zuletzt 09.03. → nächster Termin 09.04., heute (14.04.) fünf Tage vorbei, ohne dass
+    /// etwas kam. Das kann schlicht Verzug sein und zählt weiter mit.
+    func test_compute_fuenfTageUeberfaellig_zaehltMit() {
         let today = day(2026, 4, 14)
-        let verzug = recurring(merchant: "Overdue Co", amount: 99, lastDate: "2026-03-02", frequency: .monthly)
+        let verzug = recurring(merchant: "Overdue Co", amount: 99, lastDate: "2026-03-09", frequency: .monthly)
         let sum = OffenAdapter.compute(
             payments: [verzug],
             salaryDay: 28,

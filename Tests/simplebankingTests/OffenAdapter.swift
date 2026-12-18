@@ -26,20 +26,19 @@ enum OffenAdapter {
                               matchedTransactions: [])
     }
 
-    static func countedPayments(payments: [RecurringPayment], cycleStart: Date, cycleEnd: Date) -> [RecurringPayment] {
+    static func countedPayments(payments: [RecurringPayment], cycleEnd: Date, heute: Date) -> [RecurringPayment] {
         let offen = LeftToPayCalculator.offen(kandidaten: payments.map(kandidat),
                                               zuordnung: RecurringAssignments.decode(""),
-                                              cycleStart: cycleStart, cycleEnd: cycleEnd)
+                                              gehaltAm: cycleEnd, heute: heute)
         let ids = Set(offen.posten.map(\.id))
         return payments.filter { ids.contains($0.groupKey) }
     }
 
     static func compute(payments: [RecurringPayment], salaryDay: Int,
                         toleranceBefore: Int = 0, toleranceAfter: Int = 0, today: Date = Date()) -> Double {
-        let start = LeftToPayCalculator.cycleStart(salaryDay: salaryDay, toleranceBefore: toleranceBefore, today: today)
         let ende = LeftToPayCalculator.cycleEnd(salaryDay: salaryDay, toleranceBefore: toleranceBefore,
                                                 toleranceAfter: toleranceAfter, today: today)
-        return countedPayments(payments: payments, cycleStart: start, cycleEnd: ende)
+        return countedPayments(payments: payments, cycleEnd: ende, heute: today)
             .reduce(0) { $0 + $1.averageAmount }
     }
 }

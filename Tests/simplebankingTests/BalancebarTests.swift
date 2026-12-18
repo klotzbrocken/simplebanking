@@ -227,7 +227,7 @@ final class BalancebarTests: XCTestCase {
             kandidaten: [posten("Miete", betrag: 850, zuletzt: "2026-11-01"),
                          posten("Strom", betrag: 82, zuletzt: "2026-10-25"),
                          posten("Netflix", betrag: 19.99, zuletzt: "2026-10-18")],
-            zuordnung: zuordnung, cycleStart: tag("2026-11-15"), cycleEnd: tag("2026-12-15"))
+            zuordnung: zuordnung, gehaltAm: tag("2026-12-15"), heute: tag("2026-11-21"))
         let daten = BisGehaltDaten.aus(offen: offen, zuordnung: zuordnung, gehaltAm: tag("2026-12-15"),
                                        gehaltsbetrag: 4180, gehaltErkannt: true, heute: tag("2026-11-21"))
 
@@ -238,7 +238,7 @@ final class BalancebarTests: XCTestCase {
         XCTAssertEqual(daten.punkte.map(\.datum), daten.punkte.map(\.datum).sorted())
         for p in daten.punkte {
             let id = p.name.lowercased()
-            XCTAssertEqual(p.datum, max(offen.faellig[id] ?? .distantPast, tag("2026-11-21")))
+            XCTAssertEqual(p.datum, max(offen.faellig[id]?.first ?? .distantPast, tag("2026-11-21")))
         }
         XCTAssertEqual(daten.gehalt, 4180)
     }
@@ -248,7 +248,7 @@ final class BalancebarTests: XCTestCase {
         let k = posten("Kredit", betrag: 293, zuletzt: "2026-10-16")
         offen.posten = [k]
         offen.kosten = 293
-        offen.faellig[k.id] = tag("2026-11-16")
+        offen.faellig[k.id] = [tag("2026-11-16")]
         let daten = BisGehaltDaten.aus(offen: offen, zuordnung: RecurringAssignments.decode(""),
                                        gehaltAm: tag("2026-12-15"), gehaltsbetrag: 0,
                                        gehaltErkannt: true, heute: tag("2026-11-21"))

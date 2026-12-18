@@ -56,16 +56,19 @@ enum AbosForecast {
 
     /// First projected occurrence strictly after `after`, anchored on `lastDate` and stepped by
     /// the frequency. Returns `nil` for irregular/unparseable input.
-    static func nextPaymentDate(after: Date, lastDate: String, frequency: PaymentFrequency) -> Date? {
+    ///
+    /// Jeder Termin wird von `lastDate` aus gezählt, nicht vom vorigen: Sonst bleibt ein
+    /// Vertrag vom 31. nach dem Februar für immer am 28. (bis 2.5.1).
+    static func nextPaymentDate(after: Date, lastDate: String, frequency: PaymentFrequency,
+                                stichtag: Int? = nil) -> Date? {
         guard let step = monthStep(frequency), let anchor = parseDate(lastDate) else { return nil }
         let afterDay = calendar.startOfDay(for: after)
+        let tag = stichtag ?? calendar.component(.day, from: anchor)
         var d = anchor
-        var safety = 0
+        var n = 0
         while d <= afterDay {
-            guard let next = calendar.date(byAdding: .month, value: step, to: d) else { return nil }
-            d = next
-            safety += 1
-            if safety > 2000 { return nil }
+            n += step
+            d = calendar.folgetermin(tag, monate: n, nach: anchor)
         }
         return d
     }
@@ -86,10 +89,12 @@ enum AbosForecast {
         var charges: [UpcomingCharge] = []
         for p in payments where p.frequency != .irregular && p.confidence >= minConfidence {
             guard let step = monthStep(p.frequency),
-                  var d = nextPaymentDate(after: fromDay, lastDate: p.lastDate, frequency: p.frequency)
+                  let erster = nextPaymentDate(after: fromDay, lastDate: p.lastDate, frequency: p.frequency,
+                                               stichtag: p.stichtag),
+                  let ende = calendar.date(byAdding: .day, value: 1, to: untilDay)
             else { continue }
-            var safety = 0
-            while d <= untilDay {
+            let tag = p.stichtag ?? parseDate(p.lastDate).map { calendar.component(.day, from: $0) } ?? 1
+            for d in Faelligkeit.alle(ab: erster, tag: tag, monate: step, vor: ende, calendar) {
                 charges.append(UpcomingCharge(
                     date: d,
                     merchant: p.merchant,
@@ -97,10 +102,6 @@ enum AbosForecast {
                     frequency: p.frequency,
                     groupKey: p.groupKey
                 ))
-                guard let next = calendar.date(byAdding: .month, value: step, to: d) else { break }
-                d = next
-                safety += 1
-                if safety > 2000 { break }
             }
         }
         return charges.sorted { $0.date < $1.date }
