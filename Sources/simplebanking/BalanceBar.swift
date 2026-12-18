@@ -4264,11 +4264,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         )
                         historieProProfil.append(history)
                         guard !history.isEmpty else { perProfile.append(0); continue }
-                        let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
+                        let (_, cycE) = LeftToPayCalculator.cycleBounds(
                             salaryDay: FakeData.demoSalaryDay(slotProfile: i), actualSalaryArrival: nil)
                         let liste = Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung)
                         let o = LeftToPayCalculator.offen(
-                            kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE)
                         perProfile.append(o.kosten)
                         perProfileSparen.append(o.sparen)
                         if isUnified || i == activeIdx {
@@ -4304,11 +4304,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     var seed = UInt64(truncatingIfNeeded: seedSnapshot)
                     let history = FakeData.generateDemoTransactions(seed: &seed, days: 90, slotProfile: 0)
                     if !history.isEmpty {
-                        let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
+                        let (_, cycE) = LeftToPayCalculator.cycleBounds(
                             salaryDay: FakeData.demoSalaryDay(slotProfile: 0), actualSalaryArrival: nil)
                         let liste = Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung)
                         let o = LeftToPayCalculator.offen(
-                            kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE)
                         einAusBuchungen = history
                         sparKennungen = EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung)
                         bisGehalt = BisGehaltDaten.aus(
@@ -4374,7 +4374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
                         zuordnung: zuordnung)
                     let offen = LeftToPayCalculator.offen(
-                        kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE)
+                        kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE)
                     einAusBuchungen += tief
                     sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
                     if !isUnified {
@@ -4457,7 +4457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         zyklusStart: cycS, zyklusEnde: cycE,
                         liste: liste,
                         offen: LeftToPayCalculator.offen(
-                            kandidaten: liste, zuordnung: zuordnung, cycleStart: cycS, cycleEnd: cycE),
+                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE),
                         zuordnung: zuordnung)
                 }
             }

@@ -122,11 +122,13 @@ enum BisGehaltDaten {
                     gehaltErkannt: Bool,
                     heute: Date = Date()) -> BisGehalt {
         let start = Calendar.current.startOfDay(for: heute)
-        let punkte = offen.posten.map { k in
-            BisGehaltPunkt(datum: max(offen.faellig[k.id] ?? start, start),
-                           name: k.displayName,
-                           betrag: abs(k.lastAmount),
-                           sparen: Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen)
+        let punkte = offen.posten.flatMap { k in
+            (offen.faellig[k.id] ?? [start]).map { termin in
+                BisGehaltPunkt(datum: max(termin, start),
+                               name: k.displayName,
+                               betrag: abs(k.lastAmount),
+                               sparen: Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen)
+            }
         }
         .sorted { $0.datum < $1.datum }
         return BisGehalt(gehaltAm: gehaltAm,

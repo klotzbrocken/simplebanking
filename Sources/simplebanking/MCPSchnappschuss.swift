@@ -94,15 +94,8 @@ enum MCPSchnappschuss {
             ]
             // Ohne Takt kein Termin. Vorher stand hier für Unregelmäßiges das Datum der
             // letzten Buchung, also ein Tag in der Vergangenheit.
-            if k.cadence != .irregular {
-                var termin = k.vonDerBank ? k.lastDate
-                    : LeftToPayCalculator.nextExpected(last: k.lastDate, frequency: k.cadence)
-                let heute = Calendar.current.startOfDay(for: Date())
-                while termin < heute { termin = LeftToPayCalculator.nextExpected(last: termin, frequency: k.cadence) }
-                e["next_due"] = tag.string(from: termin)
-            } else {
-                e["next_due"] = NSNull()
-            }
+            // Auch keiner, wenn der letzte so lange verstrichen ist, dass nichts mehr kommt.
+            e["next_due"] = k.naechsterTermin(heute: Date()).map(tag.string(from:)) ?? NSNull()
             if let c = k.cancellationEntry {
                 e["cancellation_url"] = c.url.absoluteString
                 if let n = c.note { e["cancellation_note"] = n }

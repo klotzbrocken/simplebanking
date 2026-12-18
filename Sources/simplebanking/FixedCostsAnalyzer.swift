@@ -43,7 +43,8 @@ struct RecurringPayment: Identifiable {
     let lastDate: String
     let category: PaymentCategory
     let confidence: Double         // 0..1, how confident we are this is a fixed cost
-    
+    /// Vereinbarter Tag im Monat, falls bekannt. Sonst gilt der von `lastDate`.
+    var stichtag: Int? = nil
 }
 
 enum PaymentFrequency: String, Codable {
