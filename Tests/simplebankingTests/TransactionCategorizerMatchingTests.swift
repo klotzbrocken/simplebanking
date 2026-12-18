@@ -89,4 +89,25 @@ final class TransactionCategorizerMatchingTests: XCTestCase {
         )
         XCTAssertEqual(category, .shopping)
     }
+
+    // MARK: Erstattungen
+
+    private func eingang(_ absender: String, _ zweck: String, merchant: String? = nil) -> TransactionCategory {
+        TransactionCategorizer.category(txID: "test-ein-\(UUID().uuidString)", slotId: "test-slot", amount: 16.99,
+                                        empfaenger: nil, absender: absender, verwendungszweck: zweck,
+                                        additionalInformation: "Überweisung", effectiveMerchant: merchant)
+    }
+
+    /// Community-Meldung vom 18.12.2026: Amazon-Rückerstattungen landeten unter Einkommen.
+    func test_amazonErstattungIstKeinEinkommen() {
+        XCTAssertEqual(eingang("Amazon Payments", "123-1234567-1234567 AMZN Mktp DE ABC123DEF456"), .shopping)
+    }
+
+    func test_gehaltVomHaendlerBleibtEinkommen() {
+        XCTAssertEqual(eingang("Amazon Deutschland Services GmbH", "Lohn/Gehalt 12/2026"), .einkommen)
+    }
+
+    func test_gewoehnlicherEingangBleibtEinkommen() {
+        XCTAssertEqual(eingang("Max Mustermann", "Danke fürs Auslegen"), .einkommen)
+    }
 }

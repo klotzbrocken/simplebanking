@@ -223,11 +223,25 @@ enum TransactionCategorizer {
                     : TransactionCategorizer.matchesAtWordStart(haystack, keyword)
                 if hit { return true }
             }
-            for keyword in merchants where !keyword.isEmpty {
-                if TransactionCategorizer.matchesAsWord(haystack, keyword) { return true }
-            }
-            return false
+            return trifftMarke(haystack)
         }
+
+        func trifftMarke(_ haystack: String) -> Bool {
+            merchants.contains { !$0.isEmpty && TransactionCategorizer.matchesAsWord(haystack, $0) }
+        }
+    }
+
+    /// Kategorien, aus denen Geld zurückkommen kann, ohne dass es Einkommen ist.
+    private static let erstattbar: Set<TransactionCategory> = [
+        .shopping, .essenAlltag, .abosDigital, .gastronomie, .freizeit, .mobilitaet,
+    ]
+
+    /// Geld zurück von einem Händler (Amazon-Retoure) ist kein Einkommen: Es bekommt die
+    /// Kategorie des Händlers. Nur über Marken, nicht über Wortstämme, und nie mit
+    /// Lohn oder Gehalt im Text, damit das Gehalt eines Händlers Einkommen bleibt.
+    static func erstattung(_ haystack: String) -> TransactionCategory? {
+        guard !["lohn", "gehalt", "bezuege", "bezüge"].contains(where: { matchesAtWordStart(haystack, $0) }) else { return nil }
+        return rules.first { erstattbar.contains($0.category) && $0.trifftMarke(haystack) }?.category
     }
 
     /// Treffer nur am WORTANFANG — Wortende bleibt offen (Komposita).
@@ -587,10 +601,6 @@ enum TransactionCategorizer {
             return .umbuchung
         }
 
-        if amount > 0 {
-            return .einkommen
-        }
-
         let haystack = normalizedHaystack(
             empfaenger: empfaenger,
             absender: absender,
@@ -598,6 +608,10 @@ enum TransactionCategorizer {
             additionalInformation: additionalInformation,
             effectiveMerchant: effectiveMerchant
         )
+
+        if amount > 0 {
+            return erstattung(haystack) ?? .einkommen
+        }
 
         for rule in rules where rule.matches(haystack: haystack) {
             return rule.category
