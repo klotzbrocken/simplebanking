@@ -18,6 +18,8 @@
   - Vorgemerkte Abbuchungen gelten nicht mehr als bezahlt, weil sie im Kontostand noch fehlen.
   - Was am Gehaltstag selbst abgeht, zählt nicht mehr als offen.
   - Ausgebliebene Zahlungen zählen nur noch fünf Tage als offen (bei Quartal und Jahr fünfzehn) statt bis zum nächsten Gehalt.
+  - Wurde ein Vertrag über PayPal oder Klarna günstiger oder teurer, blieb die alte Rate offen stehen und zählte mit der nächsten doppelt.
+  - „Verfügbar bis zum Gehalt“ und das Tagesbudget ziehen auch vorgemerkte Einzelkäufe ab.
   - Der Betrag pro Tag wird abgerundet. Der Vergleich zum Vormonat nimmt das Ende des Tages.
 - **simplesend wächst bei der Empfängersuche nicht mehr.** Die Trefferliste vergrößerte das Fenster, und es blieb danach zu groß. Jetzt liegt sie über dem Formular.
 - **Erstattungen zählen nicht mehr als Einkommen.** Geld zurück von einem bekannten Händler, etwa eine Amazon-Retoure, bekommt jetzt die Kategorie des Händlers. Steht Lohn, Gehalt oder Bezüge im Text, bleibt es Einkommen. Schon gespeicherte Kategorien ändern sich nicht.

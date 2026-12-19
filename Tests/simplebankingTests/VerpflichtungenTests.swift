@@ -10,9 +10,9 @@ import XCTest
 final class VerpflichtungenTests: XCTestCase {
 
     private func buchung(_ datum: String, _ betrag: Double, an name: String = "Klarna Bank",
-                         zweck: String = "Purchase", iban: String? = nil) -> TransactionsResponse.Transaction {
+                         zweck: String = "Purchase", iban: String? = nil, status: String = "booked") -> TransactionsResponse.Transaction {
         TransactionsResponse.Transaction(
-            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
+            bookingDate: datum, valueDate: datum, status: status, endToEndId: nil,
             amount: TransactionsResponse.Amount(
                 currency: "EUR", amount: String(format: "%.2f", -betrag).replacingOccurrences(of: ".", with: ",")),
             creditor: TransactionsResponse.Party(name: name, fullName: name, iban: iban, bic: nil),
@@ -75,12 +75,36 @@ final class VerpflichtungenTests: XCTestCase {
     /// der neue Preis wiederkommt, gehört er dazu (Gamma 10,00 → 7,00).
     func test_neuerPreisNurMitWiederholung() {
         let abo = ["2026-06-03", "2026-07-03", "2026-08-04", "2026-09-03"].map { buchung($0, 9.99) }
-        let einzeln = SubscriptionDetector.serienAusSammelposten(abo + [buchung("2026-10-02", 11.01)])
+        // Wie bei Apple: Neben dem Abo wird beim selben Anbieter auch eingekauft.
+        let einzeln = SubscriptionDetector.serienAusSammelposten(abo + [buchung("2026-09-12", 4.49), buchung("2026-10-02", 11.01)])
         XCTAssertEqual(einzeln.first?.buchungen.count, 4, "der Einzelkauf haengt nicht dran")
 
         let wiederholt = SubscriptionDetector.serienAusSammelposten(
             abo + [buchung("2026-10-03", 7.00), buchung("2026-11-03", 7.00)])
         XCTAssertEqual(wiederholt.first?.buchungen.count, 6, "der wiederkehrende neue Preis gehoert dazu")
+    }
+
+    /// Ohne Einkäufe daneben zählt der neue Preis ab der ersten Abbuchung, sonst steht die alte Rate
+    /// weiter als offen da und zählt mit der nächsten zusammen doppelt.
+    func test_neuerPreisUeberPayPalOhneEinkaeufe() throws {
+        let alt = ["2026-08-14", "2026-09-14", "2026-10-14", "2026-11-11"].map { buchung($0, 40.98, an: "PayPal Europe", zweck: "Ihr Einkauf bei Netzmuster") }
+        let k = try XCTUnwrap(SubscriptionDetector.detect(in: alt + [buchung("2026-12-14", 27.90, an: "PayPal Europe", zweck: "Ihr Einkauf bei Netzmuster")],
+                                                          jetzt: stichtag("2026-12-19")).first)
+        XCTAssertEqual(k.lastAmount, 27.90)
+        XCTAssertEqual(k.offeneTermine(vor: stichtag("2027-01-20"), heute: stichtag("2026-12-19")).count, 1)
+    }
+
+    func test_vorgemerktesZaehltEinmal() {
+        func vorgemerkt(_ betrag: Double) -> TransactionsResponse.Transaction {
+            buchung("2026-12-18", betrag, an: "Laden Muster", status: "pending")
+        }
+        let rate = vorgemerkt(30), einkauf = vorgemerkt(12.5)
+        var offen = LeftToPayCalculator.Offen()
+        XCTAssertEqual(LeftToPayCalculator.vorgemerkt([rate, einkauf, buchung("2026-12-17", 99)], ohne: offen), 42.5, accuracy: 0.001)
+        offen.posten = [SubscriptionCandidate(id: "r", displayName: "r", averageAmount: 30, lastAmount: 30, lastDate: Date(), cadence: .monthly,
+                                              occurrences: 6, confidence: 12, hasCancellationLink: false, cancellationEntry: nil,
+                                              category: .other, matchedTransactions: [rate])]
+        XCTAssertEqual(LeftToPayCalculator.vorgemerkt([rate, einkauf], ohne: offen), 12.5, accuracy: 0.001)
     }
 
     /// Fremde Beträge in der Nähe dürfen den Rhythmus einer Serie nicht zerstören (Ionos).

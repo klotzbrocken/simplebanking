@@ -4229,7 +4229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             var total: Double = 0
             // Offene Posten unter „Sparen" (Überträge aufs eigene Konto). Sie gehören nicht
             // zu „Fixkosten offen", aber das Geld geht vor dem Gehalt vom Konto, also
-            // zieht „Verfügbar" sie mit ab. Entscheidung vom 20.11.2026.
+            // zieht „Verfügbar" sie mit ab. Entscheidung vom 20.11.2026. Seit 2.5.2 auch
+            // Vorgemerktes, das zu keinem Posten gehört.
             var totalSparen: Double = 0
             let zuordnung = RecurringAssignments.current()
             var sawAny = false
@@ -4398,7 +4399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         )
                     }
                     total += offen.kosten
-                    totalSparen += offen.sparen
+                    totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(history, ohne: offen)
 
                     // Stand für die MCP-Werkzeuge ablegen. Hier und nirgends sonst:
                     // Alles, was sie brauchen, liegt in diesem Durchlauf schon vor, und
