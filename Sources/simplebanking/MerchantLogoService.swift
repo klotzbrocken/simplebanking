@@ -216,6 +216,8 @@ final class MerchantLogoService: ObservableObject {
     static let domainWhitelist: [String: String] = [
         // Lebensmittel
         "rewe": "rewe.de",
+        "dornseifer": "dornseifer.de",
+        "cinestar": "cinestar.de",
         "nahkauf": "nahkauf.de",
         "edeka": "edeka.de",
         "marktkauf": "marktkauf.de",
@@ -499,6 +501,7 @@ final class MerchantLogoService: ObservableObject {
 
         // Telko
         "telekom": "telekom.de",
+        "otelo": "otelo.de",
         "vodafone": "vodafone.de",
         "o2": "o2online.de",
         "1&1": "1und1.de",

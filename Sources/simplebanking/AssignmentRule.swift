@@ -205,9 +205,13 @@ struct RuleInput {
     let additionalInformation: String
     let endToEndId: String
     let merchant: String        // aufgelöster Händlername (MerchantResolver / Händler-Regeln)
+    /// Siehe `MerchantResolver.gegenseitenNamen`: Hinter dem Kartenabwickler steht der Laden.
+    let empfaengerNamen: [String]
 
     init(amount: Double, empfaenger: String?, absender: String?, verwendungszweck: String?,
-         additionalInformation: String?, endToEndId: String?, merchant: String = "") {
+         additionalInformation: String?, endToEndId: String?, merchant: String = "",
+         empfaengerNamen: [String]? = nil) {
+        self.empfaengerNamen = empfaengerNamen ?? [empfaenger ?? ""]
         self.amount = abs(amount)
         self.isExpense = amount < 0
         self.empfaenger = empfaenger ?? ""
@@ -225,7 +229,8 @@ struct RuleInput {
                   verwendungszweck: (tx.remittanceInformation ?? []).joined(separator: " "),
                   additionalInformation: tx.additionalInformation,
                   endToEndId: tx.endToEndId,
-                  merchant: MerchantResolver.resolve(transaction: tx).effectiveMerchant)
+                  merchant: MerchantResolver.resolve(transaction: tx).effectiveMerchant,
+                  empfaengerNamen: MerchantResolver.gegenseitenNamen(tx))
     }
 
     func text(for field: RuleField) -> String {
@@ -376,12 +381,12 @@ enum AssignmentRules {
         default:
             let target = normalize(c.value)
             guard !target.isEmpty else { return false }
-            let hay = normalize(input.text(for: c.field))
+            let texte = (c.field == .empfaenger ? input.empfaengerNamen : [input.text(for: c.field)]).map(normalize)
             switch c.op {
-            case .contains:    return hay.contains(target)
-            case .notContains: return !hay.contains(target)
-            case .equals:      return hay == target
-            case .notEquals:   return hay != target
+            case .contains:    return texte.contains { $0.contains(target) }
+            case .notContains: return !texte.contains { $0.contains(target) }
+            case .equals:      return texte.contains(target)
+            case .notEquals:   return !texte.contains(target)
             default:           return false
             }
         }

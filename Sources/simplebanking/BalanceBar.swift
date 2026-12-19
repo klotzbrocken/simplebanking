@@ -5093,7 +5093,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             low: cfg.balanceSignalLowUpperBound,
             medium: cfg.balanceSignalMediumUpperBound,
             veryGood: cfg.balanceSignalVeryGoodLowerBound)
-        let level = BalanceSignal.classify(balance: lastBalance, thresholds: thresholds)
+        let level = txVM.isUnifiedMode ? .unknown : BalanceSignal.classify(balance: lastBalance, thresholds: thresholds)
+        let einfarbig = UserDefaults.standard.bool(forKey: Himmel.einfarbigKey)
+        if dark || einfarbig { return Himmel.oben(level, dunkel: dark, einfarbig: einfarbig) }
         let style = BalanceSignal.style(for: level)
         return NSColor(BalanceWash.colors(level: level, style: style, dark: dark).top)
     }
@@ -8894,6 +8896,7 @@ private struct StatusBalanceFlyoutCardView: View {
     let thresholds: BalanceSignalThresholds
     let isDefaultTheme: Bool
     let forcedColorScheme: ColorScheme?
+    @AppStorage(Himmel.einfarbigKey) private var einfarbig: Bool = false
     var bankLogoImage: NSImage? = nil
     var bankLogoBrandId: String? = nil
     var balanceFetchedAt: Date? = nil
@@ -9435,8 +9438,12 @@ private struct StatusBalanceFlyoutCardView: View {
             .background(
                 ZStack {
                     ThemeWallpaper(flaeche: .flyout)
+                    if let himmelStufe {
+                        Himmel(stufe: himmelStufe, dunkel: activeColorScheme == .dark, einfarbig: einfarbig)
+                    } else {
                     (roundupView.isActive && !ThemeChrome.lofi) ? Color.roundupPanelBackground
                         : (isDefaultTheme ? Color.panelBackground : Color.themedSurfaceOrClear)
+                    }
                 }
             )
             // Das GANZE Flyout ist Drop-Zone: Rechnung (PDF/Bild) darauf ziehen →
@@ -9497,7 +9504,8 @@ private struct StatusBalanceFlyoutCardView: View {
         // Temperatur springt sonst beim Wechsel Einzelkonto↔Aggregat.
         let uLevel: BalanceSignalLevel = .unknown
         let uStyle = BalanceSignal.style(for: uLevel)
-        let wash = washColors(level: uLevel, style: uStyle, dark: dark)
+        var wash = washColors(level: uLevel, style: uStyle, dark: dark)
+        if himmelStufe != nil { wash.top = .clear; wash.bottom = .clear }
 
         // Determine unified header: "Alle Konten · 8 Uhr" (mirrors bank name + time in defaultThemeCard)
         let headerText: String = {
@@ -9696,6 +9704,14 @@ private struct StatusBalanceFlyoutCardView: View {
     /// Temperatur-Wash nach Kontostand (Spezifikation §4, Prototyp 4b/1c): 160°-Verlauf
     /// hinter dem Header/Balance-Block. 3 Zustände, gemappt aus 7 Signal-Leveln.
     /// Light-Mode = exakte Prototyp-Hexes; Dark-Mode = dezente Hue-Tönung.
+    /// Wie in der Umsatzliste: Liegt der Himmel unter dem ganzen Flyout, bleibt die Karte durchsichtig.
+    private var himmelStufe: BalanceSignalLevel? {
+        guard isDefaultTheme, !roundupView.isActive, !reweMode,
+              einfarbig || activeColorScheme == .dark else { return nil }
+        guard unifiedSlots == nil else { return .unknown }
+        return BalanceSignal.classify(balance: balanceValue, thresholds: thresholds)
+    }
+
     private func washColors(level: BalanceSignalLevel, style: BalanceSignalStyle, dark: Bool)
         -> (top: Color, bottom: Color, balance: Color, detail: Color) {
         BalanceWash.colors(level: level, style: style, dark: dark)
@@ -9734,8 +9750,8 @@ private struct StatusBalanceFlyoutCardView: View {
         // Aktives Theme (nicht Default): Money-Heat AUS → flache Theme-Fläche + Ink +
         // Theme-Schrift. Default: unveränderte Money-Heat.
         let themed = !isDefaultTheme
-        let fillTop:    Color = themed ? .themedSurfaceOrClear : wash.top
-        let fillBottom: Color = themed ? .themedSurfaceOrClear : wash.bottom
+        let fillTop:    Color = themed ? .themedSurfaceOrClear : himmelStufe == nil ? wash.top : .clear
+        let fillBottom: Color = themed ? .themedSurfaceOrClear : himmelStufe == nil ? wash.bottom : .clear
         // Negativer Saldo trägt auch im Theme die Warnfarbe (BTX-Rot).
         let balanceColor: Color = themed
             ? ((balanceValue ?? 0) < 0 ? .themedExpense : .themedInk)

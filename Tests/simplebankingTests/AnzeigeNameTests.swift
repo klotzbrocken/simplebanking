@@ -11,6 +11,8 @@ import XCTest
 // hängen Fixkosten, Abo-Erkennung, Zuordnungsregeln und die Ausschlüsse des Nutzers. Ihn
 // zu verlängern hätte bestehende Gruppen zerfallen lassen. Deshalb wandert der volle Name
 // getrennt mit, und nur die Anzeige nimmt ihn.
+//
+// Seit 2.5.2 heißt der gemeldete Laden einfach „Dornseifer"; die Regel prüft ein erfundener.
 
 final class AnzeigeNameTests: XCTestCase {
 
@@ -23,9 +25,9 @@ final class AnzeigeNameTests: XCTestCase {
 
     /// Der gemeldete Fall.
     func test_gekuerzterEmpfaengerWirdDurchDenVollenErsetzt() {
-        let a = aufloesung("Dornseifers Frischeb.")
-        let name = MerchantResolver.anzeigeName(fuer: a, vollerName: "Dornseifers Frischeb. Siegen")
-        XCTAssertEqual(name, "Dornseifers Frischeb. Siegen")
+        let a = aufloesung("Musterhofs Frischeb.")
+        let name = MerchantResolver.anzeigeName(fuer: a, vollerName: "Musterhofs Frischeb. Siegen")
+        XCTAssertEqual(name, "Musterhofs Frischeb. Siegen")
     }
 
     /// **Die Gegenprobe, auf die es ankommt:** Wurde ein Händler erkannt, ist sein Name
@@ -39,14 +41,14 @@ final class AnzeigeNameTests: XCTestCase {
 
     /// Alte Buchungen haben keinen vollen Namen — dort bleibt es beim gekürzten.
     func test_ohneVollenNamenBleibtEsBeimGekuerzten() {
-        let a = aufloesung("Dornseifers Frischeb.")
+        let a = aufloesung("Musterhofs Frischeb.")
         XCTAssertEqual(MerchantResolver.anzeigeName(fuer: a, vollerName: nil), a.effectiveMerchant)
         XCTAssertEqual(MerchantResolver.anzeigeName(fuer: a, vollerName: ""), a.effectiveMerchant)
     }
 
     /// Der Schlüssel darf sich nicht bewegen — sonst zerfallen Fixkosten und Abos.
     func test_schluesselBleibtZweiWoerter() {
-        XCTAssertEqual(YaxiService.truncateName("Dornseifers Frischeb. Siegen"), "Dornseifers Frischeb.")
+        XCTAssertEqual(YaxiService.truncateName("Musterhofs Frischeb. Siegen"), "Musterhofs Frischeb.")
         XCTAssertEqual(YaxiService.truncateName("Gothaer Krankenversicherung AG"), "Gothaer Krankenversicherung")
         XCTAssertNil(YaxiService.truncateName(nil))
     }
@@ -56,14 +58,14 @@ final class AnzeigeNameTests: XCTestCase {
         var tx = TransactionsResponse.Transaction(
             bookingDate: "2026-08-20", valueDate: "2026-08-20", status: "booked", endToEndId: nil,
             amount: .init(currency: "EUR", amount: "-24,80"),
-            creditor: .init(name: "Dornseifers Frischeb.", fullName: "Dornseifers Frischeb. Siegen",
+            creditor: .init(name: "Musterhofs Frischeb.", fullName: "Musterhofs Frischeb. Siegen",
                             iban: nil, bic: nil),
             debtor: nil, remittanceInformation: nil, additionalInformation: nil, purposeCode: nil)
         tx.slotId = "legacy"
 
         let a = MerchantResolver.resolve(transaction: tx)
-        XCTAssertEqual(a.effectiveMerchant, "Dornseifers Frischeb", "Schlüssel unverändert")
+        XCTAssertEqual(a.effectiveMerchant, "Musterhofs Frischeb", "Schlüssel unverändert")
         XCTAssertEqual(MerchantResolver.anzeigeName(fuer: a, vollerName: tx.creditor?.fullName),
-                       "Dornseifers Frischeb. Siegen", "Anzeige vollständig")
+                       "Musterhofs Frischeb. Siegen", "Anzeige vollständig")
     }
 }

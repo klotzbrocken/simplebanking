@@ -298,6 +298,7 @@ enum FixedCostsAnalyzer {
         
         // Telecom
         ("telekom", "Telekom", .telecom),
+        ("otelo", "Otelo", .telecom),
         ("vodafone", "Vodafone", .telecom),
         ("o2", "O2", .telecom),
         ("telefonica", "Telefónica", .telecom),

@@ -97,7 +97,8 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
                 : transaction.debtor?.iban,
             istLastschrift: TransactionCategorizer.istLastschrift(
                 bankTransactionCode: transaction.bankTransactionCode,
-                additionalInformation: self.additionalInformation)
+                additionalInformation: self.additionalInformation),
+            empfaengerNamen: MerchantResolver.gegenseitenNamen(transaction)
         )
         self.kategorie = category.displayName
         self.effectiveMerchant = resolution.effectiveMerchant

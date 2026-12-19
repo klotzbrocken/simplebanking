@@ -73,6 +73,9 @@ enum MerchantResolver {
     private static let merchantAliases: [(needle: String, canonical: String)] = [
         // Lebensmittel
         ("rewe", "Rewe"),
+        ("dornseifers", "Dornseifer"),
+        ("friedhelm dornseifer", "Dornseifer"),
+        ("cinestar", "Cinestar"),
         ("nahkauf", "Nahkauf"),
         ("edeka", "Edeka"),
         ("marktkauf", "Marktkauf"),
@@ -349,6 +352,7 @@ enum MerchantResolver {
 
         // Telko
         ("telekom", "Telekom"),
+        ("otelo", "Otelo"),
         ("vodafone", "Vodafone"),
         ("o2", "O2"),
         ("1&1", "1&1"),
@@ -633,17 +637,17 @@ enum MerchantResolver {
         return true
     }
 
-    static func firstMatchingRule(
-        empfaenger: String?,
-        absender: String?,
-        verwendungszweck: String?,
-        additionalInformation: String?
-    ) -> MerchantUserRule? {
+    static func firstMatchingRule(_ t: TransactionsResponse.Transaction) -> MerchantUserRule? {
         firstMatchingEnabledUserRule(
-            empfaenger: empfaenger,
-            verwendungszweck: verwendungszweck,
-            additionalInformation: additionalInformation,
-            absender: absender
+            empfaenger: t.creditor?.name,
+            verwendungszweck: (t.remittanceInformation ?? []).joined(separator: " "),
+            additionalInformation: t.additionalInformation,
+            absender: t.debtor?.name,
+            endToEndId: t.endToEndId,
+            direction: .from(amount: t.amount?.amount),
+            empfaengerUltimate: t.creditor?.ultimate,
+            empfaengerVoll: t.creditor?.fullName,
+            absenderVoll: t.debtor?.fullName
         )
     }
 
@@ -663,9 +667,11 @@ enum MerchantResolver {
     /// brach mit „Bitte ein Suchmuster angeben" ab. Von außen sah es aus, als täte der
     /// Knopf nichts.
     ///
-    /// Der Rückfall ist der **Name der Gegenseite**. Er steht in jeder Buchung desselben
-    /// Händlers gleich, weil er gekürzt gespeichert wird — genau das macht ihn zum
-    /// brauchbaren Muster.
+    /// Danach gilt: Das Muster kommt aus dem Feld, das den **Laden** nennt. Bei vielen
+    /// Kartenzahlungen ist die Gegenseite nur der Abwickler („Landesbank
+    /// Hessen-Thüringen"). Bis 2.5.2 wurde dessen Name zum Muster, und wer eine Bäckerei
+    /// umbenannte, benannte alle Kartenzahlungen um. Nennt kein Feld den Laden, bleibt
+    /// das Muster leer.
     static func regelVorschlag(fuer transaction: TransactionsResponse.Transaction)
         -> (muster: String, bereich: MerchantUserRule.MatchScope) {
         let remittance = clean((transaction.remittanceInformation ?? []).joined(separator: " ")) ?? ""
@@ -675,13 +681,31 @@ enum MerchantResolver {
         if let merchant = firstCapture(in: remittance, pattern: "(?i)purchase\\s+at\\s+(.+)$") {
             return (normalizeForSearch(merchant), .verwendungszweck)
         }
+        let automatisch = resolve(transaction: transaction, ohneNutzer: true)
+        switch automatisch.source {
+        case "voller_name":
+            return (nameAusVollem(transaction.creditor?.fullName ?? transaction.creditor?.name)
+                    ?? nameAusVollem(transaction.debtor?.fullName ?? transaction.debtor?.name) ?? "", .empfaenger)
+        case "ultimate_creditor":
+            return (kartenHaendlerName(transaction.creditor?.ultimate ?? ""), .empfaenger)
+        case "paypal_purpose", "klarna_purpose", "card_processor_purpose", "abwa_format",
+             "stripe_zweck", "kartenzahlung", "purpose_inferred":
+            let muster = normalizeForSearch(automatisch.effectiveMerchant)
+            let text = normalizeForSearch([remittance, clean(transaction.additionalInformation) ?? ""].joined(separator: " "))
+            return (text.contains(muster) ? muster : "", .verwendungszweck)
+        case "paypal_intermediary", "klarna_intermediary", "card_processor_intermediary":
+            return ("", .empfaenger)
+        default: break
+        }
         // Gegenseite: bei einer Ausgabe der Empfänger, bei einem Eingang der Absender.
         let istEingang = TransactionDirection.from(amount: transaction.amount?.amount) == .incoming
         let gegenseite = istEingang
             ? (transaction.debtor?.name ?? transaction.creditor?.name)
             : (transaction.creditor?.name ?? transaction.debtor?.name)
         if let name = clean(gegenseite), !name.isEmpty {
-            return (name, .empfaenger)
+            // „Laden Nord/Musterstr. 1": Mit Adresse träfe das Muster nur einen Teil der Buchungen.
+            let laden = kartenHaendlerName(name)
+            return (laden.count >= 3 ? laden : name, .empfaenger)
         }
         return ("", .verwendungszweck)
     }
@@ -709,7 +733,8 @@ enum MerchantResolver {
         }
     }
 
-    static func resolve(transaction: TransactionsResponse.Transaction) -> MerchantResolution {
+    /// `ohneNutzer`: ohne Regeln und Einzelkorrekturen, also was die App von selbst erkennt.
+    static func resolve(transaction: TransactionsResponse.Transaction, ohneNutzer: Bool = false) -> MerchantResolution {
         let remittance = (transaction.remittanceInformation ?? []).joined(separator: " ")
         let txID = transaction.anreicherungsSchluessel
         return resolve(
@@ -727,7 +752,10 @@ enum MerchantResolver {
             absenderIban: transaction.debtor?.iban,
             empfaengerUltimate: transaction.creditor?.ultimate,
             empfaengerBic: transaction.creditor?.bic,
-            absenderBic: transaction.debtor?.bic
+            absenderBic: transaction.debtor?.bic,
+            empfaengerVoll: transaction.creditor?.fullName,
+            absenderVoll: transaction.debtor?.fullName,
+            ohneNutzer: ohneNutzer
         )
     }
 
@@ -744,7 +772,10 @@ enum MerchantResolver {
         absenderIban: String? = nil,
         empfaengerUltimate: String? = nil,
         empfaengerBic: String? = nil,
-        absenderBic: String? = nil
+        absenderBic: String? = nil,
+        empfaengerVoll: String? = nil,
+        absenderVoll: String? = nil,
+        ohneNutzer: Bool = false
     ) -> MerchantResolution {
         let payee = clean(empfaenger)
         let payer = clean(absender)
@@ -753,7 +784,7 @@ enum MerchantResolver {
         let payeeLower = payee?.lowercased() ?? ""
         let letztlich = ultimateAufloesung(empfaengerUltimate)
 
-        if let txID,
+        if !ohneNutzer, let txID,
            let overrideMerchant = overrideForTransaction(txID: txID, slotId: slotId) {
             return makeResolution(merchant: overrideMerchant, source: "tx_override", confidence: 1.0)
         }
@@ -768,18 +799,26 @@ enum MerchantResolver {
             return makeResolution(merchant: unknownMerchant, source: "pipeline_disabled_unknown", confidence: 0.1)
         }
 
-        if let userRule = firstMatchingEnabledUserRule(
+        if !ohneNutzer, let userRule = firstMatchingEnabledUserRule(
             empfaenger: payee,
             verwendungszweck: purpose,
             additionalInformation: additional,
             absender: payer,
-            endToEndId: endToEndId
+            endToEndId: endToEndId,
+            direction: direction,
+            empfaengerUltimate: empfaengerUltimate,
+            empfaengerVoll: empfaengerVoll,
+            absenderVoll: absenderVoll
         ) {
             return makeResolution(merchant: userRule.merchant, source: "user_rule", confidence: 0.99)
         }
 
         if isCashWithdrawal(payee: payeeLower, purpose: purpose, additionalInformation: additional) {
             return makeResolution(merchant: cashMerchant, source: "cash_pattern", confidence: 0.98)
+        }
+
+        if let name = nameAusVollem(empfaengerVoll ?? empfaenger) ?? nameAusVollem(absenderVoll ?? absender) {
+            return makeResolution(merchant: name, source: "voller_name", confidence: 0.92)
         }
 
         if payeeLower.contains("paypal") {
@@ -829,6 +868,9 @@ enum MerchantResolver {
             if let payee, !payee.isEmpty { gegenseite = payee; gegenseiteQuelle = "empfaenger"; gegenseiteIban = empfaengerIban; gegenseiteBic = empfaengerBic }
             else { gegenseite = payer; gegenseiteQuelle = "absender"; gegenseiteIban = absenderIban; gegenseiteBic = absenderBic }
         }
+
+        // Unzer ebenso; „XXX via Unzer" löst schon `nameAusVollem` auf.
+        if let letztlich, gegenseite?.lowercased().hasPrefix("unzer ") == true { return letztlich }
 
         // Stripe ist nur der Abwickler. Der eigentliche Händler steht im `ultimate` (eine
         // Kartenzahlung bei „SMASHCALY.DE") oder im Verwendungszweck (Auszahlungen für
@@ -909,6 +951,16 @@ enum MerchantResolver {
         }
 
         return makeResolution(merchant: unknownMerchant, source: "unknown", confidence: 0.1)
+    }
+
+    /// Was nur der ungekürzte Name verrät: „Vodafone GmbH otelo" ist Otelo, „Cinestar via
+    /// Unzer Luxembourg S.A." ist Cinestar (bei alten Buchungen gekürzt auf „Cinestar via"),
+    /// „CRV.Dornseifers Frisch/Burgermeeter …" ist der Laden vor der Adresse.
+    static func nameAusVollem(_ voll: String?) -> String? {
+        guard let voll = clean(voll) else { return nil }
+        if MerchantLogoService.wordContains(voll.lowercased(), "otelo") { return "Otelo" }
+        if let laden = firstCapture(in: voll, pattern: "^(.+?)\\s+via(?:\\s+unzer\\b.*)?$") { return kartenHaendlerName(laden) }
+        return voll.uppercased().hasPrefix("CRV.") ? kartenHaendlerName(voll).nilIfEmpty : nil
     }
 
     /// Der Händler hinter einer Stripe-Buchung, aus dem Verwendungszweck. `nil`, wenn
@@ -1054,7 +1106,11 @@ enum MerchantResolver {
         verwendungszweck: String?,
         additionalInformation: String?,
         absender: String?,
-        endToEndId: String? = nil
+        endToEndId: String? = nil,
+        direction: TransactionDirection = .unknown,
+        empfaengerUltimate: String? = nil,
+        empfaengerVoll: String? = nil,
+        absenderVoll: String? = nil
     ) -> MerchantUserRule? {
         let rules = userRules()
             .filter { $0.enabled }
@@ -1067,12 +1123,13 @@ enum MerchantResolver {
 
         guard !rules.isEmpty else { return nil }
 
-        let searchRaw = [empfaenger, absender, verwendungszweck, additionalInformation, endToEndId]
+        let searchRaw = [empfaenger, absender, empfaengerUltimate, verwendungszweck, additionalInformation, endToEndId]
             .compactMap(clean)
             .joined(separator: " ")
         let searchNormalized = normalizeForSearch(searchRaw)
-        let payeeRaw = empfaenger ?? ""
-        let payeeNormalized = normalizeForSearch(payeeRaw)
+        let gegenseiten = gegenseitenNamen(empfaenger: empfaenger, absender: absender, direction: direction,
+                                           empfaengerUltimate: empfaengerUltimate,
+                                           empfaengerVoll: empfaengerVoll, absenderVoll: absenderVoll)
         let purposeRaw = [verwendungszweck, additionalInformation].compactMap(clean).joined(separator: " ")
         let purposeNormalized = normalizeForSearch(purposeRaw)
         let endToEndRaw = endToEndId ?? ""
@@ -1086,8 +1143,10 @@ enum MerchantResolver {
                 targetRaw = searchRaw
                 targetNormalized = searchNormalized
             case .empfaenger:
-                targetRaw = payeeRaw
-                targetNormalized = payeeNormalized
+                if gegenseiten.contains(where: { ruleMatches(rule: rule, normalizedTarget: normalizeForSearch($0), rawTarget: $0) }) {
+                    return rule
+                }
+                continue
             case .verwendungszweck:
                 targetRaw = purposeRaw
                 targetNormalized = purposeNormalized
@@ -1102,6 +1161,30 @@ enum MerchantResolver {
         }
 
         return nil
+    }
+
+    /// Die Namen, an denen eine Regel auf den „Empfänger" trifft: die Gegenseite, gekürzt wie
+    /// gespeichert und voll. Ist sie nur der Abwickler und der Laden bekannt, zählt allein der
+    /// Laden. Sonst träfe eine Regel auf „Landesbank Hessen-Thüringen" jede Kartenzahlung.
+    static func gegenseitenNamen(empfaenger: String?, absender: String?, direction: TransactionDirection,
+                                 empfaengerUltimate: String? = nil, empfaengerVoll: String? = nil,
+                                 absenderVoll: String? = nil) -> [String] {
+        if let empfaenger = clean(empfaenger)?.lowercased(),
+           cardProcessorTokens.contains(where: empfaenger.contains) || empfaenger.contains("stripe") || empfaenger.hasPrefix("unzer "),
+           let laden = clean(empfaengerUltimate) {
+            return [laden, kartenHaendlerName(laden)]
+        }
+        let seiten = direction == .incoming ? [absender, absenderVoll, empfaenger] : [empfaenger, empfaengerVoll]
+        return seiten.compactMap(clean).map {
+            // „CRV.Laden/Adresse / Landesbank …": Der Abwickler steht hinter der Adresse.
+            $0.components(separatedBy: " / ")[0]
+        }
+    }
+
+    static func gegenseitenNamen(_ t: TransactionsResponse.Transaction) -> [String] {
+        gegenseitenNamen(empfaenger: t.creditor?.name, absender: t.debtor?.name,
+                         direction: .from(amount: t.amount?.amount), empfaengerUltimate: t.creditor?.ultimate,
+                         empfaengerVoll: t.creditor?.fullName, absenderVoll: t.debtor?.fullName)
     }
 
     private static func ruleMatches(rule: MerchantUserRule, normalizedTarget: String, rawTarget: String) -> Bool {
@@ -1135,7 +1218,10 @@ enum MerchantResolver {
     /// Rückschritt. Unterschieden wird daran, ob die Kürzung des vollen Namens wieder
     /// genau das ergibt, was die Auflösung geliefert hat.
     static func anzeigeName(fuer aufloesung: MerchantResolution, vollerName: String?) -> String {
-        guard let vollerName, !vollerName.isEmpty else { return aufloesung.effectiveMerchant }
+        guard let vollerName, !vollerName.isEmpty,
+              // Ein selbst vergebener Name bleibt, auch wenn er der Kürzung des vollen gleicht.
+              aufloesung.source != "tx_override", aufloesung.source != "user_rule"
+        else { return aufloesung.effectiveMerchant }
         let gekuerzt = cleanMerchantName(YaxiService.truncateName(vollerName) ?? "") ?? ""
         guard gekuerzt.caseInsensitiveCompare(aufloesung.effectiveMerchant) == .orderedSame else {
             return aufloesung.effectiveMerchant
@@ -1216,7 +1302,7 @@ enum MerchantResolver {
         // Namen, die der Nutzer selbst vergeben hat, bleiben, wie er sie geschrieben hat.
         let vomNutzer = source == "tx_override" || source == "user_rule"
         let cleaned = cleanMerchantName(vomNutzer ? merchant : ohneOrtUndFilialnummer(merchant)) ?? unknownMerchant
-        let canonical = canonicalMerchant(for: cleaned)
+        let canonical = vomNutzer ? cleaned : canonicalMerchant(for: cleaned)
         return MerchantResolution(
             effectiveMerchant: canonical,
             normalizedMerchant: normalizeForSearch(canonical),

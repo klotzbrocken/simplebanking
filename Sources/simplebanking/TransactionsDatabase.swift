@@ -517,6 +517,14 @@ enum TransactionsDatabase {
             try backfillMerchantColumns(db: db)
             try backfillCategoryColumn(db: db)
         }
+        migrator.registerMigration("v33_reihenfolge_der_bank") { db in
+            // Innerhalb eines Tages galt `updated_at`, und das ändert schon ein „gelesen".
+            // Jetzt gilt der Platz in der Antwort der Bank, wie auf dem iPhone.
+            try db.execute(sql: "ALTER TABLE transactions ADD COLUMN bank_order INTEGER")
+            // „Vodafone GmbH otelo", „XXX via Unzer" und „CRV.Laden/Adresse" neu benennen.
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
         return migrator
     }
 
@@ -738,7 +746,7 @@ enum TransactionsDatabase {
         }()
 
         try queue.write { db in
-            for record in records {
+            for (platz, record) in records.enumerated() {
                 try db.execute(
                     sql: """
                         INSERT INTO transactions (
@@ -746,8 +754,8 @@ enum TransactionsDatabase {
                             empfaenger, absender, iban, verwendungszweck, kategorie,
                             additional_information, effective_merchant, normalized_merchant,
                             merchant_source, merchant_confidence, search_text, raw_json, updated_at,
-                            slot_id, status, is_unread
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                            slot_id, status, bank_order, is_unread
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                         ON CONFLICT(tx_id, slot_id) DO UPDATE SET
                             end_to_end_id = excluded.end_to_end_id,
                             datum = excluded.datum,
@@ -768,6 +776,7 @@ enum TransactionsDatabase {
                             raw_json = excluded.raw_json,
                             updated_at = excluded.updated_at,
                             status = excluded.status,
+                            bank_order = excluded.bank_order,
                             user_note = user_note,
                             attachment_count = attachment_count,
                             is_unread = is_unread,
@@ -795,6 +804,7 @@ enum TransactionsDatabase {
                         record.updatedAt,
                         slotId,
                         record.status,
+                        platz,
                     ]
                 )
             }
@@ -915,7 +925,7 @@ enum TransactionsDatabase {
                 sql: """
                     SELECT * FROM transactions
                     WHERE slot_id = ? AND (datum >= ? OR buchungsdatum >= ?)
-                    ORDER BY buchungsdatum DESC, datum DESC, updated_at DESC
+                    ORDER BY buchungsdatum DESC, bank_order IS NULL, bank_order, rowid
                     """,
                 arguments: [slotId, cutoff, cutoff]
             )
@@ -949,13 +959,13 @@ enum TransactionsDatabase {
                     SELECT * FROM transactions
                     WHERE slot_id IN (\(placeholders))
                       AND (datum >= ? OR buchungsdatum >= ?)
-                    ORDER BY buchungsdatum DESC, datum DESC, updated_at DESC
+                    ORDER BY buchungsdatum DESC, bank_order IS NULL, bank_order, rowid
                     """, arguments: StatementArguments(args))
             } else {
                 records = try TransactionRecord.fetchAll(db, sql: """
                     SELECT * FROM transactions
                     WHERE (datum >= ? OR buchungsdatum >= ?)
-                    ORDER BY buchungsdatum DESC, datum DESC, updated_at DESC
+                    ORDER BY buchungsdatum DESC, bank_order IS NULL, bank_order, rowid
                     """, arguments: [cutoff, cutoff])
             }
             return records.compactMap { $0.toTransaction() }
@@ -974,7 +984,7 @@ enum TransactionsDatabase {
                     sql: """
                         SELECT * FROM transactions
                         WHERE slot_id = ?
-                        ORDER BY buchungsdatum DESC, datum DESC, updated_at DESC
+                        ORDER BY buchungsdatum DESC, bank_order IS NULL, bank_order, rowid
                         LIMIT ?
                         """,
                     arguments: [slotId, limit]
@@ -986,7 +996,7 @@ enum TransactionsDatabase {
                 sql: """
                     SELECT * FROM transactions
                     WHERE slot_id = ?
-                    ORDER BY buchungsdatum DESC, datum DESC, updated_at DESC
+                    ORDER BY buchungsdatum DESC, bank_order IS NULL, bank_order, rowid
                     """,
                 arguments: [slotId]
             )
@@ -1831,7 +1841,9 @@ enum TransactionsDatabase {
                 absenderIban: absenderIban,
                 empfaengerUltimate: ultimate,
                 empfaengerBic: creditor?["bic"] as? String,
-                absenderBic: debtor?["bic"] as? String
+                absenderBic: debtor?["bic"] as? String,
+                empfaengerVoll: creditor?["fullName"] as? String,
+                absenderVoll: debtor?["fullName"] as? String
             )
             if let slotId {
                 try db.execute(
@@ -1951,21 +1963,15 @@ enum TransactionsDatabase {
             let verwendungszweck: String? = row["verwendungszweck"]
             let additionalInformation: String? = row["additional_information"]
             let effectiveMerchant: String? = row["effective_merchant"]
-            let gegenseiteIban: String? = {
-                guard let roh: String = row["raw_json"],
-                      let daten = roh.data(using: .utf8),
-                      let objekt = try? JSONSerialization.jsonObject(with: daten) as? [String: Any]
-                else { return nil }
-                let seite = amount < 0 ? "creditor" : "debtor"
-                return (objekt[seite] as? [String: Any])?["iban"] as? String
+            let objekt: [String: Any]? = {
+                guard let roh: String = row["raw_json"], let daten = roh.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: daten) as? [String: Any]
             }()
+            let creditor = objekt?["creditor"] as? [String: Any]
+            let debtor = objekt?["debtor"] as? [String: Any]
+            let gegenseiteIban = (amount < 0 ? creditor : debtor)?["iban"] as? String
             let lastschrift = TransactionCategorizer.istLastschrift(
-                bankTransactionCode: {
-                    guard let roh: String = row["raw_json"], let d = roh.data(using: .utf8),
-                          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
-                    else { return nil }
-                    return o["bankTransactionCode"] as? String
-                }(),
+                bankTransactionCode: objekt?["bankTransactionCode"] as? String,
                 additionalInformation: additionalInformation)
 
             let category = TransactionCategorizer.category(
@@ -1978,7 +1984,11 @@ enum TransactionsDatabase {
                 additionalInformation: additionalInformation,
                 effectiveMerchant: effectiveMerchant,
                 gegenseiteIban: gegenseiteIban,
-                istLastschrift: lastschrift
+                istLastschrift: lastschrift,
+                empfaengerNamen: MerchantResolver.gegenseitenNamen(
+                    empfaenger: empfaenger, absender: absender, direction: amount < 0 ? .outgoing : .incoming,
+                    empfaengerUltimate: creditor?["ultimate"] as? String,
+                    empfaengerVoll: creditor?["fullName"] as? String, absenderVoll: debtor?["fullName"] as? String)
             )
 
             // UPDATE muss ebenfalls slot-scoped sein wenn slot_id existiert —

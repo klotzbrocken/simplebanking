@@ -38,7 +38,7 @@ enum BalanceWash {
         // die Fläche flach in ihrer eigenen Farbe (siehe Flyout/Umsatzliste-Cards).
         if dark {
             return (style.gradientBaseColor.opacity(0.20), style.gradientBaseColor.opacity(0.06),
-                    style.amountColor, Color(NSColor.secondaryLabelColor))
+                    Himmel.schrift(level) ?? style.amountColor, Color(NSColor.secondaryLabelColor))
         }
         switch level {
         case .deepOverdraft, .overdraft:
@@ -50,6 +50,73 @@ enum BalanceWash {
         case .unknown:
             return (Color(white: 0.96), Color(white: 0.93),
                     Color(NSColor.secondaryLabelColor), Color(NSColor.secondaryLabelColor))
+        }
+    }
+}
+
+// MARK: - Himmel
+
+/// Die Fläche hinter Umsatzliste und Flyout im Standard-Theme, einmal über das ganze
+/// Fenster: im Dunkeln der Verlauf der iPhone-App (gleiche Töne, gleiche Stufen), mit
+/// „Einfarbig" ein einziger Ton. Der helle Verlauf bleibt bei `BalanceWash`.
+struct Himmel: View {
+    static let einfarbigKey = "einfarbig"
+    /// Eintrag in der Theme-Auswahl, kein eigenes Theme: Er gilt innerhalb des Standards.
+    static let themeEintrag = "default-einfarbig"
+
+    let stufe: BalanceSignalLevel
+    let dunkel: Bool
+    let einfarbig: Bool
+
+    private static let grund = AppTheme.color(from: "171717", fallback: .black)
+
+    private static func ton(_ stufe: BalanceSignalLevel) -> NSColor? {
+        switch stufe {
+        case .good, .veryGood: AppTheme.color(from: "67B487", fallback: .systemGreen)
+        case .low, .medium: AppTheme.color(from: "D9A354", fallback: .systemOrange)
+        case .deepOverdraft, .overdraft: AppTheme.color(from: "D77979", fallback: .systemRed)
+        case .unknown: nil
+        }
+    }
+
+    static let eingang = Color(nsColor: AppTheme.color(from: "8FD3AB", fallback: .systemGreen))
+    static let ausgabe = Color(nsColor: AppTheme.color(from: "F0A5A5", fallback: .systemRed))
+
+    /// Im Dunkeln heller als die Fläche: Deren eigener Ton wäre darauf zu blass zum Lesen.
+    static func schrift(_ stufe: BalanceSignalLevel) -> Color? {
+        switch stufe {
+        case .good, .veryGood: eingang
+        case .low, .medium: Color(nsColor: AppTheme.color(from: "F0CB8A", fallback: .systemOrange))
+        case .deepOverdraft, .overdraft: ausgabe
+        case .unknown: nil
+        }
+    }
+
+    /// Der Ton am oberen Rand, für die Nase des Flyouts.
+    static func oben(_ stufe: BalanceSignalLevel, dunkel: Bool, einfarbig: Bool) -> NSColor {
+        guard dunkel else {
+            return NSColor(BalanceWash.colors(level: stufe, style: BalanceSignal.style(for: stufe), dark: false).bottom)
+        }
+        return ton(stufe).flatMap { grund.blended(withFraction: einfarbig ? 0.29 : 0.40, of: $0) } ?? grund
+    }
+
+    var body: some View {
+        if einfarbig || !dunkel {
+            Color(nsColor: Self.oben(stufe, dunkel: dunkel, einfarbig: true))
+        } else {
+            GeometryReader { g in
+                ZStack {
+                    Color(nsColor: Self.grund)
+                    if let ton = Self.ton(stufe).map(Color.init(nsColor:)) {
+                        LinearGradient(stops: [.init(color: ton.opacity(0.40), location: 0),
+                                               .init(color: ton.opacity(0.20), location: 0.48),
+                                               .init(color: ton.opacity(0.28), location: 1)],
+                                       startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))
+                        RadialGradient(colors: [ton.opacity(0.20), .clear],
+                                       center: UnitPoint(x: 0.78, y: 0.19), startRadius: 0, endRadius: g.size.width * 0.8)
+                    }
+                }
+            }
         }
     }
 }

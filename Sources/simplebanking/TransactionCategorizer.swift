@@ -349,7 +349,8 @@ enum TransactionCategorizer {
         additionalInformation: String?,
         effectiveMerchant: String?,
         gegenseiteIban: String? = nil,
-        istLastschrift: Bool = false
+        istLastschrift: Bool = false,
+        empfaengerNamen: [String]? = nil
     ) -> TransactionCategory {
         // Slot-scoped Override-Lookup (Composite-Key seit v19) — sonst leakt
         // activeSlot-Override auf gleichfingerprint Tx in anderen Slots.
@@ -360,7 +361,7 @@ enum TransactionCategorizer {
         if let ruleCategory = AssignmentRules.firstCategory(for: RuleInput(
             amount: amount, empfaenger: empfaenger, absender: absender,
             verwendungszweck: verwendungszweck, additionalInformation: additionalInformation,
-            endToEndId: nil, merchant: effectiveMerchant ?? ""
+            endToEndId: nil, merchant: effectiveMerchant ?? "", empfaengerNamen: empfaengerNamen
         )) {
             return ruleCategory
         }

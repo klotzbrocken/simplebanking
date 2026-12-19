@@ -7,9 +7,14 @@
 ### Neu
 
 - **Überweisungen auch normal statt in Echtzeit.** Im Überweisungsdialog steht jetzt die Auswahl „Ausführung“: „Automatisch“ versucht wie bisher Echtzeit und weicht sonst auf die normale Überweisung aus, „Nur Echtzeit“ bricht ab, wenn die Bank es nicht kann, „Normal“ versucht Echtzeit gar nicht erst. Die Wahl gilt je Überweisung. Schnell senden im Flyout läuft weiter automatisch.
+- **Theme „Default, einfarbig“.** Umsatzliste und Flyout tragen einen einzigen Ton nach dem Kontostand statt eines Verlaufs. Zu finden unter Einstellungen → Theme.
 
 ### Behoben
 
+- **Umbenennen trifft nur noch den gemeinten Laden.** Bei manchen Kartenzahlungen nennt die Bank als Empfänger nur den Abwickler, der Laden steht in einem zweiten Feld. Die Regel merkte sich den Abwickler, und damit hießen alle Kartenzahlungen so. Jetzt zählt der Laden, auch bei Kategorie-Regeln. Schon gespeicherte zu breite Regeln greifen bei diesen Buchungen nicht mehr. Selbst vergebene Namen bleiben, wie du sie schreibst.
+- **Der Dunkelmodus hat keine Kante mehr.** Der Verlauf läuft wie auf dem iPhone über das ganze Fenster, statt unter dem Kontostand abzubrechen. Beträge sind darauf heller.
+- **Die Umsatzliste behält die Reihenfolge der Bank.** Innerhalb eines Tages rutschten Buchungen um, sobald man eine las, markierte oder mit einer Notiz versah.
+- **Bessere Händlernamen.** „Vodafone GmbH otelo“ heißt Otelo, mit eigenem Logo. Bei „… via Unzer“ zählt die Firma davor. „CRV.“ und die Adresse hinter dem Schrägstrich fallen weg, aus „Dornseifers Frisch/…“ wird Dornseifer.
 - **„Fixkosten offen“ und „frei bis zum Gehalt“ rechnen wie auf dem iPhone.** Beide Apps nutzen jetzt dieselben Regeln und bestehen dieselben Rechenfälle. Dabei sind diese Fehler weg:
   - Nach der ersten Abbuchung zu einem neuen Preis fehlte der ganze Posten einen Zyklus lang, bei einer Mieterhöhung also die Miete.
   - Schob ein Wochenende eine Abbuchung hinter den Gehaltstag, fehlte die nächste.
