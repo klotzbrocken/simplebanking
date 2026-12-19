@@ -49,6 +49,39 @@
             Gültig für: simplebanking-20260726-100455.dmg (Build 20260726541).
         -->
         <item>
+            <title>2.5.2</title>
+            <pubDate>Sat, 19 Dec 2026 04:00:46 +0100</pubDate>
+            <sparkle:version>20261219861</sparkle:version>
+            <sparkle:shortVersionString>2.5.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:informationalUpdate>
+                <sparkle:belowVersion>20260725535</sparkle:belowVersion>
+            </sparkle:informationalUpdate>
+            <enclosure url="https://github.com/klotzbrocken/simplebanking/releases/download/v2.5.2/simplebanking-2.5.2.dmg" length="37529629" type="application/octet-stream" sparkle:edSignature="au+kGslcs9fmFuitDree4xgEUzmGtL5s/4KuzPrT8LCFSRHeJvk/ePAP6e1IwrAdlFEEFxXKKPzNvxHChsucDA=="/>
+            <link>https://github.com/klotzbrocken/simplebanking/releases/latest</link>
+            <description><![CDATA[
+                <h2>simplebanking 2.5.2</h2>
+                <h3>Neu</h3>
+                <ul>
+                    <li><strong>&#220;berweisungen auch normal statt in Echtzeit.</strong> Im &#220;berweisungsdialog w&#228;hlst du unter &#8222;Ausf&#252;hrung&#8220; zwischen &#8222;Automatisch&#8220;, &#8222;Nur Echtzeit&#8220; und &#8222;Normal&#8220;.</li>
+                    <li><strong>Theme &#8222;Default, einfarbig&#8220;.</strong> Umsatzliste und Flyout in einem einzigen Ton statt mit Verlauf. Zu finden unter Einstellungen &#8594; Theme.</li>
+                    <li><strong>Neues App-Icon.</strong></li>
+                </ul>
+                <h3>Behoben</h3>
+                <ul>
+                    <li><strong>&#220;berweisungen funktionieren auch nach dem 31.12.2026.</strong> An dem Tag l&#228;uft der Zugang ab, &#252;ber den simplesend in &#228;lteren Versionen &#220;berweisungen sendet. 2.5.2 bringt einen neuen mit. Wer simplesend nutzt, sollte vorher aktualisieren. Salden und Ums&#228;tze sind nicht betroffen.</li>
+                    <li><strong>Ein falsches Passwort geht nur noch einmal an die Bank.</strong> Bisher konnte ein Tippfehler mehrere Versuche bis zur Sperre verbrauchen. Der automatische Abruf pausiert jetzt f&#252;r dieses Konto, bis du neue Zugangsdaten hinterlegst oder selbst aktualisierst.</li>
+                    <li><strong>&#8222;Fixkosten offen&#8220; und &#8222;frei bis zum Gehalt&#8220; rechnen genauer.</strong> Neue Preise, verschobene Abbuchungen, Vertr&#228;ge am Monatsletzten und Vorgemerktes werden richtig gez&#228;hlt. Deine Zahlen k&#246;nnen sich dadurch &#228;ndern.</li>
+                    <li><strong>Umbenennen trifft nur noch den gemeinten Laden.</strong> Bisher konnte eine Regel alle Zahlungen desselben Kartenabwicklers umbenennen.</li>
+                    <li><strong>Nach dem Demo-Modus sind die eigenen Konten wieder da.</strong> Wer betroffen ist, bekommt sie beim ersten Start zur&#252;ck. Zugangsdaten und Ums&#228;tze waren nie weg.</li>
+                    <li><strong>Ein Konto ohne Zugangsdaten sperrt nicht mehr aus.</strong> Die App meldete &#8222;Falsches Passwort&#8220;, obwohl es stimmte.</li>
+                    <li><strong>Erstattungen z&#228;hlen nicht mehr als Einkommen.</strong> Eine Amazon-Retoure bekommt die Kategorie des H&#228;ndlers. Das gilt f&#252;r neue Buchungen.</li>
+                    <li><strong>Umsatzliste und H&#228;ndlernamen.</strong> Buchungen behalten die Reihenfolge der Bank, und mehr H&#228;ndler werden richtig erkannt.</li>
+                    <li><strong>Darstellung.</strong> Der Dunkelmodus hat keine Kante mehr, und simplesend w&#228;chst bei der Empf&#228;ngersuche nicht mehr.</li>
+                </ul>
+            ]]></description>
+        </item>
+        <item>
             <title>2.5.1</title>
             <pubDate>Tue, 15 Dec 2026 04:13:49 +0100</pubDate>
             <sparkle:version>20261215853</sparkle:version>
