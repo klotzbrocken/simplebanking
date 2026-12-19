@@ -14,7 +14,7 @@ import SwiftUI
 struct BalanceSubtitleSwitch: View {
     let balance: Double?
     let leftToPayAmount: Double?
-    /// Offene Posten unter „Sparen". „Fixkosten offen" zeigt sie nicht, „Verfügbar" und
+    /// Offene Posten unter „Sparen" und Vorgemerktes. „Fixkosten offen" zeigt sie nicht, „Verfügbar" und
     /// das Tagesbudget ziehen sie ab: Das Geld geht vor dem Gehalt vom Konto.
     var offeneSparen: Double = 0
     let salaryDay: Int
