@@ -46,6 +46,7 @@ private struct TransactionsPanelView: View {
     // Konfetti komplett raus in v1.5.0 — nur Ripple bleibt als Income-Effekt.
     @AppStorage(MerchantResolver.pipelineEnabledKey) private var effectiveMerchantPipelineEnabled: Bool = true
     @AppStorage(ThemeManager.storageKey) private var themeId: String = ThemeManager.defaultThemeID
+    @AppStorage(Himmel.einfarbigKey) private var einfarbig: Bool = false
     // Ab Werk an: Die Kategorie steht seit 2.2.0 als farbige Kapsel in der Zeile und
     // ist der Grund, aus dem überhaupt kategorisiert wird. Ausgeschaltet war sie der
     // Zustand, in dem niemand sie je zu sehen bekam.
@@ -330,7 +331,18 @@ private struct TransactionsPanelView: View {
         )
     }
 
+    /// Liegt der Himmel unter dem ganzen Fenster, bleiben Karte, Titelleiste und Liste
+    /// durchsichtig. Sonst entsteht an der Unterkante der Karte eine harte Kante.
+    private var himmelStufe: BalanceSignalLevel? {
+        guard isDefaultTheme, !roundupView.isActive, !receiptActive,
+              einfarbig || activeColorScheme == .dark else { return nil }
+        guard !vm.isUnifiedMode else { return .unknown }
+        return BalanceSignal.classify(balance: AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance),
+                                      thresholds: normalizedBalanceThresholds)
+    }
+
     private var activePanelBg: Color {
+        if himmelStufe != nil { return .clear }
         // Bei aktivem Theme bleibt die Theme-Fläche auch im Sparmodus erhalten — das
         // Mint-Grün des Aufrunden-Views würde jede Theme-Farbwelt sprengen.
         if roundupView.isActive { return themed ? .themedSurfaceOrClear : .roundupPanelBackground }
@@ -786,8 +798,8 @@ private struct TransactionsPanelView: View {
         .background(
             LinearGradient(
                 stops: [
-                    .init(color: uWash.top, location: 0.0),
-                    .init(color: uWash.bottom, location: 0.52),
+                    .init(color: himmelStufe == nil ? uWash.top : .clear, location: 0.0),
+                    .init(color: himmelStufe == nil ? uWash.bottom : .clear, location: 0.52),
                     .init(color: activePanelBg, location: 1.0)
                 ],
                 startPoint: .top, endPoint: .bottom
@@ -806,8 +818,8 @@ private struct TransactionsPanelView: View {
         let wash = BalanceWash.colors(level: level, style: style, dark: dark)
         // Aktives Theme (nicht Default): Money-Heat AUS → flache Theme-Fläche + Ink + Font.
         let themed = !isDefaultTheme
-        let fillTop:    Color = themed ? .themedSurfaceOrClear : wash.top
-        let fillMid:    Color = themed ? .themedSurfaceOrClear : wash.bottom
+        let fillTop:    Color = themed ? .themedSurfaceOrClear : himmelStufe == nil ? wash.top : .clear
+        let fillMid:    Color = themed ? .themedSurfaceOrClear : himmelStufe == nil ? wash.bottom : .clear
         // Negativer Saldo trägt auch im Theme die Warnfarbe (BTX-Rot) — Blau würde
         // die wichtigste Information der Karte verschlucken.
         let balanceColor: Color = themed
@@ -1400,8 +1412,9 @@ private struct TransactionsPanelView: View {
         let v = amountDouble(t)
         // Nur im Lo-Fi-Modus (BTX) tragen die Theme-Farben die Zeilenbeträge —
         // Farb-Themes (Game Boy/Sunrise) behalten die Default-Tokens wie zuvor.
-        if v < 0 { return themed ? .themedExpense : .expenseRed }
-        if v > 0 { return themed ? .themedIncome : .incomeGreen }
+        let hell = himmelStufe != nil && activeColorScheme == .dark
+        if v < 0 { return themed ? .themedExpense : hell ? Himmel.ausgabe : .expenseRed }
+        if v > 0 { return themed ? .themedIncome : hell ? Himmel.eingang : .incomeGreen }
         return themed ? Color.themedInk.opacity(0.5) : Color(NSColor.tertiaryLabelColor)
     }
 
@@ -1643,7 +1656,7 @@ private struct TransactionsPanelView: View {
     /// beginnt. Themes zeichnen dort ihre flache Fläche, Aufrunden und Belegkarten
     /// tragen keinen Wash.
     private var titelleistenWash: Color {
-        guard !roundupView.isActive, !receiptActive else { return .clear }
+        guard !roundupView.isActive, !receiptActive, himmelStufe == nil else { return .clear }
         if themed { return .themedSurfaceOrClear }
         let parsed = AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance)
         let level = BalanceSignal.classify(balance: parsed, thresholds: normalizedBalanceThresholds)
@@ -3221,7 +3234,15 @@ private struct TransactionsPanelView: View {
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(activePanelBg)
+        .background {
+            ZStack {
+                if let himmelStufe {
+                    Himmel(stufe: himmelStufe, dunkel: activeColorScheme == .dark, einfarbig: einfarbig)
+                }
+                activePanelBg
+            }
+            .ignoresSafeArea()
+        }
         .overlay(alignment: .topLeading) {
             // Mit Seitenleiste entfällt der Streifen: Er trägt die Farbe des aktiven
             // Kontos und säße an der Außenkante der Leiste, also neben einer Liste, in

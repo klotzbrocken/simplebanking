@@ -236,6 +236,14 @@ struct SettingsView: View {
     @AppStorage(AppLogger.enabledKey) private var appLoggingEnabled: Bool = false
     @AppStorage(AppLanguage.storageKey) private var appLanguage: String = AppLanguage.system.rawValue
     @AppStorage(ThemeManager.storageKey) private var themeId: String = ThemeManager.defaultThemeID
+    @AppStorage(Himmel.einfarbigKey) private var einfarbig: Bool = false
+    private var themeAuswahl: Binding<String> {
+        Binding(get: { einfarbig && themeId == ThemeManager.defaultThemeID ? Himmel.themeEintrag : themeId },
+                set: { neu in
+                    einfarbig = neu == Himmel.themeEintrag
+                    themeId = einfarbig ? ThemeManager.defaultThemeID : neu
+                })
+    }
     
     // Greenring + MMI
     @AppStorage("greenZoneIncludeOtherIncome") private var greenZoneIncludeOtherIncome: Bool = false
@@ -2676,9 +2684,12 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                     }
                     Spacer()
-                    Picker("", selection: $themeId) {
+                    Picker("", selection: themeAuswahl) {
                         ForEach(availableThemes, id: \.id) { theme in
                             Text(theme.name).tag(theme.id)
+                            if theme.isDefault {
+                                Text(t("\(theme.name), einfarbig", "\(theme.name), plain")).tag(Himmel.themeEintrag)
+                            }
                         }
                     }
                     .pickerStyle(MenuPickerStyle())

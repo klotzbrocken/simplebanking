@@ -461,13 +461,7 @@ struct TransactionDetailView: View {
             return
         }
 
-        let remittance = (transaction.remittanceInformation ?? []).joined(separator: " ")
-        if let matchingRule = MerchantResolver.firstMatchingRule(
-            empfaenger: transaction.creditor?.name,
-            absender: transaction.debtor?.name,
-            verwendungszweck: remittance,
-            additionalInformation: transaction.additionalInformation
-        ), MerchantResolver.removeRule(id: matchingRule.id) {
+        if let matchingRule = MerchantResolver.firstMatchingRule(transaction), MerchantResolver.removeRule(id: matchingRule.id) {
             applyMerchantChange(successMessage: "Kein Einzel-Override gefunden, aber passende Regel wurde entfernt.")
             return
         }
