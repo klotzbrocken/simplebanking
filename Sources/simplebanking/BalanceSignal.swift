@@ -374,7 +374,7 @@ enum BalanceSignal {
                 amountColor: burgundy,
                 statusColor: burgundy,
                 gradientBaseColor: burgundy,
-                statusTextDE: "Tief im Dispo",
+                statusTextDE: "Stark im Minus",
                 statusTextEN: "Deep overdraft"
             )
         case .overdraft:
@@ -414,8 +414,8 @@ enum BalanceSignal {
                 amountColor: emerald,
                 statusColor: emerald,
                 gradientBaseColor: emerald,
-                statusTextDE: "Sehr wohlhabend",
-                statusTextEN: "Very wealthy"
+                statusTextDE: "Großes Polster",
+                statusTextEN: "Large buffer"
             )
         case .unknown:
             return BalanceSignalStyle(

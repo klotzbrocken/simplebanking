@@ -1974,7 +1974,7 @@ struct SettingsView: View {
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            // Tief im Dispo ab (Burgund)
+                            // Stark im Minus ab (Burgund)
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 HStack(spacing: 6) {
                                     TextField("-1000", value: Binding(
@@ -1989,7 +1989,7 @@ struct SettingsView: View {
                                         .frame(width: 16, alignment: .leading)
                                 }
                                 .frame(width: 185)
-                                Text(t("Tief im Dispo ab", "Deep overdraft below"))
+                                Text(t("Stark im Minus ab", "Deep overdraft below"))
                                     .font(ThemeFonts.body(size: 12)).foregroundColor(.secondary)
                             }
 
@@ -2054,7 +2054,7 @@ struct SettingsView: View {
                                 }
                             }
 
-                            // Sehr wohlhabend ab (Smaragd)
+                            // Großes Polster ab (Smaragd)
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 HStack(spacing: 6) {
                                     TextField("5000", value: Binding(
@@ -2070,7 +2070,7 @@ struct SettingsView: View {
                                         .frame(width: 16, alignment: .leading)
                                 }
                                 .frame(width: 185)
-                                Text(t("Sehr wohlhabend ab", "Very wealthy from"))
+                                Text(t("Großes Polster ab", "Large buffer from"))
                                     .font(ThemeFonts.body(size: 12)).foregroundColor(.secondary)
                             }
 

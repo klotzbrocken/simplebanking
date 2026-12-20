@@ -38,12 +38,12 @@ public struct WidgetSchnappschuss: Codable, Equatable, Sendable {
         /// Dieselben Worte wie im Flyout (`BalanceSignal.style`).
         public var text: String {
             switch self {
-            case .tief: "Tief im Dispo"
+            case .tief: "Stark im Minus"
             case .dispo: "Konto überzogen"
             case .niedrig: "Niedriger Stand"
             case .mittel: "Mittlerer Stand"
             case .gut: "Gutes Polster"
-            case .sehrGut: "Sehr wohlhabend"
+            case .sehrGut: "Großes Polster"
             }
         }
     }
