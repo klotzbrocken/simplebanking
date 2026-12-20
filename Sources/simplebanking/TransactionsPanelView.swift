@@ -1438,15 +1438,9 @@ private struct TransactionsPanelView: View {
     }
     
     private func recipientName(_ t: TransactionsResponse.Transaction) -> String {
+        if let eigener = Haendlernamen.name(t) { return eigener }
         if effectiveMerchantPipelineEnabled {
-            let aufloesung = MerchantResolver.resolve(transaction: t)
-            // Der volle Name der Gegenseite, sofern die Bank ihn geliefert hat. Bei
-            // Buchungen von vor dem 29.08.2026 fehlt er — dann bleibt es beim gekürzten.
-            let istEingang = amountDouble(t) >= 0
-            let voll = istEingang ? (t.debtor?.fullName ?? t.creditor?.fullName)
-                                  : (t.creditor?.fullName ?? t.debtor?.fullName)
-            let name = MerchantResolver.anzeigeName(fuer: aufloesung, vollerName: voll)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = MerchantResolver.anzeigeName(t).trimmingCharacters(in: .whitespacesAndNewlines)
             // Kein zweiter Wortschnitt: Genau er machte den vollen Namen wieder zunichte.
             // Zu lange Namen kürzt die Zeile selbst mit „…", und dort ist es sichtbar.
             if !name.isEmpty { return name }
@@ -3277,6 +3271,9 @@ private struct TransactionsPanelView: View {
     /// Haupt-`body`-Kette kurz genug für den Compiler).
     private var notificationObservers: some View {
         Color.clear
+            .onReceive(NotificationCenter.default.publisher(for: .haendlernamenGeaendert)) { _ in
+                vm.haendlernamenGeaendert()
+            }
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MerchantRulesChanged"))) { _ in
                 vm.objectWillChange.send()
             }

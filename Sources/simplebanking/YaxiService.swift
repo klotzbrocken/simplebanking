@@ -2709,7 +2709,8 @@ enum YaxiService {
                 transactionId: tx.transactionID,
                 // Die Identität eines Abos, die eine Preiserhöhung überlebt.
                 mandateId: tx.mandateID,
-                creditorId: tx.creditorID
+                creditorId: tx.creditorID,
+                reversal: tx.reversal
             )
         }
 

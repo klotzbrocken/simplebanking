@@ -526,6 +526,7 @@ enum BackupArchive {
             }
             try db.daten.write(to: ziel, options: [.atomic])
             buchungen = db.buchungen
+            Haendlernamen.verwerfen()
         }
 
         // Belege und Entwürfe — mit den Unterordnern, die im Pfad stecken.

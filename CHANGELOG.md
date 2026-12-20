@@ -8,6 +8,7 @@
 - **Echtzeit ist ein Schalter.** An versucht Echtzeit und weicht auf die normale Überweisung aus, wenn die Bank es nicht kann. Aus sendet normal. Die Wahl „Nur Echtzeit“ entfällt.
 - **Die Empfängersuche zeigt Bank und volle IBAN,** damit sich mehrere Konten derselben Person unterscheiden lassen.
 - **Zwei Stufen beim Kontostand heißen jetzt wie auf dem iPhone:** „Stark im Minus“ statt „Tief im Dispo“ und „Großes Polster“ statt „Sehr wohlhabend“, auch im Widget.
+- **Händlernamen selbst ändern.** Bei Kartenzahlungen steht in den Buchungsdetails ein Stift neben dem Namen. Der neue Name gilt für diese Buchung oder, auf Wunsch, für alle passenden Kartenzahlungen des Kontos. Vorher steht da, wie viele Buchungen es betrifft. Die Suche findet den neuen und den alten Namen, Kategorien, Abos und Fixkosten bleiben unverändert.
 
 ### Behoben
 

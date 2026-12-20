@@ -79,6 +79,9 @@ struct TransactionDetailView: View {
     @State private var isLogoDropTargeted: Bool = false
     @State private var isSavingsBookmarked: Bool = false
     @State private var displayedMerchantInput: String = ""
+    /// `nil`: keine Kartenzahlung, also kein Stift.
+    @State private var haendlerlage: Haendlernamen.Lage?
+    @State private var zeigtHaendlerEditor = false
     @State private var rulePatternInput: String = ""
     @State private var rulePatternScope: MerchantUserRule.MatchScope = .verwendungszweck
     @State private var merchantEditStatus: String = ""
@@ -146,10 +149,9 @@ struct TransactionDetailView: View {
     }
 
     private var counterpartyName: String {
+        if let eigener = Haendlernamen.name(transaction) { return eigener }
         if effectiveMerchantPipelineEnabled {
-            let aufloesung = MerchantResolver.resolve(transaction: transaction)
-            let voll = transaction.creditor?.fullName ?? transaction.debtor?.fullName
-            let merchant = MerchantResolver.anzeigeName(fuer: aufloesung, vollerName: voll)
+            let merchant = MerchantResolver.anzeigeName(transaction)
             if !merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return merchant
             }
@@ -173,6 +175,9 @@ struct TransactionDetailView: View {
     private var txSlotId: String {
         transaction.slotId ?? TransactionsDatabase.activeSlotId
     }
+
+    /// Demo-Daten sind erfunden, dort gibt es nichts zu merken.
+    private func haendlerlageLesen() { haendlerlage = bankId == "primary" ? Haendlernamen.lage(transaction) : nil }
 
     private var empfaengerText: String {
         [transaction.creditor?.name, transaction.debtor?.name]
@@ -346,6 +351,7 @@ struct TransactionDetailView: View {
                 let refreshedMerchant = MerchantResolver.resolve(transaction: transaction).effectiveMerchant
                 await MainActor.run {
                     displayedMerchantInput = refreshedMerchant
+                    haendlerlageLesen()
                     merchantEditStatus = successMessage
                     isApplyingMerchantChange = false
                 }
@@ -692,10 +698,18 @@ struct TransactionDetailView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         // 1) Begünstigter/Zahlungspflichtiger (komplett)
                         // Bei Ausgabe: creditor ist Empfänger, bei Eingang: debtor ist Absender
-                        DetailRow(
-                            label: isOutgoing ? "Begünstigter" : "Zahlungspflichtiger",
-                            value: counterpartyName
-                        )
+                        HStack(alignment: .top) {
+                            DetailRow(
+                                label: isOutgoing ? "Begünstigter" : "Zahlungspflichtiger",
+                                value: haendlerlage?.name ?? counterpartyName
+                            )
+                            if haendlerlage != nil {
+                                Spacer()
+                                Button("Händlernamen ändern", systemImage: "pencil") { zeigtHaendlerEditor = true }
+                                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                    .help("Händlernamen ändern")
+                            }
+                        }
                         
                         Divider()
                         
@@ -887,7 +901,7 @@ struct TransactionDetailView: View {
                     )
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Angezeigter Empfänger")
+                        Text(haendlerlage == nil ? "Angezeigter Empfänger" : "Regel für alle Konten")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
 
@@ -910,10 +924,13 @@ struct TransactionDetailView: View {
                         }
 
                         HStack(spacing: 8) {
-                            Button("Nur diese Buchung korrigieren") {
-                                saveSingleOverride()
+                            // Bei Kartenzahlungen macht das der Stift, ohne Kategorie und Abos zu berühren.
+                            if haendlerlage == nil {
+                                Button("Nur diese Buchung korrigieren") {
+                                    saveSingleOverride()
+                                }
+                                .buttonStyle(.borderedProminent)
                             }
-                            .buttonStyle(.borderedProminent)
 
                             Button("Als Regel speichern") {
                                 saveRule()
@@ -1124,6 +1141,7 @@ struct TransactionDetailView: View {
             localReminderId = reminderId
             isSavingsBookmarked = SavingsBookmarks.isBookmarked(transaction)
             displayedMerchantInput = counterpartyName
+            haendlerlageLesen()
             // Muster UND Bereich vorbelegen. Nur das Muster zu setzen half nicht: Der
             // Bereich stand fest auf „Verwendungszweck", während der Rückfall den
             // Empfängernamen vorschlägt — die Regel hätte nie getroffen.
@@ -1133,6 +1151,9 @@ struct TransactionDetailView: View {
             initializeCategorySelectionIfNeeded()
             noteText = initialUserNote ?? ""
             loadAttachments()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .haendlernamenGeaendert)) { _ in
+            haendlerlageLesen()
         }
         .onChange(of: selectedCategory) { newCategory in
             guard categorySelectionReady else { return }
@@ -1152,6 +1173,14 @@ struct TransactionDetailView: View {
                 },
                 onCancel: { showReminderPicker = false }
             )
+        }
+        .sheet(isPresented: $zeigtHaendlerEditor) {
+            if let haendlerlage {
+                HaendlerEditor(buchung: transaction, konto: txSlotId,
+                               kontoTitel: MultibankingStore.shared.slots.first { $0.id == txSlotId }
+                                   .map { $0.nickname?.nilIfEmpty ?? $0.displayName } ?? "Dieses Konto",
+                               lage: haendlerlage)
+            }
         }
         .sheet(isPresented: $showRulesManager) {
             RulesManagerView(transactions: [transaction])

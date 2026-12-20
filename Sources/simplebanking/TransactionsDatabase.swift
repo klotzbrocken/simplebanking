@@ -525,6 +525,17 @@ enum TransactionsDatabase {
             try backfillMerchantColumns(db: db)
             try backfillCategoryColumn(db: db)
         }
+        migrator.registerMigration("v34_haendlernamen") { db in
+            // Selbst vergebene Namen, nur für Anzeige und Suche. Einzeln an der Buchung,
+            // gemerkt je Konto (`MerchantMemory` als JSON).
+            try db.execute(sql: "ALTER TABLE transactions ADD COLUMN own_name TEXT")
+            try db.execute(sql: """
+                CREATE TABLE merchant_names (
+                    slot_id TEXT PRIMARY KEY NOT NULL,
+                    content BLOB NOT NULL
+                )
+                """)
+        }
         return migrator
     }
 
@@ -824,6 +835,8 @@ enum TransactionsDatabase {
                 try Self.purgeStalePending(db, slotId: slotId, olderThan: now, ab: purgeAb)
             }
         }
+        // Neue Zeilen können eine Buchung ununterscheidbar machen.
+        Haendlernamen.verwerfen()
 
         // Roundup-Hook: nach commit, separat geschrieben (RoundupStore öffnet eigene
         // queue.write — kein nested transaction). Nur newly-booked EUR-Ausgaben:
@@ -1536,7 +1549,9 @@ enum TransactionsDatabase {
                     arguments: [slotId])
             }
             try db.execute(sql: "DELETE FROM transactions WHERE slot_id = ?", arguments: [slotId])
+            try db.execute(sql: "DELETE FROM merchant_names WHERE slot_id = ?", arguments: [slotId])
         }
+        Haendlernamen.verwerfen()
         // v22 Roundup-Tabellen haben bewusst keine FK zu `transactions` — sie müssen
         // beim Entfernen eines Kontos separat bereinigt werden, sonst bleiben
         // Aufrundungsbeträge + Slot-ID im lokalen Cache zurück.
@@ -1576,6 +1591,7 @@ enum TransactionsDatabase {
     }
 
     static func deleteDatabaseFileIfExists(bankId: String = "primary") throws {
+        defer { Haendlernamen.verwerfen() }
         let fileManager = FileManager.default
         let url = try databaseURL(bankId: bankId)
         let sidecars = [
@@ -1675,7 +1691,7 @@ enum TransactionsDatabase {
                    AND buchungsdatum = ? AND betrag = ?
                    AND json_extract(raw_json, '$.accountServicerReference') = ?
                    AND COALESCE(user_note, '') = '' AND COALESCE(attachment_count, 0) = 0
-                   AND COALESCE(is_flagged, 0) = 0
+                   AND COALESCE(is_flagged, 0) = 0 AND own_name IS NULL
                 """, arguments: [record.datum, slotId, record.buchungsdatum, record.betrag, ref])
             for txID in kandidaten where !imAbruf.contains(txID) {
                 try db.execute(sql: "DELETE FROM transactions WHERE slot_id = ? AND tx_id = ?",

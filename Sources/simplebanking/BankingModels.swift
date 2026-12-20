@@ -122,6 +122,8 @@ struct TransactionsResponse: Codable, Sendable {
         /// `nil` bei Buchungen, die vor Einführung des Feldes gespeichert wurden.
         var mandateId: String? = nil
         var creditorId: String? = nil
+        /// Storno. `nil` bei Buchungen, die vor Einführung des Feldes gespeichert wurden.
+        var reversal: Bool? = nil
         var category: String? = nil         // Local category label (e.g. "Essen & Alltag")
         var slotId: String? = nil           // Unified inbox: which bank slot this transaction belongs to
 
@@ -144,7 +146,7 @@ struct TransactionsResponse: Codable, Sendable {
             case bookingDate, valueDate, status, endToEndId, amount, creditor, debtor
             case remittanceInformation, additionalInformation, purposeCode
             case bankTransactionCode, accountServicerReference, entryReference, transactionId
-            case mandateId, creditorId
+            case mandateId, creditorId, reversal
             case category, slotId
         }
     }

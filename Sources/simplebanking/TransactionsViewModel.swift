@@ -101,6 +101,13 @@ final class TransactionsViewModel: ObservableObject {
             }
         }
     }
+
+    /// Nach einem selbst vergebenen Händlernamen: Liste neu zeichnen, Suche neu aufbauen.
+    func haendlernamenGeaendert() {
+        objectWillChange.send()
+        scheduleIndexRebuild()
+    }
+
     private var subscriptionTxIDs: Set<String> = []
     @Published var page: Int = 0
     @Published var query: String = "" {
@@ -250,7 +257,10 @@ final class TransactionsViewModel: ObservableObject {
             clean(transaction.amount?.amount),
             clean(transaction.amount?.currency),
             clean(resolvedMerchant),
+            clean(Haendlernamen.name(transaction)),
             clean(transaction.creditor?.name),
+            clean(transaction.creditor?.fullName),
+            clean(transaction.creditor?.ultimate),
             clean(transaction.creditor?.iban),
             clean(transaction.creditor?.bic),
             clean(transaction.debtor?.name),

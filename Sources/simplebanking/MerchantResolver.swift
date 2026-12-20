@@ -1229,6 +1229,14 @@ enum MerchantResolver {
         return cleanMerchantName(vollerName) ?? aufloesung.effectiveMerchant
     }
 
+    /// Der Anzeigename der App, ohne das, was du selbst vergeben hast (`Haendlernamen`).
+    /// Der volle Name fehlt bei Buchungen von vor dem 29.08.2026, dann bleibt es beim gekürzten.
+    static func anzeigeName(_ t: TransactionsResponse.Transaction) -> String {
+        anzeigeName(fuer: resolve(transaction: t),
+                    vollerName: t.parsedAmount < 0 ? (t.creditor?.fullName ?? t.debtor?.fullName)
+                                                   : (t.debtor?.fullName ?? t.creditor?.fullName))
+    }
+
     /// Der Laden hinter dem Mittler, falls die Bank ihn mitliefert.
     ///
     /// Greift **nach** den Textparsern (`paypal_purpose`, `klarna_purpose`,
