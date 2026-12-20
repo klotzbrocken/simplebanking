@@ -2517,8 +2517,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             onTransferSucceeded: onTransferSucceeded
         )
 
-        // So groß wie die schmale Umsatzliste, samt Titelleiste.
-        let groesse = NSSize(width: 348, height: TransactionsPanel.panelHeight)
+        // So breit wie die schmale Umsatzliste und so hoch wie ihr Fenster gerade ist.
+        // `panelHeight` ist nur ihr Inhalt, die Titelleiste kommt dort noch dazu.
+        let groesse = NSSize(width: TransactionsPanel.narrowWidth,
+                             height: txPanel?.frame.height ?? TransactionsPanel.panelHeight)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: groesse),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -2730,7 +2732,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let txFrame = tx.frame
         let gap: CGFloat = 8
         let myWidth = window.frame.width
-        // Oben bündig: Das Umsatzfenster kann höher gezogen sein.
         let originY = txFrame.maxY - window.frame.height
 
         // Den Bildschirm wählen, auf dem das Umsatzfenster liegt — wichtig

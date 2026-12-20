@@ -16,7 +16,7 @@ import enum RoutexModels.PaymentProduct
 //  4. Keine Schritte/Wizard. Bestätigung nur als finaler Sicherheitsschritt
 //     im Footer (idle → confirm → sent).
 //
-// Aussehen seit 2.5.3: 348 × 620 wie die schmale Umsatzliste, „Ausführung" eingeklappt.
+// Aussehen seit 2.5.3: so groß wie die schmale Umsatzliste, „Ausführung" eingeklappt.
 //
 // Public API unverändert (`requestMasterPassword`, `onClose`).
 //
