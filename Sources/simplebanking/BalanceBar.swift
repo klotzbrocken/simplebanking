@@ -2517,20 +2517,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             onTransferSucceeded: onTransferSucceeded
         )
 
-        // NSPanel mit identischem Chrome wie das TransactionsPanel — damit
-        // beide Fenster nebeneinander dieselbe Höhe + Titelbar-Optik haben.
-        // Title-Visibility hidden + transparent + unifiedCompact-Toolbar
-        // matched die Chrome-Höhe.
+        // So groß wie die schmale Umsatzliste, samt Titelleiste.
+        let groesse = NSSize(width: 348, height: TransactionsPanel.panelHeight)
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(origin: .zero, size: groesse),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         panel.title = L10n.t("simplesend", "simplesend")
-        // Title sichtbar lassen — User wollte den Header in die Titlebar,
-        // nicht doppelt im Content.
-        panel.titleVisibility = .visible
+        // macOS stellt den Titel links neben die Ampel; hier steht er mittig (unten).
+        panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.backgroundColor = NSColor(name: nil) { appearance in
             let theme = ThemeManager.shared.currentTheme
@@ -2547,52 +2544,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // `NSApp.activate` nach vorn holen.
         panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
-        if #available(macOS 11.0, *) {
-            panel.toolbarStyle = .unifiedCompact
-        }
         panel.collectionBehavior = [.fullScreenNone, .managed]
-
-        // Leere NSToolbar anhängen — sorgt dafür dass die Chrome-Höhe exakt
-        // dem TransactionsPanel matched (unifiedCompact braucht eine Toolbar
-        // um seine kompakte Höhe zu rendern).
-        let toolbar = NSToolbar(identifier: NSToolbar.Identifier("simplebanking.transfer.toolbar"))
-        toolbar.showsBaselineSeparator = false
-        panel.toolbar = toolbar
-
-        // Initial: 620 content. Wenn das TransactionsPanel offen ist, gleich
-        // unten die FRAME-Höhe identisch matchen — TransactionsPanel hat
-        // unifiedCompact + Toolbar-Items, was die Chrome-Höhe vergrößert.
-        // Mit Frame-Match auf gleichen total-height-Wert wird der Höhenunterschied
-        // vollständig neutralisiert.
-        panel.setContentSize(NSSize(width: 480, height: 620))
-        panel.minSize = NSSize(width: 480, height: 480)
-        panel.maxSize = NSSize(width: 480, height: 1200)
+        panel.minSize = groesse
+        panel.maxSize = groesse
 
         // HostingView via Auto-Layout in einem Container — gleich wie TransactionsPanel.
         let host = NSHostingView(rootView: sheet)
+        host.sizingOptions = []   // Der Inhalt darf das Fenster nie vergrößern.
         host.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(host)
+        let titel = NSTextField(labelWithString: panel.title)
+        titel.font = .titleBarFont(ofSize: 0)
+        titel.translatesAutoresizingMaskIntoConstraints = false
+        titel.setAccessibilityElement(false)   // Das Fenster heißt schon so.
+        content.addSubview(titel)
+        let titelleiste = NSLayoutGuide()
+        content.addLayoutGuide(titelleiste)
         panel.contentView = content
         NSLayoutConstraint.activate([
             host.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             host.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            host.topAnchor.constraint(equalTo: content.topAnchor),
+            titelleiste.topAnchor.constraint(equalTo: content.topAnchor),
+            titelleiste.bottomAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
+            titel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            titel.centerYAnchor.constraint(equalTo: titelleiste.centerYAnchor),
+            host.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
             host.bottomAnchor.constraint(equalTo: content.bottomAnchor)
         ])
 
         panel.isReleasedWhenClosed = false
 
-        // Frame-Höhe exakt an Umsatzfenster matchen, wenn dieses sichtbar ist.
-        // Macht jede Chrome-Differenz (unifiedCompact-Toolbar in TxPanel vs.
-        // bare Titlebar bei uns) irrelevant.
-        if let tx = txPanel, tx.isVisible {
-            let target = tx.frame.height
-            var frame = panel.frame
-            frame.size.height = target
-            panel.setFrame(frame, display: false)
-        }
-
+        panel.setFrame(NSRect(origin: .zero, size: groesse), display: false)
         positionTransferWindow(panel)
         transferWindow = panel
         panel.makeKeyAndOrderFront(nil)
@@ -2747,7 +2730,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let txFrame = tx.frame
         let gap: CGFloat = 8
         let myWidth = window.frame.width
-        let originY = txFrame.minY
+        // Oben bündig: Das Umsatzfenster kann höher gezogen sein.
+        let originY = txFrame.maxY - window.frame.height
 
         // Den Bildschirm wählen, auf dem das Umsatzfenster liegt — wichtig
         // für Multi-Monitor-Setups.

@@ -2,8 +2,15 @@
 
 ## [Unreleased]
 
+### Neu
+
+- **simplesend ist so groß wie die schmale Umsatzliste.** 348 × 620 Punkte, und die Größe bleibt beim Suchen und Aufklappen gleich. Für eine Überweisung reichen Empfänger und Betrag. Echtzeit, Termin und Beleg stehen hinter der aufklappbaren Zeile „Ausführung“.
+- **Echtzeit ist ein Schalter.** An versucht Echtzeit und weicht auf die normale Überweisung aus, wenn die Bank es nicht kann. Aus sendet normal. Die Wahl „Nur Echtzeit“ entfällt.
+- **Die Empfängersuche zeigt Bank und volle IBAN,** damit sich mehrere Konten derselben Person unterscheiden lassen.
+
 ### Behoben
 
+- **Pfeiltasten in der Empfängersuche** wechseln jetzt die Markierung.
 - **`sb refresh` speichert jetzt auch die Umsätze.** Bisher wurden sie geladen, aber nur beim Öffnen der Umsatzliste gespeichert. CLI, Raycast und KI-Programme zeigten deshalb alte Buchungen. Scheitert der Abruf der Umsätze, meldet `sb refresh` das jetzt.
 - **Keine verlorenen Änderungen mehr, wenn mehrere Programme zugleich auf die Datenbank zugreifen.** Die App wartet jetzt kurz, statt sofort aufzugeben.
 - **Zurücksetzen lässt keine Umsätze mehr zurück.** Sicherungskopien der Datenbank, die Auswertung und Überweisungsentwürfe blieben bisher liegen. Auch beim Löschen eines Kontos verschwinden die Sicherungskopien.

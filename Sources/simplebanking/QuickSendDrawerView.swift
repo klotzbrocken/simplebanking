@@ -6,7 +6,7 @@ import SwiftUI
 // Reihe 1: Name + Betrag · Reihe 2: IBAN · Reihe 3: Betreff
 // Reihe 4: bis zu 4 gepinnte Vorlagen + Senden.
 //
-// Bewusst eine Kurzform — die große `TransferSheet` (480 pt NSPanel) bleibt
+// Bewusst eine Kurzform — die große `TransferSheet` (eigenes Fenster) bleibt
 // unberührt. Credentials/SCA werden vom Host (`BalanceBar.performQuickSend`)
 // erledigt; diese View kennt nur `TransferRequest` + `TransferOutcome`.
 

@@ -90,18 +90,16 @@ struct TransferRecipientCandidate: Equatable, Sendable {
         return TransferRecipientStore.daysSince(lastBookingDate, today: today) <= 60
     }
 
-    /// Human-readable letzte Aktivität: "Heute" / "Gestern" / "Mo." /
-    /// "Letzte Wo." / "01. Mai".
+    /// Letzte Überweisung, hinter „Zuletzt": „heute", „gestern", „Mo.", „2. Dez.".
     func lastDateLabel(today: Date = Date()) -> String {
         let days = TransferRecipientStore.daysSince(lastBookingDate, today: today)
-        if days == 0 { return L10n.t("Heute",  "Today") }
-        if days == 1 { return L10n.t("Gestern","Yesterday") }
+        if days == 0 { return L10n.t("heute", "today") }
+        if days == 1 { return L10n.t("gestern", "yesterday") }
         if days < 7 {
             return TransferRecipientStore.weekdayShort(lastBookingDate)
                 ?? TransferRecipientStore.dayMonthShort(lastBookingDate)
                 ?? lastBookingDate
         }
-        if days < 14 { return L10n.t("Letzte Wo.", "Last week") }
         return TransferRecipientStore.dayMonthShort(lastBookingDate) ?? lastBookingDate
     }
 }
@@ -168,7 +166,7 @@ enum TransferRecipientStore {
     private static let dayMonthFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "dd. MMM"
+        f.dateFormat = "d. MMM"
         return f
     }()
 

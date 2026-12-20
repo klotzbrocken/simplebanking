@@ -1,23 +1,12 @@
-import AppKit
 import Foundation
 
 // MARK: - IbanClipboardScanner
 //
-// Erkennt eine IBAN in der allgemeinen Pasteboard. Wird vom TransferSheet
-// beim Öffnen abgefragt, damit ein „IBAN aus Zwischenablage übernehmen"-
-// Banner gezeigt werden kann (analog zum LicenseClipboardScanner-Banner
-// in den Settings).
+// Erkennt eine IBAN in beliebigem Text (Zwischenablage, Rechnung, GiroCode).
 //
 // Pure function — kein Logging (Pasteboard-Inhalt kann sensitiv sein).
 
 enum IbanClipboardScanner {
-
-    /// Liefert eine erkannte und syntaktisch valide IBAN (normalisiert,
-    /// ohne Leerzeichen) oder nil. Validierung gegen `TransferRequest.validateIban`.
-    static func detectIban(in pasteboard: NSPasteboard = .general) -> String? {
-        guard let raw = pasteboard.string(forType: .string) else { return nil }
-        return extractIban(from: raw)
-    }
 
     /// Pure: extrahiert eine IBAN aus beliebigem Text. Testbar ohne Pasteboard.
     static func extractIban(from text: String) -> String? {

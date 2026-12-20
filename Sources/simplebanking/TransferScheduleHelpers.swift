@@ -42,6 +42,15 @@ enum TransferScheduleHelpers {
         Self.displayFormatter.string(from: date)
     }
 
+    /// „Di., 22. Dez. 2026" für die Terminwahl.
+    static func formatDateMitWochentag(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: L10n.t("de_DE", "en_GB"))
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = L10n.t("EE, d. MMM yyyy", "EE, d MMM yyyy")
+        return f.string(from: date)
+    }
+
     /// API-Format `YYYY-MM-DD` (ISO 8601 date-only). Verwendet als
     /// `requestedExecutionDate` für YAXI/Routex.
     static func formatDateISO(_ date: Date) -> String {

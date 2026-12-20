@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import enum RoutexModels.PaymentProduct
 
-// MARK: - TransferSheet (v3 — linearer Flow, kein Picker)
+// MARK: - TransferSheet (linearer Flow, kein Picker)
 //
 // Spec-Referenz: ~/Downloads/design_handoff_geld_senden_v3 / dialog-v3.jsx,
 // recipient-v3.jsx. Kernprinzipien aus dem Handoff:
@@ -15,6 +15,8 @@ import enum RoutexModels.PaymentProduct
 //     Nachgelagerte Felder sind disabled bis Vorbedingung erfüllt.
 //  4. Keine Schritte/Wizard. Bestätigung nur als finaler Sicherheitsschritt
 //     im Footer (idle → confirm → sent).
+//
+// Aussehen seit 2.5.3: 348 × 620 wie die schmale Umsatzliste, „Ausführung" eingeklappt.
 //
 // Public API unverändert (`requestMasterPassword`, `onClose`).
 //
@@ -43,10 +45,10 @@ struct TransferSheet: View {
     /// Wird z.B. vom Aufrunden-Flow genutzt, um die ausgezahlten Pots zu finalisieren.
     /// Greift NICHT bei `.mayHaveBeenExecuted` oder `.failed`.
     var onTransferSucceeded: ((TransferRequest) -> Void)? = nil
-    /// Im Umsatzfenster neben der Seitenleiste statt im eigenen Fenster: Die Breite
-    /// kommt dann vom Gastgeber, nicht von den festen 480.
+    /// Im Umsatzfenster neben der Seitenleiste statt im eigenen Fenster: Dort ist mehr
+    /// Platz, das Formular steht dann in der Mitte statt sich auseinanderzuziehen.
     var eingebettet: Bool = false
-    /// „Terminüberweisung" aus der Seitenleiste: Der Terminwähler geht gleich auf.
+    /// „Terminüberweisung" aus der Seitenleiste: „Ausführung" geht gleich mit Termin auf.
     /// Sonst wäre der Unterschied zum Eintrag darüber unsichtbar.
     var startTermin: Bool = false
     /// Vorlage aus der Seitenleiste. Belegt dieselben Felder wie ein Klick auf eine
@@ -75,9 +77,6 @@ struct TransferSheet: View {
     /// Konto A bestätigte Überweisung von Konto B ausgeführt wird (Slot-Wechsel im Hintergrund).
     @State private var confirmedSourceSlotId: String? = nil
 
-    // Clipboard-IBAN-Hinweis: erkannte IBAN aus Pasteboard, wird als
-    // dismissable Banner gezeigt solange iban-Feld leer ist.
-    @State private var clipboardIbanCandidate: String? = nil
     /// Vollständig geparste Zwischenablage/OCR-Daten (Name, IBAN, Betrag, Zweck).
     @State private var clipboardParsed: TransferClipboardParser.Parsed? = nil
     @State private var isDropTargeted = false
@@ -92,10 +91,10 @@ struct TransferSheet: View {
 
     // Empfänger informieren (Mail-Quittung)
     @State private var informRecipient: Bool = false
-    /// Automatisch versucht Echtzeit und fällt still auf die normale Überweisung zurück.
-    /// „Nur Echtzeit" bricht lieber ab, „Normal" versucht sie gar nicht erst. Bewusst nicht
-    /// gespeichert: Das ist eine Entscheidung je Überweisung, keine Einstellung.
-    @State private var produkt: PaymentProduct = .defaultSEPACreditTransfer
+    /// An versucht Echtzeit und weicht auf die normale Überweisung aus, aus versucht sie gar
+    /// nicht erst. Bewusst nicht gespeichert: Das gilt je Überweisung, nicht als Einstellung.
+    @State private var echtzeit = true
+    @State private var ausfuehrungOffen = false
     @State private var recipientEmail: String = ""
 
     // Scheduling
@@ -106,6 +105,8 @@ struct TransferSheet: View {
     // Autocomplete
     @State private var allRecipients: [TransferRecipientCandidate] = []
     @State private var acHighlightIndex: Int = 0
+    /// Mit Escape geschlossen; die nächste Eingabe öffnet die Liste wieder.
+    @State private var trefferZu = false
     /// Form-Felder mit Tab-Reihenfolge. Wird von `@FocusState` für
     /// automatisches Tab-Cycling genutzt — SwiftUI navigiert in der
     /// Reihenfolge der `equals:`-Bindings durch die TextFields.
@@ -120,16 +121,10 @@ struct TransferSheet: View {
         get { focusField == .name }
         nonmutating set { focusField = newValue ? .name : (focusField == .name ? nil : focusField) }
     }
-    private var amountFocused: Bool {
-        get { focusField == .amount }
-        nonmutating set { focusField = newValue ? .amount : (focusField == .amount ? nil : focusField) }
-    }
-
     // Async Bank-Preview (Routex/YAXI-Lookup für IBANs, die nicht in der
     // statischen BLZ-Tabelle stehen). Sync `BankLogoAssets.find(byIBAN:)`
     // gewinnt wenn vorhanden — sonst debounced async via previewBank().
     @State private var previewedRecipientBank: DiscoveredBank? = nil
-    @State private var isPreviewingBank: Bool = false
     @State private var previewBankTask: Task<Void, Never>? = nil
     @State private var previewedForIban: String = ""
 
@@ -200,12 +195,6 @@ struct TransferSheet: View {
             QuickSendFormatting.sanitizeAmountInput(amountInput)) ?? 0
     }
 
-    /// Überschreitet das normale Guthaben (ohne Dispo) — User-feedback
-    /// für den Hinweis "geht nur über Dispo".
-    private var amountExceedsBalance: Bool {
-        amountValue > availableBalance && availableBalance > 0
-    }
-
     /// Echte Hard-Limit-Überschreitung — auch der Dispo reicht nicht.
     /// Sperrt den Senden-Button. Gilt NUR bei bekanntem Saldo (`balanceKnown`):
     /// dann blockiert jeder Betrag über `availableInclDispo`, auch wenn der
@@ -228,15 +217,6 @@ struct TransferSheet: View {
         ibanTouched && ibanClean.count >= 6 && !ibanIsValid
     }
 
-    private var ibanExpectedLength: Int {
-        ibanLengthFor(country: String(ibanClean.prefix(2)))
-    }
-
-    private var ibanProgress: CGFloat {
-        guard ibanExpectedLength > 0 else { return 0 }
-        return min(1, CGFloat(ibanClean.count) / CGFloat(ibanExpectedLength))
-    }
-
     private var ibanBrand: BankLogoAssets.BankBrand? {
         guard ibanClean.count >= 12 else { return nil }
         return BankLogoAssets.find(byIBAN: ibanClean)
@@ -251,18 +231,6 @@ struct TransferSheet: View {
             logoID: previewedRecipientBank?.logoId,
             iban: ibanClean
         )
-    }
-
-    /// Vier Zustände: sync aufgelöst → async aufgelöst → noch lookup → Unbekannt.
-    private var bankLabelText: String {
-        if let name = ibanBrand?.displayName { return name }
-        if let preview = previewedRecipientBank?.displayName { return preview }
-        if ibanClean.isEmpty { return " " }
-        if isPreviewingBank { return L10n.t("Bank wird erkannt …", "Detecting bank…") }
-        if ibanClean.count >= ibanExpectedLength {
-            return L10n.t("Unbekannte Bank", "Unknown bank")
-        }
-        return L10n.t("Bank wird erkannt …", "Detecting bank…")
     }
 
     private var nameReady: Bool {
@@ -288,9 +256,7 @@ struct TransferSheet: View {
     }
 
     private var canSubmit: Bool {
-        // Hard limit ist Saldo + Dispo. Innerhalb dessen darf gesendet werden;
-        // optisch warnen wir trotzdem wenn der reine Saldo überschritten wird
-        // (siehe `amountExceedsBalance` in saldoLine).
+        // Hard limit ist Saldo + Dispo. Innerhalb dessen darf gesendet werden.
         guard recipientReady, amountValue > 0, !amountExceedsDispoLimit else { return false }
         do {
             _ = try TransferRequest(
@@ -309,7 +275,7 @@ struct TransferSheet: View {
     /// Häufigkeit, max. 4. Liefert `[]` wenn Feld nicht fokussiert oder
     /// noch nichts getippt.
     private var acMatches: [TransferRecipientCandidate] {
-        guard nameFocused, !name.isEmpty else { return [] }
+        guard nameFocused, !trefferZu, !name.isEmpty else { return [] }
         let q = name.lowercased()
         return allRecipients
             .filter { $0.creditorName.lowercased().contains(q) }
@@ -322,18 +288,23 @@ struct TransferSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            bodyContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            Divider().opacity(0.6)
+            // Banner und lange Fehlertexte rollen, das Fenster bleibt gleich groß.
+            ScrollView {
+                bodyContent
+                    .padding(.horizontal, Self.rand)
+                    .frame(maxWidth: Self.hoechstbreite)
+                    .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Divider()
             footer
+                .padding(.horizontal, Self.rand)
+                .padding(.bottom, 16)
+                .frame(maxWidth: Self.hoechstbreite)
+                .frame(maxWidth: .infinity, minHeight: 88, alignment: .bottom)
+                .background(Color.cardBackground.opacity(0.6))
         }
-        // Höhe flexibel — das umgebende NSPanel wird in BalanceBar auf die
-        // exakte Frame-Höhe des Umsatzfensters gesetzt, damit beide Fenster
-        // nebeneinander gleich hoch sind. Eingebettet gibt der Inhaltsbereich des
-        // Umsatzfensters die Breite vor.
-        .frame(width: eingebettet ? nil : 480)
-        .frame(maxWidth: eingebettet ? .infinity : nil)
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.panelBackground)
         // Drop-Zone: PDF/Bild einer Rechnung ablegen → Textebene bzw. On-device-OCR
         // → dieselbe Erkennung wie bei der Zwischenablage.
@@ -386,8 +357,8 @@ struct TransferSheet: View {
                 detail: nil
             )
         default:
-            VStack(alignment: .leading, spacing: 10) {
-                metaRow
+            VStack(alignment: .leading, spacing: 14) {
+                absenderZeile
                 if prefill != nil {
                     assistantBadge
                 }
@@ -398,18 +369,9 @@ struct TransferSheet: View {
                     .zIndex(1) // Die Trefferliste ragt über den Betrag.
                 betragSection
                 verwendungszweckSection
-                flowCardSection
                 ausfuehrungSection
-                informRecipientSection
-                if let err = bodyError {
-                    Text(err)
-                        .font(.system(size: 11))
-                        .foregroundColor(.sbRedStrong)
-                }
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 14)
-            .padding(.bottom, 14)
+            .padding(.vertical, 12)
         }
     }
 
@@ -492,7 +454,6 @@ struct TransferSheet: View {
         }
         if let pu = p.purpose, purpose.trimmingCharacters(in: .whitespaces).isEmpty { purpose = pu }
         clipboardParsed = nil
-        clipboardIbanCandidate = nil
     }
 
     /// Banner für erkannte Überweisungsdaten aus der Zwischenablage (oder einem
@@ -514,10 +475,11 @@ struct TransferSheet: View {
                 .foregroundColor(.sbBlueStrong)
             VStack(alignment: .leading, spacing: 1) {
                 Text(multi
-                     ? L10n.t("Überweisungsdaten erkannt", "Transfer details detected")
-                     : L10n.t("IBAN aus Zwischenablage erkannt", "IBAN detected on clipboard"))
+                     ? L10n.t("Überweisung erkannt", "Transfer detected")
+                     : L10n.t("IBAN erkannt", "IBAN detected"))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(.sbTextPrimary)
+                    .lineLimit(1)
                 Text(summary)
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundColor(.sbTextSecondary)
@@ -525,7 +487,7 @@ struct TransferSheet: View {
             }
             Spacer()
             Button(action: { applyParsedClipboard(parsed) }) {
-                Text(multi ? L10n.t("Alles einfügen", "Paste all") : L10n.t("Einfügen", "Paste"))
+                Text(L10n.t("Einfügen", "Paste"))
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -533,7 +495,7 @@ struct TransferSheet: View {
                     .background(Capsule().fill(Color.sbBlueStrong))
             }
             .buttonStyle(.plain)
-            Button(action: { clipboardParsed = nil; clipboardIbanCandidate = nil }) {
+            Button(action: { clipboardParsed = nil }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.sbTextSecondary.opacity(0.6))
@@ -557,71 +519,119 @@ struct TransferSheet: View {
         return "\(c.prefix(4)) … \(c.suffix(4))"
     }
 
-    // MARK: - Meta row
+    // MARK: - Maße und Karten
 
-    private var metaRow: some View {
-        HStack(spacing: 10) {
-            timingInlineControl
-            Spacer()
-            if demoMode { DemoBadge() }
-            SourcePill(
-                slot: slot,
-                allSlots: bankingStore.slots,
-                // Kontowechsel nur im Idle — nach „Senden" (Confirm/Countdown/Sending)
-                // ist das Quellkonto eingefroren (`nil` macht die Pille inaktiv). Bei
-                // Aufrunden-Auszahlung generell gesperrt (Quell-Slot ist festgeschrieben).
-                onSelect: (phase == .idle && !isRoundupPrefill) ? onSwitchSlot : nil
-            )
+    private static let rand: CGFloat = 16
+    private static let hoechstbreite: CGFloat = 420
+    private static let blau = Color(nsColor: .systemBlue)
+
+    private func karte(_ radius: CGFloat = 10) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Color.cardBackground)
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.sbBorder, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func fokusring(_ feld: TransferField) -> some View {
+        if focusField == feld {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Self.blau, lineWidth: 1)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Self.blau.opacity(0.3), lineWidth: 5))
+                .allowsHitTesting(false)
         }
     }
 
-    /// Inline Sofort/Termin-Picker — ersetzt den ehemaligen „SEPA · in Sekunden"-
-    /// Badge. Wenn kein Termin: „[bolt] Sofort [▾]" (▾ öffnet Datepicker-Popover).
-    /// Wenn Termin gewählt: „[calendar] [Datum] [✕]" (X resetted auf Sofort).
-    @ViewBuilder
-    private var timingInlineControl: some View {
-        if let d = scheduledDate {
-            HStack(spacing: 6) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.sbTextSecondary)
-                Text(TransferScheduleHelpers.formatDateDisplay(d))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.sbTextPrimary)
-                Button(action: { scheduledDate = nil }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundColor(.sbTextSecondary.opacity(0.55))
+    /// Nach „prüfen" liest man die Angaben nur noch, ein gesperrtes Feld wäre dafür zu blass.
+    private func festerText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13).monospacedDigit())
+            .foregroundColor(.sbTextPrimary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func ueberschrift(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(.sbTextSecondary)
+    }
+
+    // MARK: - Absender
+
+    private var absenderZeile: some View {
+        HStack(spacing: 9) {
+            SenderLogo(slot: slot, size: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                kontowahl
+                if let iban = slot?.iban.nilIfEmpty {
+                    Text(formatIbanGroups(iban))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundColor(.sbTextSecondary)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .help(L10n.t("Sofort senden", "Send now"))
             }
-        } else {
-            HStack(spacing: 6) {
-                Image(systemName: produkt == .sepaCreditTransfer ? "arrow.right" : "bolt.fill")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.sbBlueStrong)
-                Text(produkt == .sepaCreditTransfer ? L10n.t("Normal", "Regular") : L10n.t("Sofort", "Now"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.sbTextPrimary)
-                Button(action: {
-                    customDateValue = TransferScheduleHelpers.tomorrow()
-                    showSchedulePicker = true
-                }) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(.sbBlueStrong)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.sbBlueSoft))
+            Spacer(minLength: 4)
+            if balanceKnown {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(L10n.t("Kontostand", "Balance"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.sbTextSecondary)
+                    Text("\(formatEUR(availableBalance)) €")
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.sbTextPrimary)
                 }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showSchedulePicker, arrowEdge: .top) {
-                    schedulePickerPopover
-                }
-                .help(L10n.t("Termin wählen", "Pick date"))
+                .fixedSize()
+                .accessibilityElement(children: .combine)
             }
         }
+    }
+
+    /// Kontowechsel nur im Idle: Danach ist das Quellkonto eingefroren. Bei der
+    /// Aufrunden-Auszahlung steht es von vornherein fest.
+    @ViewBuilder
+    private var kontowahl: some View {
+        if bankingStore.slots.count > 1, phase == .idle, !isRoundupPrefill, let onSwitchSlot {
+            Menu {
+                ForEach(Array(bankingStore.slots.enumerated()), id: \.element.id) { idx, s in
+                    Button { onSwitchSlot(idx) } label: {
+                        if s.id == slot?.id {
+                            Label(kontoname(s), systemImage: "checkmark")
+                        } else {
+                            Text(kontoname(s))
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    kontotitel
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(.sbTextSecondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(L10n.t("Absenderkonto", "Source account") + ": " + kontoname(slot))
+        } else {
+            kontotitel
+        }
+    }
+
+    private var kontotitel: some View {
+        Text(kontoname(slot))
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(.sbTextPrimary)
+            .lineLimit(1)
+    }
+
+    private func kontoname(_ slot: BankSlot?) -> String {
+        slot?.nickname?.nilIfEmpty
+            ?? slot?.displayName.nilIfEmpty
+            ?? L10n.t("Aktives Konto", "Active account")
     }
 
     // MARK: - Assistant-Badge (Prefill via MCP)
@@ -664,100 +674,83 @@ struct TransferSheet: View {
     // MARK: - Empfänger
 
     private var empfaengerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CapsLabel(L10n.t("Empfänger", "Recipient"))
-
-            // Die Trefferliste als Überlagerung: Im Stapel zählte sie zur Höhe der Form, das
-            // Fenster wuchs mit und schrumpfte danach nicht zurück.
-            nameField
-                .overlay(alignment: .topLeading) {
-                    if !acMatches.isEmpty {
-                        autocompleteList
-                            .fixedSize(horizontal: false, vertical: true)
-                            .offset(y: 38)
-                    }
-                }
-                .zIndex(1)
-
-            ibanField
-
-            // Bank-Name + Counter unter dem IBAN-Feld
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(bankLabelText)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.sbTextSecondary)
-                    .lineLimit(1)
+                ueberschrift(L10n.t("Empfänger", "Recipient"))
                 Spacer()
-                if !ibanClean.isEmpty {
-                    Text("\(ibanClean.count)/\(ibanExpectedLength)")
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundColor(.sbTextSecondary.opacity(0.6))
+                if demoMode { DemoBadge() }
+            }
+            VStack(spacing: 0) {
+                nameField
+                Divider().padding(.leading, 39)
+                ibanField
+            }
+            .background(karte())
+            .overlay(alignment: .top) { fokusring(.name).frame(height: 38) }
+            .overlay(alignment: .bottom) { fokusring(.iban).frame(height: 38) }
+            // Als Überlagerung: Im Stapel zählte die Liste zur Höhe der Form, und das
+            // Fenster wuchs mit.
+            .overlay(alignment: .topLeading) {
+                if !acMatches.isEmpty {
+                    autocompleteList
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, -4)
+                        .offset(y: 43)
                 }
             }
-            .frame(height: 14)
-
-            // Progress-Bar
-            ProgressBar(
-                progress: ibanProgress,
-                accent: ibanIsValid ? .sbGreenStrong
-                       : ibanShowError ? .sbRedStrong
-                       : .sbBlueStrong
-            )
-            .frame(height: 1.5)
-            .opacity(ibanClean.isEmpty ? 0 : 1)
         }
     }
 
     private var nameField: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             MerchantOrPersonIcon(
                 name: name.trimmingCharacters(in: .whitespaces),
                 kind: recipientKindGuess,
-                size: 16
+                size: 20
             )
-            TextField(L10n.t("Empfänger-Name", "Recipient name"), text: $name)
-                .textFieldStyle(.plain)
-                .focused($focusField, equals: .name)
-                .font(.system(size: 13))
-                .onChange(of: name) { _, _ in
-                    acHighlightIndex = 0
-                }
-                .onSubmit { acceptHighlightedAC() }
-            if !name.isEmpty {
+            if phase == .idle {
+                TextField(L10n.t("Empfänger-Name", "Recipient name"), text: $name)
+                    .textFieldStyle(.plain)
+                    .focused($focusField, equals: .name)
+                    .font(.system(size: 13))
+                    .onChange(of: name) { _, _ in
+                        acHighlightIndex = 0
+                        trefferZu = false
+                    }
+                    .onSubmit { acceptHighlightedAC() }
+                    .onKeyPress(.downArrow) { stepHighlight(by: 1) }
+                    .onKeyPress(.upArrow) { stepHighlight(by: -1) }
+                    .onKeyPress(.escape) {
+                        guard !acMatches.isEmpty else { return .ignored }
+                        trefferZu = true
+                        return .handled
+                    }
+            } else {
+                festerText(name)
+            }
+            if !name.isEmpty, phase == .idle {
                 Button(action: { name = "" }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
                         .foregroundColor(.sbTextSecondary.opacity(0.6))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L10n.t("Empfänger leeren", "Clear recipient"))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10).fill(Color.sbSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10).stroke(Color.sbBorder, lineWidth: 0.5)
-        )
-        .background(KeyHandlingView(
-            onUp: { stepHighlight(by: -1) },
-            onDown: { stepHighlight(by: 1) },
-            onEnter: { acceptHighlightedAC() },
-            onEscape: { nameFocused = false },
-            isActive: !acMatches.isEmpty && nameFocused
-        ))
+        .padding(.horizontal, 10)
+        .frame(height: 38)
         .onAppear {
             applyPrefillIfNeeded()
             applyVorlageIfNeeded()
             if startTermin, scheduledDate == nil {
                 // Direkt in den Termin-Zustand, nicht nur den Wähler aufklappen: Der
                 // Eintrag heißt „Terminüberweisung", also steht dort auch ein Termin.
-                // Morgen ist der früheste, den die Bank annimmt; ändern geht an
-                // derselben Stelle weiter, an der sonst „Sofort" steht.
+                // Morgen ist der früheste, den die Bank annimmt.
                 let morgen = TransferScheduleHelpers.tomorrow()
                 customDateValue = morgen
                 scheduledDate = morgen
+                ausfuehrungOffen = true
             }
             // Initial-Fokus: Namensfeld (außer Prefill da — dann Betrag fokussieren,
             // damit User Schritt 1 schnell prüft und mit Tab durchgeht).
@@ -776,7 +769,7 @@ struct TransferSheet: View {
         guard let p = prefill, !didApplyPrefill else { return }
         didApplyPrefill = true
         name = p.creditorName
-        iban = p.creditorIban
+        iban = formatIbanGroups(p.creditorIban)
         ibanTouched = true
         amountInput = formatAmountForInput(p.amountEUR)
         if let r = p.remittance { purpose = r }
@@ -789,14 +782,14 @@ struct TransferSheet: View {
         guard let v = vorlage, !didApplyVorlage else { return }
         didApplyVorlage = true
         name = v.name
-        iban = v.iban
+        iban = formatIbanGroups(v.iban)
         ibanTouched = true
         amountInput = v.amount
         purpose = v.purpose
     }
 
     private var autocompleteList: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             ForEach(Array(acMatches.enumerated()), id: \.element.creditorIban) { idx, c in
                 AutocompleteRow(
                     candidate: c,
@@ -804,254 +797,133 @@ struct TransferSheet: View {
                     onPick: { pickAC(c) },
                     onHover: { acHighlightIndex = idx }
                 )
+                .overlay(alignment: .bottom) {
+                    // Neben der Markierung stünde der Strich doppelt.
+                    if idx < acMatches.count - 1, idx != acHighlightIndex, idx + 1 != acHighlightIndex {
+                        Divider().padding(.leading, 43).padding(.trailing, 14)
+                    }
+                }
             }
         }
         .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 10).fill(Color.panelBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10).stroke(Color.sbBorder, lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 8, x: 0, y: 4)
+        .background(karte(12))
+        .shadow(color: .black.opacity(0.15), radius: 10, x: 0, y: 5)
     }
 
     private var ibanField: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             Group {
                 if let brand = recipientBrand {
                     BankBrandIcon(brand: brand, size: 20)
                 } else {
                     Image(systemName: "building.columns.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 13))
                         .foregroundColor(.sbTextSecondary)
                         .frame(width: 20, height: 20)
                 }
             }
-            TextField(L10n.t("IBAN, z.B. DE …", "IBAN, e.g. DE …"),
-                      text: Binding(
-                        get: { iban },
-                        set: { newValue in
-                            iban = sanitizeIban(newValue)
-                            if !ibanTouched && !iban.isEmpty { ibanTouched = true }
-                        }))
-                .textFieldStyle(.plain)
-                .focused($focusField, equals: .iban)
-                .font(.system(size: 13).monospacedDigit())
-                .tracking(0.5)
-                .disabled(!ibanFieldEnabled)
+            if phase == .idle {
+                TextField(L10n.t("IBAN, z.B. DE …", "IBAN, e.g. DE …"),
+                          text: Binding(
+                            get: { iban },
+                            set: { newValue in
+                                iban = sanitizeIban(newValue)
+                                if !ibanTouched && !iban.isEmpty { ibanTouched = true }
+                            }))
+                    .textFieldStyle(.plain)
+                    .focused($focusField, equals: .iban)
+                    .font(.system(size: 13).monospacedDigit())
+                    .tracking(0.3)
+                    .disabled(!ibanFieldEnabled)
+            } else {
+                festerText(iban)
+            }
             if ibanIsValid {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.sbGreenStrong)
                     .font(.system(size: 14, weight: .semibold))
                     .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel(L10n.t("IBAN formal gültig", "IBAN format valid"))
             } else if ibanShowError {
                 Text(L10n.t("ungültig", "invalid"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(.sbRedStrong)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10).fill(Color.sbSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(ibanBorderColor, lineWidth: ibanIsValid || ibanShowError ? 1 : 0.5)
-        )
-        .opacity(ibanFieldEnabled ? 1 : 0.45)
+        .padding(.horizontal, 10)
+        .frame(height: 38)
+        .opacity(ibanFieldEnabled || phase != .idle ? 1 : 0.45)
         .animation(.easeInOut(duration: 0.15), value: ibanIsValid)
         .animation(.easeInOut(duration: 0.15), value: ibanShowError)
-    }
-
-    private var ibanBorderColor: Color {
-        if ibanIsValid    { return .sbGreenStrong.opacity(0.7) }
-        if ibanShowError  { return .sbRedStrong.opacity(0.7) }
-        return .sbBorder
     }
 
     // MARK: - Betrag
 
     private var betragSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CapsLabel(L10n.t("Betrag", "Amount"))
-
-            // Hero
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("€")
-                    .font(.system(size: 22, weight: .regular).monospacedDigit())
-                    .foregroundColor(.sbTextSecondary)
-                ZStack(alignment: .leading) {
-                    if amountInput.isEmpty {
-                        Text("0,00")
-                            .font(.system(size: 30, weight: .bold).monospacedDigit())
-                            .foregroundColor(.sbTextSecondary.opacity(0.45))
-                            .minimumScaleFactor(0.7)
-                            .lineLimit(1)
-                    }
-                    TextField("", text: $amountInput)
-                        .textFieldStyle(.plain)
-                        .focused($focusField, equals: .amount)
-                        .font(.system(size: 30, weight: .bold).monospacedDigit())
-                        .foregroundColor(amountExceedsDispoLimit
-                                         ? .sbRedStrong
-                                         : amountInput.isEmpty
-                                            ? .sbTextPrimary
-                                            : moneyMoodStyle.amountColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .onChange(of: amountInput) { _, newValue in
-                            amountInput = sanitizeDecimal(newValue)
+        let farbe: Color = amountExceedsDispoLimit ? .sbRedStrong : .sbEmeraldStrong
+        let gross: CGFloat = amountInput.count > 10 ? 24 : 32
+        return VStack(spacing: 0) {
+            Text(L10n.t("Betrag", "Amount"))
+                .font(.system(size: 12, weight: .medium))
+            HStack(spacing: 6) {
+                // Das Feld nimmt die Breite der Zahl, sonst stünde „€" am Rand.
+                Text(amountInput.isEmpty ? "0,00" : amountInput)
+                    .opacity(amountInput.isEmpty ? 0.35 : phase == .idle ? 0 : 1)
+                    .accessibilityHidden(true)
+                    .overlay {
+                        if phase == .idle {
+                        TextField("", text: $amountInput)
+                            .textFieldStyle(.plain)
+                            .multilineTextAlignment(.center)
+                            .focused($focusField, equals: .amount)
+                            .onChange(of: amountInput) { _, newValue in
+                                amountInput = sanitizeDecimal(newValue)
+                            }
+                            .accessibilityLabel(L10n.t("Betrag in Euro", "Amount in euros"))
+                            .padding(.horizontal, -6)
                         }
-                        .disabled(isRoundupPrefill)   // Aufrunden-Betrag ist festgeschrieben
-                }
+                    }
+                Text("€").opacity(amountInput.isEmpty ? 0.35 : 1)
             }
-
-            // Saldo-Zeile
-            saldoLine
-
-            // Piles
-            pilesRow
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.cardBackground)
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [moneyMoodStyle.gradientBaseColor.opacity(0.10), .clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            }
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(amountExceedsBalance
-                        ? Color.sbRedStrong.opacity(0.6)
-                        : moneyMoodStyle.gradientBaseColor.opacity(0.4),
-                        lineWidth: 1)
-        )
-        .opacity(amountFieldEnabled ? 1 : 0.4)
-        // Aufrunden-Auszahlung: Betrag (Feld + Piles) gesperrt — er entspricht exakt der
-        // Spartopf-Summe; eine Änderung würde den ganzen Zeitraum trotzdem abschließen.
-        .allowsHitTesting(amountFieldEnabled && !isRoundupPrefill)
-        .animation(.easeInOut(duration: 0.15), value: amountFieldEnabled)
-        .onTapGesture { if amountFieldEnabled && !isRoundupPrefill { amountFocused = true } }
-    }
-
-    /// MoneyMood-Style — gleiche Klassifikation wie in der Umsatzliste,
-    /// aber gegen den PROJIZIERTEN Saldo (verfügbar − eingegebener Betrag).
-    /// Tippt der User einen großen Betrag, kippt der Mood live z.B. von
-    /// Grün auf Orange/Rot — visuelles Live-Feedback fürs Überweisen.
-    /// Bei leerem Eingabefeld: aktueller verfügbarer Saldo.
-    private var moneyMoodStyle: BalanceSignalStyle {
-        let s = BankSlotSettingsStore.load(slotId: slotId)
-        let thresholds = BalanceSignalThresholds(
-            deepOverdraftThreshold: Double(s.balanceSignalDeepOverdraftThreshold),
-            lowUpperBound: Double(s.balanceSignalLowUpperBound),
-            mediumUpperBound: Double(s.balanceSignalMediumUpperBound),
-            veryGoodLowerBound: Double(s.balanceSignalVeryGoodLowerBound)
-        )
-        let projected = availableBalance - amountValue
-        let level = BalanceSignal.classify(
-            balance: NSDecimalNumber(decimal: projected).doubleValue,
-            thresholds: thresholds
-        )
-        return BalanceSignal.style(for: level)
-    }
-
-    private var saldoLine: some View {
-        // Eine Zeile: links Saldo (oder alt→neu), rechts Status-Badge,
-        // ganz rechts der Dispo-Hint (falls konfiguriert).
-        HStack(spacing: 6) {
-            if amountValue > 0 {
-                // Alt durchgestrichen → Pfeil → neu (visuell zusammenhängend)
-                Text("€ \(formatEUR(availableBalance))")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundColor(.sbTextSecondary.opacity(0.6))
-                    .strikethrough(true, color: .sbTextSecondary.opacity(0.6))
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundColor(.sbTextSecondary.opacity(0.7))
-                Text("€ \(formatEUR(availableBalance - amountValue))")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundColor(amountExceedsDispoLimit ? .sbRedStrong : .sbTextPrimary)
-                if amountExceedsDispoLimit {
-                    Text(L10n.t("überschreitet Limit", "exceeds limit"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.sbRedStrong)
-                } else if amountExceedsBalance {
-                    Text(L10n.t("nutzt Dispo", "uses overdraft"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.sbOrangeStrong)
-                }
-                Spacer(minLength: 6)
-                dispoHintInline
-            } else {
-                Text(L10n.t("verfügbar", "available"))
-                    .font(.system(size: 11))
-                    .foregroundColor(.sbTextSecondary)
-                Text("€ \(formatEUR(availableBalance))")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundColor(availableBalance < 0 ? .sbRedStrong : .sbGreenStrong)
-                Spacer(minLength: 6)
-                dispoHintInline
+            .font(.system(size: gross, weight: .bold).monospacedDigit())
+            .lineLimit(1)
+            .frame(height: 38)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                ForEach([10, 20, 50, 100], id: \.self) { betragstaste($0) }
             }
         }
-    }
-
-    /// Inline-Variante des Dispo-Hints — passt in die Saldo-Zeile rechts neben
-    /// das verfügbare Guthaben. Wird ausgeblendet wenn kein Dispo konfiguriert.
-    @ViewBuilder
-    private var dispoHintInline: some View {
-        if dispoLimit > 0 {
-            HStack(spacing: 4) {
-                Image(systemName: "creditcard.and.123")
-                    .font(.system(size: 10, weight: .regular))
-                    .foregroundColor(.sbTextSecondary.opacity(0.7))
-                Text(L10n.t(
-                    "inkl. Dispo bis € \(formatEUR(availableInclDispo))",
-                    "incl. overdraft up to € \(formatEUR(availableInclDispo))"
-                ))
-                    .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundColor(.sbTextSecondary.opacity(0.85))
-                    .lineLimit(1)
-            }
+        .foregroundColor(farbe)
+        .padding(.horizontal, 12)
+        .padding(.top, 9)
+        .padding(.bottom, 11)
+        .frame(height: 101)
+        .background {
+            let form = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            form.fill(Color.sbGreenSoft)
+                .overlay(form.stroke(farbe.opacity(0.3), lineWidth: 1))
         }
+        .opacity(amountFieldEnabled || phase != .idle ? 1 : 0.45)
+        // Aufrunden-Auszahlung: Der Betrag entspricht exakt der Spartopf-Summe; eine
+        // Änderung würde den ganzen Zeitraum trotzdem abschließen.
+        .disabled(!amountFieldEnabled || isRoundupPrefill)
+        .contentShape(Rectangle())
+        .onTapGesture { if amountFieldEnabled && !isRoundupPrefill { focusField = .amount } }
     }
 
-    private var pilesRow: some View {
-        HStack(spacing: 6) {
-            ForEach([10, 20, 50, 100], id: \.self) { value in
-                pile(value: value)
-            }
-            Spacer()
-        }
-    }
-
-    private func pile(value: Int) -> some View {
-        let active = amountValue == Decimal(value)
-        return Button(action: { setAmount(Decimal(value)) }) {
-            Text("\(value)")
+    private func betragstaste(_ wert: Int) -> some View {
+        Button { amountInput = formatAmountForInput(Decimal(wert)) } label: {
+            Text("\(wert) €")
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundColor(active ? .sbBlueStrong : .sbTextSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule().fill(active ? Color.sbBlueSoft : Color.clear)
-                )
-                .overlay(
-                    Capsule().stroke(active ? Color.sbBlueStrong.opacity(0.5) : Color.sbBorder,
-                                     lineWidth: 0.5)
-                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 11.5).fill(Color.cardBackground))
+                .overlay(RoundedRectangle(cornerRadius: 11.5)
+                    .strokeBorder(Color.sbEmeraldStrong.opacity(0.3), lineWidth: 1))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .foregroundColor(.sbEmeraldStrong)
     }
 
     // MARK: - Verwendungszweck
@@ -1059,150 +931,177 @@ struct TransferSheet: View {
     private var verwendungszweckSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                CapsLabel(L10n.t("Verwendungszweck", "Purpose"))
-                Text(L10n.t("optional", "optional"))
-                    .font(.system(size: 10))
-                    .foregroundColor(.sbTextSecondary)
+                ueberschrift(L10n.t("Verwendungszweck", "Purpose"))
                 Spacer()
-                if !purpose.isEmpty {
-                    Text("\(purpose.count)/140")
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundColor(purpose.count >= 140 ? .sbRedStrong
-                                       : purpose.count >= 126 ? .sbOrangeStrong
-                                       : .sbTextSecondary.opacity(0.7))
+                Text(L10n.t("Optional", "Optional"))
+                    .font(.system(size: 11))
+                    .foregroundColor(.sbTextSecondary)
+            }
+            Group {
+                if phase == .idle {
+                    TextField(L10n.t("z.B. Miete Mai", "e.g. Rent May"),
+                              text: Binding(
+                                get: { purpose },
+                                set: { purpose = sanitizePurpose($0) }))
+                        .textFieldStyle(.plain)
+                        .focused($focusField, equals: .purpose)
+                        .font(.system(size: 13))
+                } else {
+                    festerText(purpose)
                 }
             }
-            TextField(L10n.t("z.B. Miete Mai", "e.g. Rent May"),
-                      text: Binding(
-                        get: { purpose },
-                        set: { purpose = sanitizePurpose($0) }))
-                .textFieldStyle(.plain)
-                .focused($focusField, equals: .purpose)
-                .font(.system(size: 12.5))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8).fill(Color.sbSurface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8).stroke(Color.sbBorder, lineWidth: 0.5)
-                )
+                .padding(.horizontal, 13)
+                .frame(height: 35)
+                .background(karte())
+                .overlay { fokusring(.purpose) }
                 .disabled(!purposeFieldEnabled)
         }
-        .opacity(purposeFieldEnabled ? 1 : 0.45)
-        .animation(.easeInOut(duration: 0.15), value: purposeFieldEnabled)
+        .opacity(purposeFieldEnabled || phase != .idle ? 1 : 0.45)
     }
 
-    // MARK: - Empfänger informieren
+    // MARK: - Ausführung
 
-    /// Optional: Empfänger bekommt nach erfolgreichem Send eine E-Mail mit
-    /// PDF-Quittung. Mail-Compose öffnet im System-Mail-Client; nichts wird
-    /// ohne explizite Bestätigung versendet.
-    /// Ein Termin bestimmt den Tag, nicht die Sekunde: Echtzeit lässt sich dann nicht
-    /// erzwingen. „Normal" bleibt auch mit Termin normal.
-    nonisolated static func produkt(gewaehlt: PaymentProduct, termin: Date?) -> PaymentProduct {
-        termin != nil && gewaehlt == .sepaInstantCreditTransfer ? .defaultSEPACreditTransfer : gewaehlt
+    /// Ein Termin bestimmt den Tag, nicht die Sekunde: Echtzeit ist dann aus.
+    nonisolated static func produkt(echtzeit: Bool, termin: Date?) -> PaymentProduct {
+        echtzeit && termin == nil ? .defaultSEPACreditTransfer : .sepaCreditTransfer
     }
 
     private var ausfuehrungSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(L10n.t("Ausführung", "Speed"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.sbTextPrimary)
-                Spacer()
-                Picker(L10n.t("Ausführung", "Speed"), selection: $produkt) {
-                    Text(L10n.t("Automatisch", "Automatic")).tag(PaymentProduct.defaultSEPACreditTransfer)
-                    Text(L10n.t("Nur Echtzeit", "Instant only")).tag(PaymentProduct.sepaInstantCreditTransfer)
-                    Text(L10n.t("Normal", "Regular")).tag(PaymentProduct.sepaCreditTransfer)
+        VStack(spacing: 0) {
+            Button { ausfuehrungOffen.toggle() } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.sbTextSecondary)
+                        .rotationEffect(.degrees(ausfuehrungOffen ? 90 : 0))
+                        .frame(width: 18)
+                    Text(L10n.t("Ausführung", "Execution"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.sbTextPrimary)
+                    Spacer()
+                    if !ausfuehrungOffen {
+                        Label(ausfuehrungKurz.text, systemImage: ausfuehrungKurz.symbol)
+                            .labelStyle(.titleAndIcon)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(Self.blau)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .labelsHidden()
-                .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: ausfuehrungOffen ? 36 : 38)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(ausfuehrungOffen ? L10n.t("geöffnet", "expanded") : ausfuehrungKurz.text)
+
+            if ausfuehrungOffen {
+                Group {
+                    Divider()
+                    schalter("bolt.fill", L10n.t("Echtzeitüberweisung", "Instant transfer"),
+                             Binding(get: { echtzeit && scheduledDate == nil }, set: { echtzeit = $0 }))
+                        .disabled(scheduledDate != nil)
+                        .opacity(scheduledDate != nil ? 0.5 : 1)
+                    Divider().padding(.leading, 37)
+                    schalter("calendar", L10n.t("Terminüberweisung", "Scheduled transfer"),
+                             Binding(get: { scheduledDate != nil }, set: { terminSetzen($0) }))
+                    Divider().padding(.leading, 37)
+                    if let termin = scheduledDate {
+                        terminZeile(termin)
+                    } else {
+                        belegZeile
+                    }
+                }
                 .disabled(phase != .idle)
             }
-            Text(ausfuehrungHinweis)
-                .font(.system(size: 10.5))
-                .foregroundColor(.sbTextSecondary)
+        }
+        .background(karte())
+    }
+
+    private var ausfuehrungKurz: (text: String, symbol: String) {
+        if let termin = scheduledDate {
+            return (TransferScheduleHelpers.formatDateMitWochentag(termin), "calendar")
+        }
+        return echtzeit ? (L10n.t("Echtzeit", "Instant"), "bolt.fill")
+                        : (L10n.t("Normal", "Regular"), "arrow.right")
+    }
+
+    private func terminSetzen(_ an: Bool) {
+        // Die „ist raus"-Mail soll nicht für eine Überweisung rausgehen, die erst kommt.
+        informRecipient = false
+        customDateValue = TransferScheduleHelpers.tomorrow()
+        scheduledDate = an ? customDateValue : nil
+    }
+
+    private func schalterzeile<Inhalt: View>(_ symbol: String, @ViewBuilder _ inhalt: () -> Inhalt) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .foregroundColor(.sbBlueStrong)
+                .frame(width: 18)
+            inhalt()
+        }
+        .font(.system(size: 12.5))
+        .padding(.horizontal, 10)
+        .frame(height: 31)
+    }
+
+    private func schalter(_ symbol: String, _ titel: String, _ wert: Binding<Bool>) -> some View {
+        schalterzeile(symbol) {
+            Text(titel)
+            Spacer()
+            anAus(titel, wert)
         }
     }
 
-    private var ausfuehrungHinweis: String {
-        switch produkt {
-        case .sepaInstantCreditTransfer:
-            return scheduledDate == nil
-                ? L10n.t("Bricht ab, wenn die Bank es nicht kann.", "Fails if the bank cannot.")
-                : L10n.t("Bei einem Termin nicht möglich, läuft automatisch.", "Not for scheduled transfers, runs as automatic.")
-        case .sepaCreditTransfer:
-            return L10n.t("Kommt meist am nächsten Bankarbeitstag an.", "Usually arrives on the next banking day.")
-        default:
-            return L10n.t("In Echtzeit, wenn die Bank es kann, sonst normal.", "Instant if the bank supports it, otherwise regular.")
-        }
+    private func anAus(_ titel: String, _ wert: Binding<Bool>) -> some View {
+        Toggle(titel, isOn: wert)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(Self.blau)
+            .labelsHidden()
     }
 
-    @ViewBuilder
-    private var informRecipientSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Toggle(isOn: $informRecipient) {
-                    EmptyView()
+    private func terminZeile(_ termin: Date) -> some View {
+        schalterzeile("clock") {
+            Text(L10n.t("Ausführung am", "Execute on"))
+            Spacer()
+            Button {
+                customDateValue = termin
+                showSchedulePicker = true
+            } label: {
+                HStack(spacing: 6) {
+                    Text(TransferScheduleHelpers.formatDateMitWochentag(termin))
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                 }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .disabled(!informRecipientFieldEnabled)
-                .onChange(of: scheduledDate) { _, newDate in
-                    // Bei Termin-Überweisung Toggle zurücksetzen — die
-                    // „ist raus"-Mail soll nicht für Future-Dated rausgehen.
-                    if newDate != nil { informRecipient = false }
-                }
-                Text(L10n.t("Empfänger per E-Mail informieren",
-                            "Notify recipient by email"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.sbTextPrimary)
-                Spacer()
-                if scheduledDate != nil {
-                    Text(L10n.t("nur bei Sofort-Überweisung", "only for instant transfer"))
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.sbTextSecondary)
-                } else if informRecipient && !recipientEmailIsValid && !recipientEmail.isEmpty {
-                    Text(L10n.t("ungültige E-Mail", "invalid email"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.sbRedStrong)
-                }
+                .foregroundColor(Self.blau)
+                .padding(.horizontal, 10)
+                .frame(height: 25)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Self.blau.opacity(0.1)))
             }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showSchedulePicker, arrowEdge: .top) { schedulePickerPopover }
+        }
+    }
+
+    /// Optional: Nach der Überweisung öffnet sich ein Mailentwurf mit PDF-Quittung; nichts
+    /// geht ohne Zutun raus. Das Adressfeld steht in der Zeile, damit die Karte nicht wächst.
+    private var belegZeile: some View {
+        let titel = L10n.t("Beleg an Empfänger", "Receipt to recipient")
+        return schalterzeile("envelope") {
             if informRecipient {
-                HStack(spacing: 8) {
-                    Image(systemName: "envelope")
-                        .font(.system(size: 12))
-                        .foregroundColor(.sbTextSecondary)
-                        .frame(width: 16, height: 16)
-                    TextField(L10n.t("E-Mail-Adresse", "Email address"),
-                              text: $recipientEmail)
-                        .textFieldStyle(.plain)
-                        .focused($focusField, equals: .email)
-                        .font(.system(size: 12.5))
-                        .disableAutocorrection(true)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8).fill(Color.sbSurface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8).stroke(Color.sbBorder, lineWidth: 0.5)
-                )
+                TextField(L10n.t("E-Mail für den Beleg", "Email for the receipt"), text: $recipientEmail)
+                    .textFieldStyle(.plain)
+                    .focused($focusField, equals: .email)
+                    .disableAutocorrection(true)
+                    .foregroundColor(recipientEmail.isEmpty || recipientEmailIsValid ? .sbTextPrimary : .sbRedStrong)
+            } else {
+                Text(titel)
+                Spacer()
             }
+            anAus(titel, Binding(get: { informRecipient }, set: { an in
+                informRecipient = an
+                if an { Task { focusField = .email } }
+            }))
         }
-        .opacity(informRecipientFieldEnabled ? 1 : 0.45)
-        .animation(.easeInOut(duration: 0.15), value: informRecipient)
-    }
-
-    private var informRecipientFieldEnabled: Bool {
-        // Termin-Überweisungen werden ggf. erst Tage später ausgeführt — eine
-        // sofortige „ist raus"-Mail wäre da irreführend. Daher nur bei Sofort.
-        recipientReady && amountValue > 0 && phase == .idle && scheduledDate == nil
     }
 
     private var recipientEmailIsValid: Bool {
@@ -1215,86 +1114,42 @@ struct TransferSheet: View {
         return !local.isEmpty && domain.contains(".") && !domain.hasPrefix(".") && !domain.hasSuffix(".")
     }
 
-    // MARK: - FlowCard (Sender → Betrag → Empfänger + Timing-Strip)
+    // MARK: - Geldfluss über dem Knopf
 
-    @ViewBuilder
-    private var flowCardSection: some View {
-        if recipientReady && amountValue > 0 {
-            // timingStrip ist nach oben in den metaRow (timingInlineControl)
-            // gewandert — die FlowCard zeigt nur noch die Sender→Empfänger-Übersicht.
-            flowRow
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 10).fill(Color.sbSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10).stroke(Color.sbBorder, lineWidth: 0.5)
-            )
-            .allowsHitTesting(phase == .idle)
-            .opacity(phase == .idle ? 1 : 0.7)
-            .transition(.opacity.combined(with: .move(edge: .top)))
-            .animation(.easeInOut(duration: 0.15), value: recipientReady && amountValue > 0)
+    private var geldfluss: some View {
+        HStack(spacing: 6) {
+            SenderLogo(slot: slot, size: 16)
+            Text(senderMarke).lineLimit(1)
+            Spacer(minLength: 2)
+            pfeil
+            Spacer(minLength: 2)
+            Text("\(formatEUR(amountValue)) €")
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .fixedSize()
+            Spacer(minLength: 2)
+            pfeil
+            Spacer(minLength: 2)
+            if let brand = recipientBrand {
+                BankBrandIcon(brand: brand, size: 18)
+            }
+            Text(name.trimmingCharacters(in: .whitespaces)).lineLimit(1)
         }
+        .font(.system(size: 12.5))
+        .foregroundColor(.sbTextPrimary)
+        .accessibilityElement(children: .combine)
     }
 
-    private var flowRow: some View {
-        HStack(alignment: .center, spacing: 10) {
-            // Links: Sender — Logo VOR Bank-Name (konsistent zur SourcePill).
-            HStack(spacing: 6) {
-                SenderLogo(slot: slot, size: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(senderBankName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.sbTextPrimary)
-                        .lineLimit(1)
-                    Text(senderAccountLabel)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.sbTextSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var pfeil: some View {
+        Image(systemName: "arrow.right")
+            .font(.system(size: 10))
+            .foregroundColor(.sbTextSecondary)
+            .accessibilityHidden(true)
+    }
 
-            // Mitte: Betrag + Pfeil — unverändert
-            VStack(spacing: 2) {
-                Text("€ \(formatEUR(amountValue))")
-                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                    .foregroundColor(.sbTextPrimary)
-                    .lineLimit(1)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.sbBlueStrong.opacity(0.7))
-            }
-            .layoutPriority(1)
-
-            // Rechts: Empfänger — gleiches Pattern wie links: Logo VOR Name.
-            // Block ist rechts-anchored, Texte aber innerhalb leading-aligned
-            // damit Logo + Name visuell zusammenbleiben (kein leerer Spalt).
-            HStack(spacing: 6) {
-                if let brand = recipientBrand {
-                    BankBrandIcon(brand: brand, size: 16)
-                } else {
-                    Image(systemName: "building.columns.fill")
-                        .font(.system(size: 11))
-                        .foregroundColor(.sbTextSecondary)
-                        .frame(width: 16, height: 16)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(recipientBankName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.sbTextPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(name.trimmingCharacters(in: .whitespaces))
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.sbTextSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
+    /// In der engen Zeile die Marke („Sparkasse"), nicht der volle Name („Sparkasse Siegen").
+    private var senderMarke: String {
+        BankLogoAssets.resolve(displayName: slot?.displayName, logoID: slot?.logoId, iban: slot?.iban)?
+            .displayName ?? senderBankName
     }
 
     private var senderBankName: String {
@@ -1307,12 +1162,6 @@ struct TransferSheet: View {
                 iban: slot?.iban
             )?.displayName
             ?? L10n.t("Konto", "Account")
-    }
-
-    private var senderAccountLabel: String {
-        if let nick = slot?.nickname?.nilIfEmpty { return nick }
-        if let iban = slot?.iban.nilIfEmpty { return shortIban(iban) }
-        return ""
     }
 
     private var recipientBankName: String {
@@ -1333,7 +1182,6 @@ struct TransferSheet: View {
         // Sync-Resolver hat schon einen Treffer → kein async-Lookup nötig.
         if BankLogoAssets.find(byIBAN: target) != nil {
             previewedRecipientBank = nil
-            isPreviewingBank = false
             previewedForIban = target
             return
         }
@@ -1341,7 +1189,6 @@ struct TransferSheet: View {
         // Zu kurz → reset.
         guard target.count >= 15 else {
             previewedRecipientBank = nil
-            isPreviewingBank = false
             previewedForIban = ""
             return
         }
@@ -1352,12 +1199,10 @@ struct TransferSheet: View {
         // Demo-Mode: kein Routex-Call.
         if demoMode {
             previewedRecipientBank = nil
-            isPreviewingBank = false
             previewedForIban = target
             return
         }
 
-        isPreviewingBank = true
         previewBankTask = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
             if Task.isCancelled { return }
@@ -1368,7 +1213,6 @@ struct TransferSheet: View {
                 guard target == ibanClean else { return }
                 self.previewedRecipientBank = result
                 self.previewedForIban = target
-                self.isPreviewingBank = false
             }
         }
     }
@@ -1442,12 +1286,6 @@ struct TransferSheet: View {
         .buttonStyle(.plain)
     }
 
-    private func shortIban(_ iban: String) -> String {
-        let c = iban.replacingOccurrences(of: " ", with: "")
-        guard c.count > 8 else { return iban }
-        return "\(c.prefix(4)) … \(c.suffix(4))"
-    }
-
     // MARK: - Footer (3 Phasen + sending/terminal)
 
     @ViewBuilder
@@ -1464,52 +1302,56 @@ struct TransferSheet: View {
         }
     }
 
+    /// Warum der Knopf gesperrt ist oder der letzte Versuch nicht ging.
+    private var hinweis: String? {
+        if let bodyError { return bodyError }
+        guard phase == .idle, recipientReady, amountExceedsDispoLimit else { return nil }
+        return L10n.t("Betrag übersteigt den verfügbaren Rahmen.", "Amount exceeds the available limit.")
+    }
+
     private var footerIdle: some View {
-        HStack(spacing: 10) {
-            Spacer()
-            Button(action: {
+        VStack(spacing: 10) {
+            Group {
+                if let hinweis {
+                    Text(hinweis)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.sbRedStrong)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                } else if canSubmit {
+                    geldfluss
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 18)
+            Button {
                 guard canSubmit else { return }
                 confirmedSourceSlotId = slotId   // Quellkonto einfrieren
                 phase = .confirm
                 bodyError = nil
-            }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "paperplane.fill").font(.system(size: 11, weight: .semibold))
-                    if canSubmit {
-                        Text(L10n.t("€ \(formatEUR(amountValue)) senden",
-                                    "Send € \(formatEUR(amountValue))"))
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    } else {
-                        Text(L10n.t("Senden", "Send"))
-                            .font(.system(size: 13, weight: .semibold))
-                    }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(scheduledDate == nil
+                         ? L10n.t("Überweisung prüfen", "Review transfer")
+                         : L10n.t("Terminüberweisung prüfen", "Review scheduled transfer"))
+                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
-                .frame(minWidth: 130)
-                .foregroundColor(canSubmit ? .white : .sbTextSecondary)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(canSubmit ? Color.sbRedStrong : Color.sbSurfaceSoft)
-                )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HauptknopfStil())
             .disabled(!canSubmit)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(Color.panelBackground)
+        .padding(.top, 8)
     }
 
     private var footerConfirm: some View {
         VStack(alignment: .leading, spacing: 8) {
             (
-                Text("€ \(formatEUR(amountValue))").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                Text("\(formatEUR(amountValue)) €").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 + Text(" " + L10n.t("an", "to") + " ")
                 + Text(name.trimmingCharacters(in: .whitespaces)).font(.system(size: 12, weight: .semibold))
-                + Text(purpose.nilIfEmpty.map { " · \u{201E}\($0)\u{201C}" } ?? "")
                 + Text(" · ")
                 + Text(scheduleSuffix)
+                // Zuletzt, weil der Zweck lang sein kann und dann gekürzt wird.
+                + Text(purpose.nilIfEmpty.map { " · \u{201E}\($0)\u{201C}" } ?? "")
             )
             .font(.system(size: 12))
             .foregroundColor(.sbTextSecondary)
@@ -1538,24 +1380,15 @@ struct TransferSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "paperplane.fill").font(.system(size: 11, weight: .semibold))
                         Text(L10n.t("Bestätigen", "Confirm"))
-                            .font(.system(size: 13, weight: .semibold))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .foregroundColor(.white)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8).fill(Color.sbRedStrong)
-                    )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HauptknopfStil())
                 .keyboardShortcut(.defaultAction)
                 .disabled(phase != .confirm)
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(Color.panelBackground)
+        .padding(.top, 10)
     }
 
     private var footerDelaying: some View {
@@ -1594,24 +1427,15 @@ struct TransferSheet: View {
                             .font(.system(size: 10, weight: .semibold))
                         Text(L10n.t("Abbrechen (\(delayRemaining)s)",
                                     "Cancel (\(delayRemaining)s)"))
-                            .font(.system(size: 13, weight: .semibold))
                             .monospacedDigit()
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .foregroundColor(.white)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8).fill(Color.sbBlueStrong)
-                    )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HauptknopfStil())
                 .keyboardShortcut(.cancelAction)
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(Color.panelBackground)
+        .padding(.top, 10)
     }
 
     private var delayProgress: CGFloat {
@@ -1665,37 +1489,37 @@ struct TransferSheet: View {
             }
             .buttonStyle(SecondaryActionStyle())
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(Color.panelBackground)
+        .padding(.top, 10)
     }
 
     private var footerSent: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(Color.sbGreenStrong).frame(width: 28, height: 28)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundColor(.sbGreenStrong)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(sentTitle)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                    Text(sentSubtitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(.sbTextSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(sentTitle)
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-                Text(sentSubtitle)
-                    .font(.system(size: 11))
-                    .foregroundColor(.sbTextSecondary)
+            HStack(spacing: 8) {
+                Button(L10n.t("Neue Überweisung", "New transfer")) { resetForNext() }
+                    .buttonStyle(SecondaryActionStyle())
+                Spacer()
+                Button(L10n.t("Schließen", "Close")) { onClose() }
+                    .buttonStyle(SecondaryActionStyle())
+                    .keyboardShortcut(.defaultAction)
             }
-            Spacer()
-            Button(L10n.t("Neue Überweisung", "New transfer")) { resetForNext() }
-                .buttonStyle(SecondaryActionStyle())
-            Button(L10n.t("Schließen", "Close")) { onClose() }
-                .buttonStyle(SecondaryActionStyle())
-                .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(Color.panelBackground)
+        .padding(.top, 10)
     }
 
     private var footerTerminal: some View {
@@ -1705,9 +1529,7 @@ struct TransferSheet: View {
                 .buttonStyle(SecondaryActionStyle())
                 .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(Color.panelBackground)
+        .padding(.top, 10)
     }
 
     // MARK: - Terminal view
@@ -1751,18 +1573,18 @@ struct TransferSheet: View {
             return L10n.t("am \(TransferScheduleHelpers.formatDateDisplay(d))",
                           "on \(TransferScheduleHelpers.formatDateDisplay(d))")
         }
-        return produkt == .sepaCreditTransfer
-            ? L10n.t("als normale Überweisung", "as a regular transfer")
-            : L10n.t("sofort", "now")
+        return echtzeit
+            ? L10n.t("in Echtzeit, wenn die Bank es kann", "instant if the bank supports it")
+            : L10n.t("als normale Überweisung", "as a regular transfer")
     }
 
     private var sentTitle: String {
         let n = name.trimmingCharacters(in: .whitespaces)
         if scheduledDate == nil {
-            return L10n.t("€ \(formatEUR(amountValue)) an \(n) gesendet",
+            return L10n.t("\(formatEUR(amountValue)) € an \(n) gesendet",
                           "€ \(formatEUR(amountValue)) sent to \(n)")
         }
-        return L10n.t("€ \(formatEUR(amountValue)) an \(n) terminiert",
+        return L10n.t("\(formatEUR(amountValue)) € an \(n) terminiert",
                       "€ \(formatEUR(amountValue)) scheduled to \(n)")
     }
 
@@ -1771,12 +1593,12 @@ struct TransferSheet: View {
             return L10n.t("Ausführung am \(TransferScheduleHelpers.formatDateDisplay(d))",
                           "executes on \(TransferScheduleHelpers.formatDateDisplay(d))")
         }
-        if produkt == .sepaCreditTransfer {
+        if !echtzeit {
             return L10n.t("als normale Überweisung, meist am nächsten Bankarbeitstag auf dem Konto",
                           "as a regular transfer, usually there on the next banking day")
         }
-        return L10n.t("in 1–2 Sekunden auf seinem Konto",
-                      "arrives in 1–2 seconds")
+        return L10n.t("in Sekunden auf dem Konto, ohne Echtzeit meist am nächsten Bankarbeitstag",
+                      "there in seconds, without instant usually on the next banking day")
     }
 
     // MARK: - Autocomplete actions
@@ -1806,10 +1628,11 @@ struct TransferSheet: View {
         // Browser-Default-Tab-Order so wie sie ist.
     }
 
-    private func stepHighlight(by delta: Int) {
-        guard !acMatches.isEmpty else { return }
+    private func stepHighlight(by delta: Int) -> KeyPress.Result {
         let n = acMatches.count
+        guard n > 0 else { return .ignored }
         acHighlightIndex = (acHighlightIndex + delta + n) % n
+        return .handled
     }
 
     private func acceptHighlightedAC() {
@@ -1825,7 +1648,6 @@ struct TransferSheet: View {
         let loaded = (try? TransferRecipientStore.loadCandidates(
             slotId: slotId, bankId: bankId
         )) ?? []
-        let detectedIban = IbanClipboardScanner.detectIban()
         // Ganzen Block parsen (Name/IBAN/Betrag/Zweck) — auch wenn alles in einem
         // Rutsch kopiert wurde. Kein Logging: Pasteboard kann sensibel sein.
         let parsedClipboard = NSPasteboard.general.string(forType: .string)
@@ -1834,17 +1656,11 @@ struct TransferSheet: View {
         await MainActor.run {
             self.allRecipients = loaded
             // Banner nur einblenden wenn der User noch nichts ins IBAN-Feld
-            // getippt hat — sonst nervig. detectedIban ist syntaktisch valide.
+            // getippt hat — sonst nervig.
             if self.ibanClean.isEmpty {
-                self.clipboardIbanCandidate = detectedIban
                 self.clipboardParsed = parsedClipboard
             }
         }
-    }
-
-    private func setAmount(_ amount: Decimal) {
-        guard amountFieldEnabled else { return }
-        amountInput = formatAmountForInput(amount)
     }
 
     private func resetForNext() {
@@ -1854,7 +1670,8 @@ struct TransferSheet: View {
         amountInput = ""
         purpose = ""
         scheduledDate = nil
-        produkt = .defaultSEPACreditTransfer
+        echtzeit = true
+        ausfuehrungOffen = false
         showSchedulePicker = false
         bodyError = nil
         informRecipient = false
@@ -1957,7 +1774,7 @@ struct TransferSheet: View {
                     userId: userId,
                     password: password,
                     requestedExecutionDate: scheduledDate,
-                    produkt: Self.produkt(gewaehlt: produkt, termin: scheduledDate)
+                    produkt: Self.produkt(echtzeit: echtzeit, termin: scheduledDate)
                 )
             }
             await MainActor.run {
@@ -2084,169 +1901,58 @@ private struct AutocompleteRow: View {
     let onPick: () -> Void
     let onHover: () -> Void
 
+    private var bank: BankLogoAssets.BankBrand? {
+        BankLogoAssets.resolve(displayName: nil, logoID: nil, iban: candidate.creditorIban)
+    }
+
     var body: some View {
         Button(action: onPick) {
             HStack(spacing: 10) {
-                MerchantOrPersonIcon(name: candidate.creditorName, kind: candidate.kind, size: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(candidate.creditorName)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.sbTextPrimary)
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(shortIban(candidate.creditorIban))
-                            .font(.system(size: 10.5).monospacedDigit())
+                if let bank {
+                    BankBrandIcon(brand: bank, size: 22)
+                } else {
+                    MerchantOrPersonIcon(name: candidate.creditorName, kind: candidate.kind, size: 22)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        // Passt der Bankname nicht, fällt er ganz weg. Das Logo bleibt.
+                        ViewThatFits(in: .horizontal) {
+                            if let bank {
+                                Text("\(Text(candidate.creditorName).fontWeight(.medium).foregroundColor(.sbTextPrimary))  ·  \(bank.displayName)")
+                            }
+                            Text(candidate.creditorName).fontWeight(.medium).foregroundColor(.sbTextPrimary)
+                        }
+                        .font(.system(size: 12.5))
+                        Spacer(minLength: 4)
                         if !candidate.lastBookingDate.isEmpty {
-                            Text("·")
-                            Text(L10n.t("zuletzt \(candidate.lastDateLabel())",
-                                        "last \(candidate.lastDateLabel())"))
+                            Text(L10n.t("Zuletzt \(candidate.lastDateLabel())",
+                                        "Last \(candidate.lastDateLabel())"))
+                                .font(.system(size: 11))
+                                .fixedSize()
                         }
                     }
-                    .font(.system(size: 10.5))
                     .foregroundColor(.sbTextSecondary)
-                    .lineLimit(1)
+                    Text(formatIbanGroups(candidate.creditorIban))
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundColor(.sbTextPrimary)
                 }
-                Spacer()
+                .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.leading, 11)
+            .padding(.trailing, 14)
+            .frame(height: 53)
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(highlighted ? Color.accentColor.opacity(0.12) : Color.clear)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(highlighted ? Color(nsColor: .systemBlue).opacity(0.13) : Color.clear)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { if $0 { onHover() } }
     }
-
-    private func shortIban(_ iban: String) -> String {
-        let c = iban.replacingOccurrences(of: " ", with: "")
-        guard c.count > 8 else { return iban }
-        return "\(c.prefix(4)) … \(c.suffix(4))"
-    }
-}
-
-// MARK: - SourcePill
-
-private struct SourcePill: View {
-    let slot: BankSlot?
-    /// Alle eingerichteten Slots — bei >1 wird die Pill zum Dropdown.
-    /// Single-Bank: bleibt read-only Pill wie bisher.
-    var allSlots: [BankSlot] = []
-    /// Wird mit dem neuen activeIndex gerufen. nil = read-only.
-    var onSelect: ((Int) -> Void)? = nil
-
-    @ObservedObject private var store = BankLogoStore.shared
-
-    private var brand: BankLogoAssets.BankBrand? {
-        BankLogoAssets.resolve(
-            displayName: slot?.displayName,
-            logoID: slot?.logoId,
-            iban: slot?.iban
-        )
-    }
-
-    private var hasMultipleSlots: Bool {
-        allSlots.count > 1 && onSelect != nil
-    }
-
-    var body: some View {
-        Group {
-            if hasMultipleSlots {
-                Menu {
-                    ForEach(Array(allSlots.enumerated()), id: \.element.id) { idx, s in
-                        Button {
-                            onSelect?(idx)
-                        } label: {
-                            // Checkmark für aktiven Slot — macOS-Menu konvention.
-                            let isActive = s.id == slot?.id
-                            HStack {
-                                Image(systemName: isActive ? "checkmark" : "")
-                                    .frame(width: 12)
-                                Text(labelFor(slot: s))
-                            }
-                        }
-                    }
-                } label: {
-                    pillContent(showChevron: true)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            } else {
-                pillContent(showChevron: false)
-            }
-        }
-        .onAppear { store.preload(brand: brand) }
-    }
-
-    private func pillContent(showChevron: Bool) -> some View {
-        HStack(spacing: 6) {
-            // Bank-Logo: NSImage VOR der SwiftUI-Konversion auf 14×14 setzen.
-            // SwiftUI's Menu-Label auf macOS ignoriert .frame/.fixedSize beim
-            // resizable Image und bläht es auf Container-Größe auf — pre-sized
-            // NSImage hat intrinsische 14×14-Size und wird respektiert.
-            if let brand, let img = store.image(for: brand), let sized = sizedLogo(img) {
-                Image(nsImage: sized)
-                    .frame(width: 14, height: 14)
-            } else {
-                Image(systemName: "creditcard.fill")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.sbTextSecondary)
-                    .frame(width: 14, height: 14)
-            }
-
-            Text(labelFor(slot: slot))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.sbTextPrimary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            if showChevron {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundColor(.sbTextSecondary)
-                    .fixedSize()
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-            Capsule().fill(Color.sbSurface)
-        )
-        .overlay(
-            Capsule().stroke(Color.sbBorder, lineWidth: 0.5)
-        )
-        .contentShape(Capsule())
-    }
-
-    /// Kopiert das NSImage und setzt die intrinsische `size` auf 14×14.
-    /// Verhindert die SwiftUI-Menu-Label-Inflation auf macOS.
-    private func sizedLogo(_ src: NSImage) -> NSImage? {
-        guard let copy = src.copy() as? NSImage else { return nil }
-        copy.size = NSSize(width: 14, height: 14)
-        return copy
-    }
-
-    private func labelFor(slot: BankSlot?) -> String {
-        slot?.nickname?.nilIfEmpty
-            ?? slot?.displayName.nilIfEmpty
-            ?? L10n.t("Aktives Konto", "Active account")
-    }
 }
 
 // MARK: - Shared atoms
-
-private struct CapsLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.6)
-            .foregroundColor(.sbTextSecondary.opacity(0.85))
-    }
-}
 
 private struct MerchantOrPersonIcon: View {
     let name: String
@@ -2351,21 +2057,6 @@ private struct BankBrandIcon: View {
     }
 }
 
-private struct ProgressBar: View {
-    let progress: CGFloat
-    let accent: Color
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.sbBorder.opacity(0.5))
-                Capsule().fill(accent)
-                    .frame(width: geo.size.width * progress)
-            }
-        }
-    }
-}
-
 /// „🎭 Demo" – das Kennzeichen, dass hier nichts echt ist.
 ///
 /// Nicht mehr `private`, weil es dieselbe Marke auch im Flyout und über der
@@ -2382,6 +2073,25 @@ struct DemoBadge: View {
             .background(
                 RoundedRectangle(cornerRadius: 6).fill(Color.sbSurfaceSoft)
             )
+    }
+}
+
+/// Der eine Knopf, der den nächsten Schritt auslöst: volle Breite, 36 pt.
+private struct HauptknopfStil: ButtonStyle {
+    @Environment(\.isEnabled) private var aktiv
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(aktiv ? .white : .sbTextSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(aktiv ? Color(nsColor: .systemBlue) : Color.sbBorder)
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Rectangle())
     }
 }
 
@@ -2405,76 +2115,7 @@ private struct SecondaryActionStyle: ButtonStyle {
     }
 }
 
-// MARK: - KeyHandlingView (NSViewRepresentable für ↑/↓/Enter/Esc im Autocomplete)
-//
-// SwiftUI bietet keinen direkten Hook für Pfeil-Tasten ohne TextEditor-
-// Submit-Override. Ein dünner NSView mit `keyDown`-Override fängt die Events
-// während das TextField den Fokus hat. Aktiviert sich nur wenn die AC-Liste
-// sichtbar ist.
-
-private struct KeyHandlingView: NSViewRepresentable {
-    let onUp: () -> Void
-    let onDown: () -> Void
-    let onEnter: () -> Void
-    let onEscape: () -> Void
-    let isActive: Bool
-
-    func makeNSView(context: Context) -> KeyCatcherView {
-        let v = KeyCatcherView()
-        v.onUp = onUp
-        v.onDown = onDown
-        v.onEnter = onEnter
-        v.onEscape = onEscape
-        v.isActive = isActive
-        return v
-    }
-
-    func updateNSView(_ v: KeyCatcherView, context: Context) {
-        v.onUp = onUp; v.onDown = onDown; v.onEnter = onEnter; v.onEscape = onEscape
-        v.isActive = isActive
-    }
-}
-
-private final class KeyCatcherView: NSView {
-    var onUp:     (() -> Void)?
-    var onDown:   (() -> Void)?
-    var onEnter:  (() -> Void)?
-    var onEscape: (() -> Void)?
-    var isActive: Bool = false
-
-    override var acceptsFirstResponder: Bool { false }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard isActive else { return false }
-        guard event.type == .keyDown else { return false }
-        switch Int(event.keyCode) {
-        case 126: onUp?();    return true   // ↑
-        case 125: onDown?();  return true   // ↓
-        case 36, 76: onEnter?(); return true // Enter / Numpad-Enter
-        case 53:  onEscape?(); return true   // Esc
-        default:  return false
-        }
-    }
-}
-
 // MARK: - IBAN-Helpers
-
-/// Erwartete IBAN-Länge pro Country (Auszug). Default 22 (DE).
-private func ibanLengthFor(country: String) -> Int {
-    switch country.uppercased() {
-    case "DE": return 22
-    case "AT": return 20
-    case "NL": return 18
-    case "FR": return 27
-    case "ES": return 24
-    case "IT": return 27
-    case "CH": return 21
-    case "LU": return 20
-    case "BE": return 16
-    case "GB": return 22
-    default:   return 22
-    }
-}
 
 /// Formatiert IBAN in 4er-Gruppen für die Anzeige im Input.
 private func formatIbanGroups(_ raw: String) -> String {
