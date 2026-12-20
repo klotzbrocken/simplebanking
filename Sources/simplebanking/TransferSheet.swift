@@ -271,15 +271,14 @@ struct TransferSheet: View {
         }
     }
 
-    /// Autocomplete-Treffer: Substring-Match auf Name, sortiert nach
-    /// Häufigkeit, max. 4. Liefert `[]` wenn Feld nicht fokussiert oder
+    /// Autocomplete-Treffer: Substring-Match auf Name, Reihenfolge vom
+    /// `TransferRecipientStore`, max. 4. Liefert `[]` wenn Feld nicht fokussiert oder
     /// noch nichts getippt.
     private var acMatches: [TransferRecipientCandidate] {
         guard nameFocused, !trefferZu, !name.isEmpty else { return [] }
         let q = name.lowercased()
         return allRecipients
             .filter { $0.creditorName.lowercased().contains(q) }
-            .sorted { $0.frequency > $1.frequency }
             .prefix(4)
             .map { $0 }
     }
@@ -790,7 +789,7 @@ struct TransferSheet: View {
 
     private var autocompleteList: some View {
         VStack(spacing: 0) {
-            ForEach(Array(acMatches.enumerated()), id: \.element.creditorIban) { idx, c in
+            ForEach(Array(acMatches.enumerated()), id: \.offset) { idx, c in
                 AutocompleteRow(
                     candidate: c,
                     highlighted: idx == acHighlightIndex,
@@ -1646,7 +1645,7 @@ struct TransferSheet: View {
     private func loadInitial() async {
         let bankId = demoMode ? "demo" : "primary"
         let loaded = (try? TransferRecipientStore.loadCandidates(
-            slotId: slotId, bankId: bankId
+            slotId: slotId, quellIban: slot?.iban, bankId: bankId
         )) ?? []
         // Ganzen Block parsen (Name/IBAN/Betrag/Zweck) — auch wenn alles in einem
         // Rutsch kopiert wurde. Kein Logging: Pasteboard kann sensibel sein.

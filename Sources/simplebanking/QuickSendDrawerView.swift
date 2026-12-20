@@ -144,13 +144,12 @@ struct QuickSendDrawerView: View {
 
     // MARK: Autocomplete (Empfänger aus der Umsatzhistorie)
 
-    /// Treffer nach Name, häufigste zuerst — gleiche Logik wie im großen TransferSheet.
+    /// Treffer nach Name, Reihenfolge vom `TransferRecipientStore` — gleiche Logik wie im großen TransferSheet.
     private var acMatches: [TransferRecipientCandidate] {
         let q = name.trimmingCharacters(in: .whitespaces).lowercased()
         guard q.count >= 2, !acPicked else { return [] }
         return recipientCandidates
             .filter { $0.creditorName.lowercased().contains(q) }
-            .sorted { $0.frequency > $1.frequency }
             .prefix(3)
             .map { $0 }
     }
@@ -206,7 +205,9 @@ struct QuickSendDrawerView: View {
     private func loadRecipientCandidates() {
         let bankId = UserDefaults.standard.bool(forKey: "demoMode") ? "demo" : "primary"
         recipientCandidates = (try? TransferRecipientStore.loadCandidates(
-            slotId: sourceSlotId, bankId: bankId
+            slotId: sourceSlotId,
+            quellIban: MultibankingStore.shared.slots.first { $0.id == sourceSlotId }?.iban,
+            bankId: bankId
         )) ?? []
     }
 

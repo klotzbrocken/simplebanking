@@ -76,6 +76,8 @@ struct TransferRecipientCandidate: Equatable, Sendable {
     let frequency: Int
     /// ISO-Datum der letzten Buchung (yyyy-MM-dd).
     let lastBookingDate: String
+    /// Zuletzt Dauerauftrag oder Lastschrift: Dahin überweist niemand von Hand.
+    var laeuftVonSelbst = false
 
     /// Heuristische Klassifikation für UI-Akzente.
     var kind: TransferRecipientKind {
@@ -108,26 +110,31 @@ struct TransferRecipientCandidate: Equatable, Sendable {
 
 enum TransferRecipientStore {
 
-    /// Lädt die Empfänger-Kandidaten für den aktiven Slot, sortiert nach
-    /// `frequency × recencyBoost`. Default-Limit ist großzügig gewählt
-    /// (1000), damit auch selten benutzte Empfänger noch in der Suche
-    /// auffindbar sind — die UI rendert nur die Top-3, aber die volle
-    /// Liste liegt in-memory für die Filter-Suche zur Verfügung.
+    /// Lädt die Empfänger-Kandidaten für den aktiven Slot: erst, wohin von Hand
+    /// überwiesen wird, dann Daueraufträge und Lastschriften, jeweils nach
+    /// `frequency × recencyBoost`. Die UI zeigt davon die ersten Treffer und
+    /// sortiert nicht noch einmal. Ohne Limit, damit auch seltene auffindbar sind.
+    ///
+    /// `quellIban` ist das Konto, von dem überwiesen wird. Manche Banken melden es
+    /// selbst als Empfänger, als Ziel taugt es nie.
     ///
     /// `today` ist injizierbar für deterministische Tests.
     static func loadCandidates(
         slotId: String,
-        limit: Int = 1000,
+        quellIban: String? = nil,
         today: Date = Date(),
         bankId: String = "primary"
     ) throws -> [TransferRecipientCandidate] {
         let raw = try TransactionsDatabase.loadOutgoingRecipientCandidates(
             slotId: slotId,
-            limit: limit,
             bankId: bankId
         )
-        let sorted = raw.sorted { score($0, today: today) > score($1, today: today) }
-        return Array(sorted.prefix(limit))
+        let quelle = quellIban?.filter { !$0.isWhitespace }.uppercased() ?? ""
+        return raw
+            .filter { quelle.isEmpty || $0.creditorIban.uppercased() != quelle }
+            .map { (c: $0, rang: ($0.laeuftVonSelbst ? 0 : 1, score($0, today: today), $0.lastBookingDate, $0.creditorName, $0.creditorIban)) }
+            .sorted { $0.rang > $1.rang }
+            .map(\.c)
     }
 
     /// Substring-Match auf Name oder IBAN. Case-insensitive.

@@ -11,6 +11,7 @@
 
 ### Behoben
 
+- **Die Empfängersuche zeigt zuerst, wohin du von Hand überweist.** Bisher zählte nur die Zahl der Buchungen, dadurch standen Daueraufträge und Lastschriften vorn und verdrängten eigene Überweisungen. Derselbe Empfänger in verschiedener Schreibweise ist jetzt ein Eintrag, und das Quellkonto wird nicht mehr vorgeschlagen.
 - **Pfeiltasten in der Empfängersuche** wechseln jetzt die Markierung.
 - **`sb refresh` speichert jetzt auch die Umsätze.** Bisher wurden sie geladen, aber nur beim Öffnen der Umsatzliste gespeichert. CLI, Raycast und KI-Programme zeigten deshalb alte Buchungen. Scheitert der Abruf der Umsätze, meldet `sb refresh` das jetzt.
 - **Keine verlorenen Änderungen mehr, wenn mehrere Programme zugleich auf die Datenbank zugreifen.** Die App wartet jetzt kurz, statt sofort aufzugeben.

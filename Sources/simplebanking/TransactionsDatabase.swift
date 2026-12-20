@@ -1028,89 +1028,46 @@ enum TransactionsDatabase {
     /// den Counterparty im `debtor`-Feld ab. IBAN kann fehlen (manuelle
     /// Aufträge ohne IBAN-Rückgabe von der Bank); solche Kandidaten
     /// erscheinen trotzdem in der Liste — die UI fragt dann den User nach
-    /// der IBAN, bevor gesendet wird. Gruppierung: nach `(iban, name)` —
-    /// gleiche IBAN = ein Empfänger; wenn IBAN fehlt, nach Name getrennt.
-    /// Sortierung: `frequency DESC, last_date DESC`; Recency-Boost-Re-Sort
-    /// findet im `TransferRecipientStore` statt.
+    /// der IBAN, bevor gesendet wird. Gruppierung: nach `(iban, name)`, beim
+    /// Namen ohne Groß-/Kleinschreibung: Banken schreiben denselben Empfänger mal
+    /// „Max Muster", mal „MAX MUSTER". Angezeigt wird die jüngste Schreibweise.
+    /// Ungeordnet, die Reihenfolge macht der `TransferRecipientStore`.
     static func loadOutgoingRecipientCandidates(
         slotId: String,
-        limit: Int = 1000,
         bankId: String = "primary"
     ) throws -> [TransferRecipientCandidate] {
         try migrate(bankId: bankId)
-        let queue = try makeQueue(bankId: bankId)
-
-        let aggSql = """
-            SELECT IFNULL(iban, '') AS iban_key,
-                   COALESCE(NULLIF(empfaenger, ''), NULLIF(absender, '')) AS name_key,
-                   COUNT(*) AS freq,
-                   MAX(buchungsdatum) AS last_date
-            FROM transactions
-            WHERE slot_id = ? AND betrag < 0
-            GROUP BY iban_key, name_key
-            HAVING name_key IS NOT NULL
-            ORDER BY freq DESC, last_date DESC
-            LIMIT ?
-            """
-
-        return try queue.read { db in
-            let aggRows = try Row.fetchAll(db, sql: aggSql, arguments: [slotId, limit])
-            var candidates: [TransferRecipientCandidate] = []
-            candidates.reserveCapacity(aggRows.count)
-            for row in aggRows {
-                let name: String = row["name_key"] ?? ""
-                let iban: String = row["iban_key"] ?? ""
-                let freq: Int = row["freq"] ?? 0
-                let lastDate: String = row["last_date"] ?? ""
-
-                // Most-frequent absolute Betrag — Mode statt Mean, damit Miete
-                // (immer 1200 €) trotz einer Sonderzahlung (300 €) als Default-
-                // Wert erscheint. Bei Ties: kleinster Betrag (defensiv).
-                // Match auf das gleiche (iban, name)-Paar wie die Aggregation —
-                // sonst würden bei mehreren IBAN-losen Empfängern die Beträge
-                // gemischt.
-                let amountSql = """
-                    SELECT abs(betrag) AS amt, COUNT(*) AS cnt
-                    FROM transactions
-                    WHERE slot_id = ? AND betrag < 0
-                          AND IFNULL(iban, '') = ?
-                          AND COALESCE(NULLIF(empfaenger, ''), NULLIF(absender, '')) = ?
-                    GROUP BY abs(betrag)
-                    ORDER BY cnt DESC, amt ASC
-                    LIMIT 1
-                    """
-                let amountRow = try Row.fetchOne(db, sql: amountSql, arguments: [slotId, iban, name])
-                let mostFrequentAmount: Decimal? = amountRow.flatMap {
-                    if let d: Double = $0["amt"] {
-                        return Decimal(d)
-                    }
-                    return nil
-                }
-
-                // Letzter Verwendungszweck — egal ob leer oder gefüllt; UI-Code
-                // entscheidet ob er als Default eingesetzt wird.
-                let remSql = """
-                    SELECT verwendungszweck
-                    FROM transactions
-                    WHERE slot_id = ? AND betrag < 0
-                          AND IFNULL(iban, '') = ?
-                          AND COALESCE(NULLIF(empfaenger, ''), NULLIF(absender, '')) = ?
-                    ORDER BY buchungsdatum DESC
-                    LIMIT 1
-                    """
-                let remRow = try Row.fetchOne(db, sql: remSql, arguments: [slotId, iban, name])
-                let lastRemittance: String? = remRow?["verwendungszweck"]
-
-                candidates.append(TransferRecipientCandidate(
-                    creditorName: name,
-                    creditorIban: iban,
-                    mostFrequentAmount: mostFrequentAmount,
-                    lastRemittance: lastRemittance,
-                    frequency: freq,
-                    lastBookingDate: lastDate
-                ))
-            }
-            return candidates
+        let rows = try makeQueue(bankId: bankId).read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT IFNULL(iban, '') AS iban, COALESCE(NULLIF(empfaenger, ''), absender) AS name,
+                       abs(betrag) AS betrag, buchungsdatum, verwendungszweck, additional_information,
+                       json_extract(raw_json, '$.bankTransactionCode') AS code
+                FROM transactions
+                WHERE slot_id = ? AND betrag < 0 AND name <> ''
+                ORDER BY buchungsdatum DESC, bank_order IS NULL, bank_order, rowid
+                """, arguments: [slotId])
+        }
+        let gruppen = Dictionary(grouping: rows) { row in
+            let name: String = row["name"]
+            return [row["iban"], name.split(whereSeparator: \.isWhitespace).joined(separator: " ").uppercased()]
+        }
+        return gruppen.values.compactMap { g in
+            guard let neueste = g.first else { return nil }
+            // Häufigster Betrag statt Mittelwert, damit Miete (immer 1200 €) trotz einer
+            // Sonderzahlung (300 €) als Vorgabe erscheint. Bei Gleichstand der kleinste.
+            let betraege = Dictionary(grouping: g) { $0["betrag"] as Double }.mapValues(\.count)
+            let haeufigster = betraege.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
+            let code: String? = neueste["code"], text: String? = neueste["additional_information"]
+            return TransferRecipientCandidate(
+                creditorName: neueste["name"],
+                creditorIban: neueste["iban"],
+                mostFrequentAmount: haeufigster.map { Decimal($0) },
+                lastRemittance: neueste["verwendungszweck"],
+                frequency: g.count,
+                lastBookingDate: neueste["buchungsdatum"],
+                laeuftVonSelbst: BookingType.isStandingOrder(code: code) || BookingType.isStandingOrder(text: text)
+                    || TransactionCategorizer.istLastschrift(bankTransactionCode: code, additionalInformation: text)
+            )
         }
     }
 
