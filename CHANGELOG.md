@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Behoben
+
+- **`sb refresh` speichert jetzt auch die Umsätze.** Bisher wurden sie geladen, aber nur beim Öffnen der Umsatzliste gespeichert. CLI, Raycast und KI-Programme zeigten deshalb alte Buchungen. Scheitert der Abruf der Umsätze, meldet `sb refresh` das jetzt.
+- **Keine verlorenen Änderungen mehr, wenn mehrere Programme zugleich auf die Datenbank zugreifen.** Die App wartet jetzt kurz, statt sofort aufzugeben.
+- **Zurücksetzen lässt keine Umsätze mehr zurück.** Sicherungskopien der Datenbank, die Auswertung und Überweisungsentwürfe blieben bisher liegen. Auch beim Löschen eines Kontos verschwinden die Sicherungskopien.
+- **Zurücksetzen in den Einstellungen** brachte die alten Konten wieder zurück. Es macht jetzt dasselbe wie der Menüpunkt.
+- **Ältere Umsätze landen immer im richtigen Konto,** auch wenn man während des Imports das Konto wechselt.
+- **Ein Konto ohne gespeicherte Zugangsdaten sperrt die App nicht mehr,** wenn man seine Umsatzliste öffnet.
+
 ## [2.5.2] — 2026-12-19
 
 ### Neu

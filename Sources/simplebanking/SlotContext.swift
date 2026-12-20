@@ -52,4 +52,13 @@ enum SlotContext {
         CredentialsStore.activeSlotId = snapshot.credentials
         TransactionsDatabase.activeSlotId = snapshot.database
     }
+
+    /// Wie `restore`, aber nur, wenn seit `epoch` niemand das Konto gewechselt hat. Sonst
+    /// stellte ein langer Import das Konto zurück, das der Nutzer längst verlassen hat.
+    /// `epoch` ist `MultibankingStore.activeSlotEpoch` von vor dem Wechsel.
+    @MainActor
+    static func restore(_ snapshot: Snapshot, unlessSwitchedSince epoch: Int) {
+        guard MultibankingStore.shared.activeSlotEpoch == epoch else { return }
+        restore(snapshot)
+    }
 }

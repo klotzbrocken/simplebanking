@@ -21,8 +21,9 @@ enum YaxiDeepSyncImporter {
         // Switch active slot so credentials/session/database all target the right bank.
         // Snapshot/restore pattern via SlotContext — sicher gegen vergessenen Layer.
         let snapshot = SlotContext.snapshot()
+        let epoch = MultibankingStore.shared.activeSlotEpoch
         SlotContext.activate(slotId: slotId)
-        defer { SlotContext.restore(snapshot) }
+        defer { SlotContext.restore(snapshot, unlessSwitchedSince: epoch) }
 
         let creds: StoredCredentials
         do {
@@ -34,7 +35,7 @@ enum YaxiDeepSyncImporter {
         }
 
         // Count rows before so we can report inserted vs duplicates.
-        let countBefore = (try? TransactionsDatabase.loadTransactions(days: days).count) ?? 0
+        let countBefore = (try? TransactionsDatabase.loadUnifiedTransactions(slots: [slotId], days: days).count) ?? 0
 
         let from = isoDate(daysAgo: days)
         AppLogger.log("DeepSync: slot=\(slotId.prefix(8)) days=\(days) from=\(from)", category: "Import")
@@ -60,12 +61,12 @@ enum YaxiDeepSyncImporter {
         }
 
         do {
-            try TransactionsDatabase.upsert(transactions: txs, purgeStalePending: false)
+            try TransactionsDatabase.upsert(transactions: txs, slotId: slotId, purgeStalePending: false)
         } catch {
             throw ImportError.databaseFailed(error.localizedDescription)
         }
 
-        let countAfter = (try? TransactionsDatabase.loadTransactions(days: days).count) ?? countBefore
+        let countAfter = (try? TransactionsDatabase.loadUnifiedTransactions(slots: [slotId], days: days).count) ?? countBefore
         let inserted = max(0, countAfter - countBefore)
         let duplicates = max(0, txs.count - inserted)
 

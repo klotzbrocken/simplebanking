@@ -15,6 +15,8 @@ extension Notification.Name {
     static let checkForUpdatesRequested = Notification.Name("simplebanking.checkForUpdatesRequested")
     /// Einstellungen → Allgemein → „simplebanking beenden" → `BalanceBar.quit`.
     static let quitRequested = Notification.Name("simplebanking.quitRequested")
+    /// Einstellungen → „Zurücksetzen" (schon bestätigt) → `BalanceBar.performSecurityReset`.
+    static let resetRequested = Notification.Name("simplebanking.resetRequested")
     /// „Freigabe neu anstoßen" (TAN-Zeile der Umsatzliste bzw. Statusmenü)
     /// → `BalanceBar.freigabeNeuAnstossen`.
     static let freigabeNeuAnstossen = Notification.Name("simplebanking.freigabeNeuAnstossen")
@@ -411,6 +413,9 @@ struct SettingsView: View {
         let wasActive = MultibankingStore.shared.activeSlot?.id == slotId
 
         MultibankingStore.shared.removeSlot(id: slotId)
+        // Nicht in `removeSlot`: Das läuft auch, wenn ein Händler-Login abgebrochen wird,
+        // und dafür sollen die Rückfallebenen nicht verloren gehen.
+        CredentialsStore.deleteDatabaseBackups()
 
         NotificationCenter.default.post(
             name: Notification.Name("simplebanking.slotDeleted"),
@@ -4102,27 +4107,7 @@ struct SettingsView: View {
     }
 
     private func resetApp() {
-        // Delete all credentials, DB files, attachments (all slots)
-        CredentialsStore.deleteAllData()
-        BiometricStore.clear()
-        BiometricStore.clearAutoUnlock()
-        llmAPIKeyPresent = false
-        publishAPIKeyChanged(nil)
-
-        // Clear YAXI keychain sessions for all slots
-        let allSlotIds = MultibankingStore.shared.slots.map { $0.id } + ["legacy"]
-        Task {
-            for slotId in allSlotIds {
-                await YaxiService.clearSessionData(forSlotId: slotId)
-            }
-        }
-
-        // Reset all UserDefaults
-        if let bundleID = Bundle.main.bundleIdentifier {
-            UserDefaults.standard.removePersistentDomain(forName: bundleID)
-        }
-
-        // Close settings and trigger app restart hint
+        NotificationCenter.default.post(name: .resetRequested, object: nil)
         dismiss()
     }
 

@@ -26,8 +26,9 @@ enum PayPalDeepSyncImporter {
         // Dieselbe Klammer wie beim YAXI-Pendant: Zugangsdaten und Datenbank hängen
         // am aktiven Slot, und der darf hinterher wieder der sein, der es vorher war.
         let snapshot = SlotContext.snapshot()
+        let epoch = MultibankingStore.shared.activeSlotEpoch
         SlotContext.activate(slotId: slotId)
-        defer { SlotContext.restore(snapshot) }
+        defer { SlotContext.restore(snapshot, unlessSwitchedSince: epoch) }
 
         let gespeichert: StoredCredentials
         do {
@@ -44,7 +45,7 @@ enum PayPalDeepSyncImporter {
         }
         let creds = PayPalService.Credentials(user: user, pwd: pwd, signature: sig, sandbox: false)
 
-        let vorher = (try? TransactionsDatabase.loadTransactions(days: days).count) ?? 0
+        let vorher = (try? TransactionsDatabase.loadUnifiedTransactions(slots: [slotId], days: days).count) ?? 0
         AppLogger.log("PayPal-DeepSync: slot=\(slotId.prefix(8)) days=\(days)", category: "Import")
 
         let umsaetze: [TransactionsResponse.Transaction]
@@ -56,12 +57,12 @@ enum PayPalDeepSyncImporter {
         guard !umsaetze.isEmpty else { return .empty }
 
         do {
-            try TransactionsDatabase.upsert(transactions: umsaetze, purgeStalePending: false)
+            try TransactionsDatabase.upsert(transactions: umsaetze, slotId: slotId, purgeStalePending: false)
         } catch {
             throw ImportError.databaseFailed(error.localizedDescription)
         }
 
-        let nachher = (try? TransactionsDatabase.loadTransactions(days: days).count) ?? vorher
+        let nachher = (try? TransactionsDatabase.loadUnifiedTransactions(slots: [slotId], days: days).count) ?? vorher
         let neu = max(0, nachher - vorher)
         let dubletten = max(0, umsaetze.count - neu)
 

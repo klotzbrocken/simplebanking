@@ -692,6 +692,9 @@ enum TransactionsDatabase {
     /// genau eine hatte es vergessen — das war der 2.0.3-Fehler. Löschen soll dastehen,
     /// wo gelöscht wird, und nicht aus dem Vergessen entstehen. Die beiden Live-Pfade in
     /// `BalanceBar` geben `true` ausdrücklich mit.
+    /// `purgeAb`: Beginn des abgerufenen Zeitraums (yyyy-MM-dd). Ältere Vormerkungen
+    /// bleiben stehen, denn über sie sagt ein kurzer Abruf nichts aus.
+    ///
     /// Liefert die `tx_id`s in der Reihenfolge der übergebenen Buchungen.
     ///
     /// Gebraucht vom MoneyMoney-Import, der die Kategorie NACH dem Schreiben als
@@ -700,7 +703,7 @@ enum TransactionsDatabase {
     /// nachzubauen hieße, sie zweimal zu pflegen und beim nächsten Umbau
     /// auseinanderlaufen zu lassen.
     @discardableResult
-    static func upsert(transactions: [TransactionsResponse.Transaction], slotId explicitSlotId: String? = nil, bankId: String = "primary", purgeStalePending: Bool = false) throws -> [String] {
+    static func upsert(transactions: [TransactionsResponse.Transaction], slotId explicitSlotId: String? = nil, bankId: String = "primary", purgeStalePending: Bool = false, purgeAb: String = "") throws -> [String] {
         guard !transactions.isEmpty else { return [] }
 
         try migrate(bankId: bankId)
@@ -818,7 +821,7 @@ enum TransactionsDatabase {
             // We only remove rows that are still pending AND whose updated_at was NOT
             // touched by this batch (i.e., YAXI no longer includes them).
             if purgeStalePending {
-                try Self.purgeStalePending(db, slotId: slotId, olderThan: now)
+                try Self.purgeStalePending(db, slotId: slotId, olderThan: now, ab: purgeAb)
             }
         }
 
@@ -884,6 +887,22 @@ enum TransactionsDatabase {
                  WHERE slot_id = ? AND buchungsdatum IS NOT NULL AND buchungsdatum <> ''
                 """, arguments: [slotId])
         }
+    }
+
+    /// Ab wann der Abruf im Hintergrund holt: ab der jüngsten gespeicherten Buchung,
+    /// mindestens ab `vor7Tagen`, höchstens ab `fenster` (dem Zeitraum der Umsatzliste).
+    ///
+    /// Feste sieben Tage ließen nach einer Pause eine Lücke. Bei einem leeren Konto lägen
+    /// dann nur sieben Tage vor, und die Naht des MoneyMoney-Imports (`aeltesteBuchung`)
+    /// stünde falsch. Alle Daten als yyyy-MM-dd, der Textvergleich ist der Datumsvergleich.
+    static func abrufBeginn(slotId: String, vor7Tagen: String, fenster: String,
+                            bankId: String = "primary") throws -> String {
+        try migrate(bankId: bankId)
+        let juengste = try makeQueue(bankId: bankId).read { db in
+            try String.fetchOne(db, sql: "SELECT max(buchungsdatum) FROM transactions WHERE slot_id = ?",
+                                arguments: [slotId])
+        }
+        return max(fenster, min(vor7Tagen, juengste ?? ""))
     }
 
     /// Tag und Betrag jeder Buchung ab einem Datum — der Schlüssel, über den die
@@ -1618,6 +1637,12 @@ enum TransactionsDatabase {
     static func makeQueue(bankId: String = "primary") throws -> DatabaseQueue {
         let path = try databaseURL(bankId: bankId).path
         var configuration = Configuration()
+        // App, `sb`, MCP und Widget teilen sich die Datei. Ohne Wartezeit scheitert jeder
+        // Zugriff, der auf einen anderen trifft, sofort mit „database is locked".
+        // `.immediate`: Liest eine Schreibtransaktion erst und schreibt dann, hilft die
+        // Wartezeit sonst nicht. Lesen bleibt davon unberührt.
+        configuration.busyMode = .timeout(5)
+        configuration.defaultTransactionKind = .immediate
         configuration.prepareDatabase { db in
             try db.execute(sql: "PRAGMA foreign_keys = ON")
             try db.execute(sql: "PRAGMA journal_mode = WAL")
@@ -1712,25 +1737,26 @@ enum TransactionsDatabase {
         return ref
     }
 
-    private static func purgeStalePending(_ db: Database, slotId: String, olderThan: String) throws {
+    private static func purgeStalePending(_ db: Database, slotId: String, olderThan: String, ab: String) throws {
         try db.execute(
             sql: """
                 DELETE FROM transactions
                 WHERE slot_id = ? AND status = 'pending' AND updated_at < ?
+                  AND datum >= ? AND buchungsdatum >= ?
                 """,
-            arguments: [slotId, olderThan]
+            arguments: [slotId, olderThan, ab, ab]
         )
     }
 
     /// Für einen erfolgreichen Live-Abruf ohne eine einzige Buchung: `upsert([])` kehrt
     /// sofort um, die Bereinigung liefe sonst nie — eine weggefallene Vormerkung bliebe
-    /// stehen. Löscht alle noch offenen Vormerkungen des Slots.
-    static func purgeAllPending(slotId explicitSlotId: String? = nil, bankId: String = "primary") throws {
+    /// stehen. Löscht alle noch offenen Vormerkungen des Slots (ab `ab`).
+    static func purgeAllPending(slotId explicitSlotId: String? = nil, bankId: String = "primary", ab: String = "") throws {
         try migrate(bankId: bankId)
         let queue = try makeQueue(bankId: bankId)
         let slotId = explicitSlotId ?? activeSlotId
         try queue.write { db in
-            try purgeStalePending(db, slotId: slotId, olderThan: currentTimestamp())
+            try purgeStalePending(db, slotId: slotId, olderThan: currentTimestamp(), ab: ab)
         }
     }
 

@@ -314,6 +314,17 @@ enum CredentialsStore {
         // Migration beiseitegelegt hat. Ohne diese Zeile überlebte eine davon das
         // vollständige Zurücksetzen.
         try? fm.removeItem(at: appDir.appendingPathComponent(quarantineDirName))
+        // Auswertung für CLI und MCP (Händler, Beträge) und offene Überweisungsentwürfe.
+        try? fm.removeItem(at: appDir.appendingPathComponent("auswertung.json"))
+        try? fm.removeItem(at: appDir.appendingPathComponent(TransferDraftStore.directoryName))
+        deleteDatabaseBackups()
+    }
+
+    /// Löscht die Rückfallebenen: unverschlüsselte Kopien der ganzen Datenbank und alte
+    /// Zugangsdateien. Auch nach dem Löschen eines Kontos, dessen Buchungen darin stehen.
+    static func deleteDatabaseBackups() {
+        guard let appDir = try? appSupportURL() else { return }
+        try? FileManager.default.removeItem(at: appDir.appendingPathComponent("db-sicherungen"))
     }
 
     /// Wie mit dem Legacy-Slot zu verfahren ist.

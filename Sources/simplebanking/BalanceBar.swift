@@ -1252,7 +1252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
         guard let pw = masterPassword else {
             if locked { promptUnlockIfNeeded() }
-            txVM.error = "Unlock required"
+            txVM.error = t("Entsperren erforderlich", "Unlock required")
             return
         }
         guard let creds = paypalCredentials(masterPassword: pw, slotId: slotId) else {
@@ -1657,6 +1657,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }
         NotificationCenter.default.addObserver(forName: .quitRequested, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.quit() }
+        }
+        NotificationCenter.default.addObserver(forName: .resetRequested, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.performSecurityReset() }
         }
         NotificationCenter.default.addObserver(forName: .freigabeNeuAnstossen, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.freigabeNeuAnstossen() }
@@ -3817,6 +3820,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     }
 
     private func performSecurityReset() {
+        // Laufende Abrufe verwerfen, sonst schreiben sie in die eben gelöschte Datenbank.
+        slotEpoch += 1
         // Delete all credentials, DB files, attachments (all slots)
         CredentialsStore.deleteAllData()
         BiometricStore.clear()
@@ -6289,7 +6294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
         if locked { promptUnlockIfNeeded() }
         guard !locked, let pw = masterPassword else {
-            txVM.error = "Unlock required"
+            txVM.error = t("Entsperren erforderlich", "Unlock required")
             return
         }
 
@@ -6297,7 +6302,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         do {
             creds = try CredentialsStore.load(masterPassword: pw)
         } catch {
-            txVM.error = "Unlock failed"
+            // Wie in `refreshAsync`: Fehlt nur die Datei dieses Kontos, stimmt das Passwort.
+            if (error as? CocoaError)?.code == .fileReadNoSuchFile {
+                txVM.error = t("Für dieses Konto fehlen die Zugangsdaten. Bitte in den Einstellungen neu einrichten.",
+                               "Credentials for this account are missing. Please set it up again in Settings.")
+                return
+            }
+            txVM.error = t("Entsperren fehlgeschlagen", "Unlock failed")
             locked = true
             return
         }
@@ -6443,8 +6454,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     }
                     // Jetzt steht die Naht: Ein wartender MoneyMoney-Verlauf kann
                     // nachrücken, ohne die Wochen doppelt zu bringen, die gerade
-                    // eben von der Bank kamen. Hier und nicht in der Einrichtung —
-                    // dies ist die einzige Stelle, die Bankumsätze schreibt.
+                    // eben von der Bank kamen. Hier und nicht in der Einrichtung.
+                    // `checkNewBookings` schreibt auch, holt bei einem leeren Konto aber
+                    // denselben Zeitraum; die Naht stimmt dann ebenso.
                     if !MoneyMoneyVorhaben.eintraege.isEmpty {
                         await MoneyMoneyNachtrag.alleFaelligen()
                     }
@@ -6667,8 +6679,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         defer { hbciSlotsInFlight.remove(slotFuerAufruf) }
 
         // Avoid noisy UI if locked/hidden; still compute indicator.
-        let from = isoDateDaysAgo(7)
         let slotId = TransactionsDatabase.activeSlotId
+        let fetchDays = BankSlotSettingsStore.load(slotId: slotId).fetchDays
+        let fenster = isoDateDaysAgo(fetchDays > 0 ? fetchDays : 60)
+        let from = (try? TransactionsDatabase.abrufBeginn(slotId: slotId, vor7Tagen: isoDateDaysAgo(7),
+                                                          fenster: fenster)) ?? fenster
         // Slot-Epoch beim Start festhalten — wenn der User mid-fetch den Slot
         // wechselt, dürfen wir die Antwort nicht auf den neuen Slot anwenden
         // (sonst falsche Notification, falscher Ripple, falscher Unread-Indikator).
@@ -6680,9 +6695,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             let resp = try await YaxiService.fetchTransactions(userId: userId, password: password, from: from,
                 ausloeser: .hintergrund)
             // Bail wenn Slot mid-await gewechselt hat — Ergebnis gehört zum alten Slot.
-            guard slotEpoch == epochAtStart else { return }
-            guard (resp.ok ?? false), let tx = resp.transactions, !tx.isEmpty else { return }
+            guard slotEpoch == epochAtStart else {
+                recordCLIRefreshError("Konto während des Abrufs gewechselt")
+                return
+            }
+            guard (resp.ok ?? false), let tx = resp.transactions else {
+                recordCLIRefreshError(resp.userMessage ?? resp.error ?? "Keine Umsatzdaten verfügbar")
+                return
+            }
             lastschriftenPruefen(tx, slotId: slotId)
+            // Speichern, nicht nur melden: CLI, MCP und Widget lesen die Datenbank.
+            // Aufgeräumt wird nur im abgerufenen Zeitraum. Ohne das stünde eine
+            // Vormerkung nach dem Buchen doppelt da, denn sie bekommt einen neuen Schlüssel.
+            do {
+                if tx.isEmpty {
+                    try TransactionsDatabase.purgeAllPending(slotId: slotId, ab: from)
+                } else {
+                    try TransactionsDatabase.upsert(transactions: sortTransactionsNewestFirst(tx), slotId: slotId,
+                                                    purgeStalePending: true, purgeAb: from)
+                }
+                recomputeLeftToPay()
+            } catch {
+                AppLogger.log("checkNewBookings: Speichern fehlgeschlagen: \(error)", category: "DB", level: "ERROR")
+                recordCLIRefreshError("Umsätze konnten nicht gespeichert werden")
+            }
+            guard !tx.isEmpty else { return }
             let sorted = tx.sorted { ($0.bookingDate ?? $0.valueDate ?? "") > ($1.bookingDate ?? $1.valueDate ?? "") }
             let sig = computeTxSignature(sorted[0])
 
