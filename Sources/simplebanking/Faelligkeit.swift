@@ -1,6 +1,6 @@
 import Foundation
 
-// Diese Datei liegt wortgleich in der Mac-App (Sources/simplebanking) und der iPhone-App (ios/App).
+// Diese Datei liegt wortgleich in der Mac-App (Sources/simplebanking) und der iPhone-App (App/ im Repo simplebanking-mobile).
 // Wer sie ändert, ändert beide und `Tests/Rechenfaelle.json` dazu. Sonst nennen die Apps verschiedene Zahlen.
 
 /// Wann eine feste Zahlung wieder fällig ist und wie viel bis zum Gehalt frei bleibt.
