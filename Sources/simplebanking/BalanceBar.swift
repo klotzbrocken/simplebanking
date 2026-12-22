@@ -6607,10 +6607,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     /// Holt die Daueraufträge bei der Bank und legt sie in `DauerauftragStore`.
     ///
-    /// Eigener Weg statt Anhängsel des Saldo-Abrufs, und mit Absicht ohne Zeitgeber:
-    /// Der Abruf kann eine Freigabe kosten (siehe `YaxiService.fetchStandingOrders`),
-    /// also darf ihn nur ein Klick auslösen. Die Zugangsdaten liegen nur hier — die
-    /// Ansicht fragt über eine Mitteilung an.
+    /// Eigener Weg statt Anhängsel des Saldo-Abrufs: Der Abruf kann eine Freigabe kosten
+    /// (siehe `YaxiService.fetchStandingOrders`), also darf nur ein Klick sie auslösen.
+    /// Ohne Freigabe holt `dauerauftraegeStill` sie einmal die Woche von selbst. Die
+    /// Zugangsdaten liegen nur hier, die Ansicht fragt über eine Mitteilung an.
     private func dauerauftraegeAbrufen() {
         let store = DauerauftragStore.shared
         guard !store.laeuft else { return }
@@ -6646,7 +6646,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }
     }
 
+    /// Wie auf dem iPhone: Daueraufträge höchstens einmal die Woche je Konto, nach einem
+    /// gelungenen Abruf und nur, wenn die Bank nichts weiter verlangt. Gezählt wird jeder
+    /// Versuch, auch ein gescheiterter, sonst fragte jeder Abruf die Bank erneut.
+    private func dauerauftraegeStill(userId: String, password: String) {
+        let slot = YaxiService.activeSlotId
+        let schluessel = "simplebanking.dauerauftraegeAbruf.\(slot)"
+        let d = UserDefaults.standard
+        guard !demoMode, !DauerauftragStore.shared.laeuft,
+              Date().timeIntervalSince(d.object(forKey: schluessel) as? Date ?? .distantPast) > 7 * 86400 else { return }
+        Task {
+            let abruf = try? await YaxiService.fetchStandingOrders(userId: userId, password: password, ausloeser: .hintergrund)
+            if abruf?.fehler == "bank busy" { return }
+            d.set(Date(), forKey: schluessel)
+            if let abruf, abruf.fehler == nil, !abruf.freigabeNoetig {
+                DauerauftragStore.shared.uebernehmen(abruf.auftraege, slotId: slot)
+            }
+        }
+    }
+
     private func checkNewBookings(userId: String, password: String) async {
+        // Nach dem Abruf, wenn die Bank frei ist: Daueraufträge still nachholen.
+        var dauerauftraegeDanach = false
+        defer { if dauerauftraegeDanach { dauerauftraegeStill(userId: userId, password: password) } }
         // HBCI-Guard: parallel zu einem laufenden Bank-Dialog würde
         // YaxiService.fetchTransactions "Fehlender Dialogkontext" bei
         // Sparkasse/Volksbank auslösen. Beispiel-Trigger: `sb refresh` startet
@@ -6688,6 +6710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 recordCLIRefreshError(resp.userMessage ?? resp.error ?? "Keine Umsatzdaten verfügbar")
                 return
             }
+            dauerauftraegeDanach = true
             lastschriftenPruefen(tx, slotId: slotId)
             // Speichern, nicht nur melden: CLI, MCP und Widget lesen die Datenbank.
             // Aufgeräumt wird nur im abgerufenen Zeitraum. Ohne das stünde eine

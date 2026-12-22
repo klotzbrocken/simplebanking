@@ -2012,13 +2012,23 @@ enum YaxiService {
                 // sie verbraucht, hilft ein Versuch ohne sie — er kostet höchstens eine
                 // Freigabe. Die gespeicherte Session wird dabei **nicht** gelöscht; sie
                 // gehört dem Salden-Abruf, und der soll sie behalten.
-                guard storedSession != nil, darfMitDenselbenZugangsdatenWiederholen(error) else { throw error }
+                // Im Hintergrund kein zweiter Versuch: Ohne Session kostete er eine Freigabe.
+                guard ausloeser == .nutzerhandlung, storedSession != nil,
+                      darfMitDenselbenZugangsdatenWiederholen(error) else { throw error }
                 AppLogger.log("fetchStandingOrders: Fehler mit Session, einmal ohne: \(error)",
                               category: "YaxiService", level: "WARN")
                 ticket = try YaxiTicketMaker.standingOrdersTicket(iban: iban)
                 resp = try await client.standingOrders(
                     ticket: ticket, credentials: creds, session: nil, recurringConsents: true
                 )
+            }
+
+            // Im Hintergrund nur, was ohne Nachfrage kommt. `handleSCA` wählte sonst still ein
+            // TAN-Verfahren, und mancher Bank genügt das für eine Push-Nachricht aufs Telefon.
+            if ausloeser == .hintergrund {
+                guard case .result = resp else {
+                    return DauerauftragsAbruf(fehler: "freigabe noetig", freigabeNoetig: true)
+                }
             }
 
             let scaTicket = ticket

@@ -9,6 +9,9 @@
 - **Die Empfängersuche zeigt Bank und volle IBAN,** damit sich mehrere Konten derselben Person unterscheiden lassen.
 - **Zwei Stufen beim Kontostand heißen jetzt wie auf dem iPhone:** „Stark im Minus“ statt „Tief im Dispo“ und „Großes Polster“ statt „Sehr wohlhabend“, auch im Widget.
 - **Händlernamen selbst ändern.** Bei Kartenzahlungen steht in den Buchungsdetails ein Stift neben dem Namen. Der neue Name gilt für diese Buchung oder, auf Wunsch, für alle passenden Kartenzahlungen des Kontos. Vorher steht da, wie viele Buchungen es betrifft. Die Suche findet den neuen und den alten Namen, Kategorien, Abos und Fixkosten bleiben unverändert.
+- **Persönlicher Puffer je Konto.** In den Kontoeinstellungen steht unter dem Dispo ein Puffer: so viel, wie auf dem Konto bleiben soll. simplesend zeigt bei einem Betrag, was danach bleibt, und sagt, wenn eine Überweisung unter den Puffer oder in den Dispo führt. Über dem Limit nennt es den Betrag, um den es zu viel ist. Gerechnet wird in Cent, wie auf dem iPhone.
+- **Wero-Zahlungen erkennen.** Die Buchungsdetails zeigen „Bezahlt mit Wero“ und in welchem Feld der Bank das stand.
+- **Daueraufträge kommen von selbst.** Einmal die Woche holt die App sie nach einem Abruf mit, aber nur, wenn die Bank dafür nichts weiter verlangt. Sonst bleibt es beim Knopf in „Abos & Verträge“.
 
 ### Behoben
 

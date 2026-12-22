@@ -743,6 +743,13 @@ struct TransactionDetailView: View {
                                 .font(.system(size: 10))
                                 .foregroundColor(.secondary)
                         }
+
+                        if let feld = Wero.fundstelle(transaction) {
+                            Text(L10n.t("Bezahlt mit Wero · Fundstelle: \(feld.name)",
+                                        "Paid with Wero · found in: \(feld.name)"))
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+                        }
                         
                         Divider()
                         
