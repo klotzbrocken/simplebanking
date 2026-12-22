@@ -81,6 +81,10 @@ struct TransferSheet: View {
     @State private var clipboardParsed: TransferClipboardParser.Parsed? = nil
     @State private var isDropTargeted = false
     @State private var isScanningDocument = false
+    /// Aus einer gedroppten Rechnung (Lastenheft simplesend 5.3 bis 5.6). Die Seiten bleiben für die
+    /// Rückfrage nach einer abgelehnten Lastschrift (S31), die die Erkennung neu laufen lässt.
+    @State private var rechnung: Rechnungserkennung.Rechnung? = nil
+    @State private var rechnungsSeiten: [Rechnungserkennung.Seite] = []
     @State private var documentScanFailed = false
 
     // Sendeverzögerung
@@ -374,7 +378,9 @@ struct TransferSheet: View {
                 if prefill != nil {
                     assistantBadge
                 }
-                if let parsed = clipboardParsed, parsed.isUseful, ibanClean.isEmpty {
+                if let rechnung {
+                    rechnungsBanner(rechnung)
+                } else if let parsed = clipboardParsed, parsed.isUseful, ibanClean.isEmpty {
                     clipboardBanner(parsed: parsed)
                 }
                 empfaengerSection
@@ -428,24 +434,15 @@ struct TransferSheet: View {
             guard let url, TransferDocumentScanner.isSupported(url) else { return }
             Task { @MainActor in
                 isScanningDocument = true
-                // Erst der SEPA-QR-Code: Was dort steht, hat der Rechnungssteller
-                // eingetragen — der Fließtext daneben muss geraten werden. Fehlen im Code
-                // Betrag oder Verwendungszweck (häufig), ergänzt sie der Text.
-                let ausCode = await TransferDocumentScanner.giroCode(from: url)
-                    .map(GiroCode.alsParsed)
-                let text = await TransferDocumentScanner.extractText(from: url)
-                let ausText = text.map(TransferClipboardParser.parse)
-                let parsed: TransferClipboardParser.Parsed?
-                if let ausCode {
-                    parsed = ausText.map { GiroCode.ergaenzt(ausCode, mit: $0) } ?? ausCode
-                } else {
-                    parsed = ausText
-                }
+                // Dieselbe Erkennung wie auf dem iPhone. Gelesen wird abseits des Hauptthreads.
+                let seiten = try? await Task.detached {
+                    try await Rechnungserkennung.Vorlage(Data(contentsOf: url)).lies { _ in }
+                }.value
                 isScanningDocument = false
-                if let parsed, parsed.isUseful {
-                    // Gleicher Bestätigungsschritt wie bei der Zwischenablage —
-                    // nie ungefragt in die Felder schreiben.
-                    clipboardParsed = parsed
+                if let seiten, case let r = Rechnungserkennung.Rechnung(seiten),
+                   !r.vorschlaege.isEmpty || !r.abweichend.isEmpty {
+                    // Nie ungefragt in die Felder schreiben: erst der Vorschlag, dann „Übernehmen".
+                    (rechnungsSeiten, rechnung, clipboardParsed) = (seiten, r, nil)
                 } else {
                     documentScanFailed = true
                     try? await Task.sleep(for: .seconds(3))
@@ -523,6 +520,120 @@ struct TransferSheet: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.sbBlueStrong.opacity(0.25), lineWidth: 0.5)
         )
+    }
+
+    // MARK: - Rechnung
+
+    private func rechnungsBanner(_ r: Rechnungserkennung.Rechnung) -> some View {
+        let titel: String = switch r.frage {
+        case .auftraege: L10n.t("Mehrere Aufträge erkannt. Wähle einen.", "Several payments found. Pick one.")
+        case .konten: L10n.t("Mehrere Konten auf der Rechnung. Wähle eines.", "Several accounts on the invoice. Pick one.")
+        case .widerspruch: L10n.t("Zahlungscode und Rechnung weichen ab. Wähle.", "Payment code and invoice differ. Pick one.")
+        case nil: r.abweichend.isEmpty ? L10n.t("Rechnung erkannt", "Invoice detected") : L10n.t("IBANs weichen ab", "IBANs differ")
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.sbBlueStrong)
+                Text(titel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(.sbTextPrimary)
+                Spacer()
+                Button(action: { rechnung = nil }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.sbTextSecondary.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.t("Verwerfen", "Dismiss"))
+            }
+            ForEach(r.hinweise, id: \.self) { hinweisText($0) }
+            if !r.abweichend.isEmpty {
+                // Lastenheft 5.5: Bei abweichenden Konten wird nichts übernommen.
+                hinweisText(L10n.t("Der Zahlungscode nennt ein anderes Konto als die Rechnung. Nichts übernommen, prüfe die Rechnung.",
+                                   "The payment code names a different account than the invoice. Nothing was filled in."))
+                ForEach(Array(Set(r.abweichend.map(\.wert))).sorted(), id: \.self) {
+                    Text(formatIbanGroups($0)).font(.system(size: 10.5).monospacedDigit()).foregroundColor(.sbTextSecondary)
+                }
+            } else {
+                ForEach(Array(r.vorschlaege.enumerated()), id: \.offset) { _, v in
+                    vorschlagZeile(v)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.sbBlueSoft))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.sbBlueStrong.opacity(0.25), lineWidth: 0.5))
+    }
+
+    private func hinweisText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10.5))
+            .foregroundColor(.sbOrangeStrong)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func vorschlagZeile(_ v: Rechnungserkennung.Vorschlag) -> some View {
+        let teile = [v.name?.wert, v.iban.map { shortIbanFormatted(formatIbanGroups($0.wert)) },
+                     v.betrag.map { "\($0.wert) €" }, v.zweck?.wert ?? v.referenz].compactMap { $0 }
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(teile.joined(separator: " · "))
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundColor(.sbTextSecondary)
+                    .lineLimit(2)
+                if v.name?.unsicher == true {
+                    hinweisText(L10n.t("Name prüfen: Er ist nicht beschriftet, nur geschlossen.", "Check the name: it was inferred, not labelled."))
+                }
+                if let s = v.status {
+                    Text(s.titel).font(.system(size: 11, weight: .semibold)).foregroundColor(.sbOrangeStrong)
+                    Text(s.text).font(.system(size: 10.5)).foregroundColor(.sbTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            if v.status?.art == .rueckfrage {
+                rechnungsKnopf(L10n.t("Ist noch offen", "Still open")) {
+                    rechnung = Rechnungserkennung.Rechnung(rechnungsSeiten, geklaert: true)
+                }
+            } else if v.status?.eindeutig == true {
+                rechnungsKnopf(L10n.t("Nur Empfänger", "Recipient only")) { uebernimm(v, nurEmpfaenger: true) }
+                    .disabled(v.iban == nil)
+            } else {
+                rechnungsKnopf(L10n.t("Übernehmen", "Use")) { uebernimm(v) }
+            }
+        }
+    }
+
+    private func rechnungsKnopf(_ titel: String, _ aktion: @escaping () -> Void) -> some View {
+        Button(action: aktion) {
+            Text(titel)
+                .font(.system(size: 11, weight: .semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .foregroundColor(.white)
+                .background(Capsule().fill(Color.sbBlueStrong))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Ein neues Konto bringt seinen eigenen Namen, Betrag und Zweck mit: Was zur vorigen Eingabe gehörte,
+    /// darf nicht am neuen Empfänger hängen bleiben (Lastenheft 5.6).
+    private func uebernimm(_ v: Rechnungserkennung.Vorschlag, nurEmpfaenger: Bool = false) {
+        let neu = v.iban.map { $0.wert != ibanClean } ?? false
+        if neu || nurEmpfaenger {
+            (name, amountInput, purpose) = (v.name?.wert ?? "", "", "")
+        } else if name.trimmingCharacters(in: .whitespaces).isEmpty, let n = v.name?.wert {
+            name = n
+        }
+        if let i = v.iban?.wert { iban = formatIbanGroups(i); ibanTouched = true }
+        if !nurEmpfaenger {
+            if let b = v.betrag?.wert { amountInput = QuickSendFormatting.sanitizeAmountInput(b) }
+            if let z = v.zweck?.wert ?? v.referenz { purpose = z }
+        }
+        rechnung = nil
     }
 
     private func shortIbanFormatted(_ formatted: String) -> String {

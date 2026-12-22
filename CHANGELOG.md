@@ -12,6 +12,7 @@
 - **Persönlicher Puffer je Konto.** In den Kontoeinstellungen steht unter dem Dispo ein Puffer: so viel, wie auf dem Konto bleiben soll. simplesend zeigt bei einem Betrag, was danach bleibt, und sagt, wenn eine Überweisung unter den Puffer oder in den Dispo führt. Über dem Limit nennt es den Betrag, um den es zu viel ist. Gerechnet wird in Cent, wie auf dem iPhone.
 - **Wero-Zahlungen erkennen.** Die Buchungsdetails zeigen „Bezahlt mit Wero“ und in welchem Feld der Bank das stand.
 - **Daueraufträge kommen von selbst.** Einmal die Woche holt die App sie nach einem Abruf mit, aber nur, wenn die Bank dafür nichts weiter verlangt. Sonst bleibt es beim Knopf in „Abos & Verträge“.
+- **Rechnungen liest simplesend wie die iPhone-App.** Eine abgelegte Rechnung zeigt, was sie über die Zahlung sagt: Lastschrift, schon bezahlt, nichts mehr offen, Gutschrift oder unklar. Dann gibt es keinen Betrag, nur „Nur Empfänger“. Nach einer abgelehnten Lastschrift fragt simplesend erst, ob der Betrag noch offen ist. Nennen Zahlungscode und Rechnung verschiedene Konten, wird nichts übernommen. Bei mehreren Aufträgen oder Konten wählst du. Der Betrag folgt einer festen Rangfolge (noch zu zahlen vor Rechnungsbetrag vor Summe), Anzahlungen und Skonto zählen nicht. Ein neuer Empfänger bringt seinen eigenen Betrag und Zweck mit, nichts vom vorigen bleibt hängen.
 
 ### Behoben
 

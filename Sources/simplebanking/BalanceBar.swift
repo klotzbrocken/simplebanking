@@ -9053,6 +9053,8 @@ private struct StatusBalanceFlyoutCardView: View {
     @State private var isDocumentDropTargeted = false
     @State private var isScanningDroppedDocument = false
     @State private var droppedScanFailed = false
+    /// Warum die Rechnung nicht in den Drawer kam, wenn es mehr ist als „nichts gefunden".
+    @State private var droppedHinweis: String? = nil
 
     /// Nimmt eine gedroppte Rechnung an: Textebene bzw. On-device-OCR → Parser →
     /// Quick-Send-Drawer öffnen und vorbefüllen.
@@ -9062,17 +9064,22 @@ private struct StatusBalanceFlyoutCardView: View {
             guard let url, TransferDocumentScanner.isSupported(url) else { return }
             Task { @MainActor in
                 isScanningDroppedDocument = true
-                // Siehe TransferSheet: erst der SEPA-QR-Code, der Text ergänzt nur.
-                let ausCode = await TransferDocumentScanner.giroCode(from: url)
-                    .map(GiroCode.alsParsed)
-                let text = await TransferDocumentScanner.extractText(from: url)
-                let ausText = text.map(TransferClipboardParser.parse)
-                let parsed: TransferClipboardParser.Parsed?
-                if let ausCode {
-                    parsed = ausText.map { GiroCode.ergaenzt(ausCode, mit: $0) } ?? ausCode
-                } else {
-                    parsed = ausText
+                // Dieselbe Erkennung wie im simplesend-Fenster und auf dem iPhone.
+                let seiten = try? await Task.detached {
+                    try await Rechnungserkennung.Vorlage(Data(contentsOf: url)).lies { _ in }
+                }.value
+                let r = seiten.map { Rechnungserkennung.Rechnung($0) }
+                // Der Drawer kann weder wählen noch warnen: Er bekommt nur einen eindeutigen Auftrag.
+                let v = r.flatMap { r in
+                    r.abweichend.isEmpty && r.frage == nil && r.vorschlaege.count == 1 && r.vorschlaege[0].status == nil
+                        ? r.vorschlaege[0] : nil
                 }
+                let parsed = v.map { v in
+                    TransferClipboardParser.Parsed(name: v.name?.wert, iban: v.iban?.wert,
+                                                   amount: v.betrag.map { QuickSendFormatting.sanitizeAmountInput($0.wert) },
+                                                   purpose: v.zweck?.wert ?? v.referenz)
+                }
+                droppedHinweis = v == nil ? r.flatMap(Self.flyoutHinweis) : nil
                 isScanningDroppedDocument = false
                 if let parsed, parsed.isUseful {
                     droppedPrefill = parsed
@@ -9088,6 +9095,15 @@ private struct StatusBalanceFlyoutCardView: View {
             }
         }
         return true
+    }
+
+    /// Was der Drawer nicht zeigen kann, gehört ins simplesend-Fenster.
+    private static func flyoutHinweis(_ r: Rechnungserkennung.Rechnung) -> String? {
+        let fenster = L10n.t("Zieh sie ins simplesend-Fenster.", "Drop it on the simplesend window.")
+        if !r.abweichend.isEmpty { return L10n.t("Die IBANs der Rechnung weichen ab.", "The invoice IBANs differ.") + " " + fenster }
+        if r.frage != nil { return L10n.t("Die Rechnung hat mehrere Aufträge oder Konten.", "The invoice has several payments or accounts.") + " " + fenster }
+        if let s = r.vorschlaege.first?.status { return s.titel + " " + fenster }
+        return nil
     }
 
     @ViewBuilder
@@ -9106,7 +9122,7 @@ private struct StatusBalanceFlyoutCardView: View {
                         Text(L10n.t("Rechnung wird gelesen …", "Reading invoice …"))
                     } else if failed {
                         Image(systemName: "doc.questionmark").font(.system(size: 22, weight: .light))
-                        Text(L10n.t("Keine Überweisungsdaten gefunden.", "No transfer details found."))
+                        Text(droppedHinweis ?? L10n.t("Keine Überweisungsdaten gefunden.", "No transfer details found."))
                     } else {
                         Image(systemName: "doc.text.viewfinder").font(.system(size: 22, weight: .light))
                         Text(L10n.t("Rechnung ablegen", "Drop invoice"))
