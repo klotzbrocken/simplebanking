@@ -69,6 +69,9 @@ struct BankSlotSettings: Codable {
     /// entsteht nur aus einer echten Freigabe-Rückfrage; vorher lässt sich nichts
     /// auswählen, weil die App die Verfahren einer Bank nicht kennt.
     var tanVerfahrenAngebote: [String: String] = [:]
+    /// Persönlicher Puffer in Cent: So viel soll auf dem Konto bleiben. simplesend warnt darunter,
+    /// sperrt aber nicht. Nicht zu verwechseln mit `targetBuffer`, dem Monatsziel für die Statistik.
+    var pufferCent: Int = 0
 
     /// Read-Range für UI-Listen, CSV-Export, Kategorisierung etc. — alles, was lokale DB-Daten
     /// liest (nicht Bank-Fetches). `max(fetchDays, lastImportedDays ?? 0)`. Auto-Sync und
@@ -150,6 +153,7 @@ struct BankSlotSettings: Codable {
         tanVerfahrenSchluessel       = try? c.decodeIfPresent(String.self, forKey: .tanVerfahrenSchluessel)
         tanVerfahrenName             = try? c.decodeIfPresent(String.self, forKey: .tanVerfahrenName)
         tanVerfahrenAngebote         = (try? c.decodeIfPresent([String: String].self, forKey: .tanVerfahrenAngebote)) ?? [:]
+        pufferCent                   = (try? c.decodeIfPresent(Int.self, forKey: .pufferCent)) ?? 0
     }
 }
 

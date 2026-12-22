@@ -161,6 +161,19 @@ struct TransferSheet: View {
         UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slotId)") as? Double
     }
 
+    /// Danach, Puffer und Dispo in Cent. `nil` ohne bekannten Saldo.
+    private var spielraum: Spielraum? {
+        guard balanceKnown else { return nil }
+        let cfg = BankSlotSettingsStore.load(slotId: slotId)
+        return Spielraum(stand: Spielraum.cent(availableBalance), dispo: max(0, cfg.dispoLimit) * 100, puffer: max(0, cfg.pufferCent))
+    }
+
+    /// Hinweis zu Puffer oder Dispo, solange der Betrag erlaubt ist. Über dem Rahmen spricht `hinweis`.
+    private var spielraumHinweis: String? {
+        guard phase == .idle, amountValue > 0, !amountExceedsDispoLimit, let s = spielraum else { return nil }
+        return Spielraum.hinweis(s.lage(Spielraum.cent(amountValue))) { formatEUR(Decimal($0) / 100) + " €" }
+    }
+
     /// Liegt ein gecachter Saldo vor? Gate für die Hard-Limit-Prüfung.
     private var balanceKnown: Bool { cachedBalanceRaw != nil }
 
@@ -573,13 +586,17 @@ struct TransferSheet: View {
             }
             Spacer(minLength: 4)
             if balanceKnown {
+                // Mit Betrag zeigt die Zeile, was danach bleibt, so wie auf dem iPhone.
+                let danach = amountValue > 0 && phase == .idle
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(L10n.t("Kontostand", "Balance"))
+                    Text(danach ? L10n.t("Danach", "Afterwards") : L10n.t("Kontostand", "Balance"))
                         .font(.system(size: 11))
                         .foregroundColor(.sbTextSecondary)
-                    Text("\(formatEUR(availableBalance)) €")
+                    Text("\(formatEUR(danach ? availableBalance - amountValue : availableBalance)) €")
                         .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        .foregroundColor(.sbTextPrimary)
+                        .foregroundColor(danach && spielraum.map { $0.lage(Spielraum.cent(amountValue)) != .gut } == true
+                                         ? (amountExceedsDispoLimit ? .sbRedStrong : .sbOrangeStrong) : .sbTextPrimary)
+                        .contentTransition(.numericText())
                 }
                 .fixedSize()
                 .accessibilityElement(children: .combine)
@@ -1304,8 +1321,8 @@ struct TransferSheet: View {
     /// Warum der Knopf gesperrt ist oder der letzte Versuch nicht ging.
     private var hinweis: String? {
         if let bodyError { return bodyError }
-        guard phase == .idle, recipientReady, amountExceedsDispoLimit else { return nil }
-        return L10n.t("Betrag übersteigt den verfügbaren Rahmen.", "Amount exceeds the available limit.")
+        guard phase == .idle, recipientReady, amountExceedsDispoLimit, let s = spielraum else { return nil }
+        return Spielraum.hinweis(s.lage(Spielraum.cent(amountValue))) { formatEUR(Decimal($0) / 100) + " €" }
     }
 
     private var footerIdle: some View {
@@ -1318,7 +1335,16 @@ struct TransferSheet: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                 } else if canSubmit {
-                    geldfluss
+                    VStack(spacing: 6) {
+                        if let spielraumHinweis {
+                            Text(spielraumHinweis)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.sbOrangeStrong)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                        }
+                        geldfluss
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 18)

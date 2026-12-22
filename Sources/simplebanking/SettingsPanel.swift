@@ -1780,14 +1780,36 @@ struct SettingsView: View {
 
                             SettingsRow(
                                 title: t("Dispositionskredit", "Overdraft limit"),
-                                subtitle: t("Dispo-Limit für die Score-Statistik. 0 = kein Dispo.",
-                                            "Overdraft limit for score stats. 0 = none.")
+                                subtitle: t("Der mit deiner Bank vereinbarte Dispo. Gilt für die Statistik und simplesend. 0 = kein Dispo.",
+                                            "The overdraft agreed with your bank. Used for stats and simplesend. 0 = none.")
                             ) {
                                 HStack(spacing: 6) {
                                     TextField("0", value: Binding(
                                         get: { currentSlotSettings.dispoLimit },
                                         set: { currentSlotSettings.dispoLimit = $0; saveCurrentSlotSettings() }
                                     ), format: .number)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                                    Text("€").font(ThemeFonts.body(size: 13)).foregroundColor(.secondary)
+                                        .frame(width: 16, alignment: .leading)
+                                }
+                                .frame(width: 185)
+                            }
+
+                            SettingsRow(
+                                title: t("Persönlicher Puffer", "Personal buffer"),
+                                subtitle: t("So viel möchtest du auf dem Konto behalten. Fällt der Saldo durch eine Überweisung darunter, warnt dich simplesend.",
+                                            "How much you want to keep in this account. simplesend warns you if a transfer takes the balance below it.")
+                            ) {
+                                HStack(spacing: 6) {
+                                    TextField("0", value: Binding(
+                                        get: { Decimal(currentSlotSettings.pufferCent) / 100 },
+                                        // Negativ oder mehr als zwei Nachkommastellen: nicht still runden, sondern nicht übernehmen.
+                                        set: { v in
+                                            let c = Spielraum.cent(v)
+                                            guard v >= 0, Decimal(c) == v * 100 else { return }
+                                            currentSlotSettings.pufferCent = c; saveCurrentSlotSettings()
+                                        }
+                                    ), format: .number.precision(.fractionLength(0...2)).locale(Locale(identifier: "de_DE")))
                                     .textFieldStyle(RoundedBorderTextFieldStyle())
                                     Text("€").font(ThemeFonts.body(size: 13)).foregroundColor(.secondary)
                                         .frame(width: 16, alignment: .leading)
