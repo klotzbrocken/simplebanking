@@ -47,6 +47,9 @@ enum Verpflichtungen {
         for auftrag in dauerauftraege where laeuftNoch(auftrag, jetzt: jetzt) {
             let zwillinge = uebrig.filter { auftrag.passtZu(kandidat: $0) }
             uebrig.removeAll { auftrag.passtZu(kandidat: $0) }
+            // Der Bankeintrag trägt eine eigene Kennung. Ohne diese Zeile käme ein ausgeblendeter
+            // Vertrag über seinen Dauerauftrag zurück, seit dem Wochenabruf sogar von selbst.
+            guard !zwillinge.contains(where: { zuordnung.isExcluded($0.id) }) else { continue }
             vonDerBank.append(mitHistorie(auftrag.alsKandidat(), von: zwillinge))
         }
         return (vonDerBank + uebrig).filter { !zuordnung.isExcluded($0.id) }
