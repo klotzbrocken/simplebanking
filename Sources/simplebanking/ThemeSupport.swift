@@ -1004,7 +1004,7 @@ enum ChromeIcon: String, CaseIterable {
         switch self {
         case .filter:     return "line.3.horizontal.decrease"
         case .categories: return "tag"
-        case .savings:    return "centsign.circle"
+        case .savings:    return "arrow.down.to.line.compact"
         case .send:       return "paperplane"
         case .dashboard:  return "square.grid.2x2"
         case .inbox:      return "bell"
@@ -1023,7 +1023,7 @@ enum ChromeIcon: String, CaseIterable {
         switch self {
         case .filter:     return "line.3.horizontal.decrease.circle.fill"
         case .categories: return "tag.fill"
-        case .savings:    return "centsign.circle.fill"
+        case .savings:    return "arrow.down.to.line.compact"   // aktiv nur über die Farbe
         case .inbox:      return "bell.fill"
         case .pin:        return "pin.fill"
         // Ohne eigenen Aktiv-Zustand — hier bleibt es beim Ruhesymbol.

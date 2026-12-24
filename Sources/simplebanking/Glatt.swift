@@ -85,6 +85,49 @@ enum Glatt {
         return .senden(cents: c)
     }
 
+    // MARK: Zahltag glätten (Stufe 2)
+
+    /// Am Zahltag einmal auf 50 € glätten: Eine Freigabe im Monat bringt mehr als viele kleine.
+    static let zahltagRasterCents = 5_000
+    /// So lange nach dem Gehaltseingang gilt „Zahltag" (die Buchung kommt oft erst am Folgetag).
+    static let zahltagTage = 2
+
+    struct Zahltag: Equatable {
+        /// Saldo danach, glatt auf 50 €.
+        let ziel: Double
+        let cents: Int
+        /// Tag des Gehaltseingangs (yyyy-MM-dd), damit pro Gehalt nur einmal geglättet wird.
+        let eingang: String
+    }
+
+    /// Angebot „Auf 4.100 € glätten" oder `nil`. Dieselben Schutzregeln wie der Übertrag,
+    /// und „bis zum Gehalt" muss danach noch reichen.
+    static func zahltag(saldo: Double?, schrittCents: Int, verfuegbar: Double?, bisGehalt: Double?,
+                        gehaltEingang: Date?, schonGeglaettet: String?, heute: Date = Date(),
+                        kalender: Calendar = .current) -> Zahltag? {
+        guard let saldo, saldo > 0, let eingang = gehaltEingang else { return nil }
+        let tage = kalender.dateComponents([.day], from: kalender.startOfDay(for: eingang),
+                                           to: kalender.startOfDay(for: heute)).day ?? -1
+        let tagText = tag(eingang)
+        guard (0...zahltagTage).contains(tage), schonGeglaettet != tagText else { return nil }
+        let c = uebertragCents(saldo, schrittCents: zahltagRasterCents)
+        // Bringt es nicht mehr als der normale Übertrag, reicht der.
+        guard c >= mindestUebertragCents, c > uebertragCents(saldo, schrittCents: schrittCents) else { return nil }
+        if let verfuegbar, cents(verfuegbar) - c < 0 { return nil }
+        if let bisGehalt, cents(bisGehalt) - c < 0 { return nil }
+        return Zahltag(ziel: Self.saldo(saldo, schrittCents: zahltagRasterCents), cents: c, eingang: tagText)
+    }
+
+    private static func zahltagSchluessel(_ slotId: String) -> String { "simplebanking.glatt.zahltag.\(slotId)" }
+
+    static func geglaettet(slotId: String, defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: zahltagSchluessel(slotId))
+    }
+
+    static func merkeGeglaettet(_ eingang: String, slotId: String, defaults: UserDefaults = .standard) {
+        defaults.set(eingang, forKey: zahltagSchluessel(slotId))
+    }
+
     // MARK: Unterwegs (Doppelsperre)
 
     /// Ein gesendeter Übertrag, dessen Buchung noch nicht gebucht in der Liste steht.
@@ -152,6 +195,20 @@ enum Glatt {
         return angebot(saldo: wirksam, schrittCents: s,
                        sparIban: BankSlotSettingsStore.load(slotId: slot.id).savingsAccountIban,
                        verfuegbar: verfuegbar, bisGehalt: bisGehalt, unterwegs: u != nil)
+    }
+
+    /// Zahltag-Angebot des aktiven Kontos. Ruht, solange ein Übertrag unterwegs ist.
+    @MainActor
+    static func zahltag(slot: BankSlot?, saldo: Double?, buchungen: [TransactionsResponse.Transaction],
+                        nochOffen: Double?, heute: Date = Date()) -> Zahltag? {
+        guard let slot, let s = schritt(slot: slot), unterwegs(slotId: slot.id) == nil,
+              let iban = BankSlotSettingsStore.load(slotId: slot.id).savingsAccountIban,
+              (try? TransferRequest.validateIban(iban)) != nil else { return nil }
+        let verfuegbar = saldo.map { AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen) }
+        let bisGehalt: Double? = { guard let w = saldo, let n = nochOffen else { return nil }; return w - n }()
+        return zahltag(saldo: saldo, schrittCents: s, verfuegbar: verfuegbar, bisGehalt: bisGehalt,
+                       gehaltEingang: AppDelegate.mostRecentSalaryArrival(in: buchungen, today: heute),
+                       schonGeglaettet: geglaettet(slotId: slot.id), heute: heute)
     }
 
     /// Saldo eines Kontos für Menüleiste, Summen und Widget.
@@ -288,10 +345,14 @@ struct GlattSymbol: View {
     var body: some View {
         if let schritt = glatt.schrittCents {
             Button { offen.toggle() } label: {
+                // Leise: ein Strich mit Pfeil darauf, „auf glatt abgerundet". Der Saldo
+                // ist die Hauptsache, das Zeichen nur der Hinweis auf den Modus.
                 Image(systemName: ThemeChrome.symbol(for: .savings))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .regular))
                     .foregroundColor(farbe)
-                    .opacity(glatt.exakt ? 0.4 : 1)
+                    .opacity(glatt.exakt ? 0.3 : 0.7)
+                    .frame(width: 14, height: 18)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(L10n.t("Aufrunden ist an. ⌥ gedrückt halten zeigt alles exakt.",
@@ -341,10 +402,21 @@ struct GlattSymbol: View {
 /// „Übertrag aufs Sparkonto 1,22 €", oder grau mit dem Grund, warum gerade nicht.
 struct GlattMenueEintrag: View {
     let angebot: Glatt.Angebot
+    var zahltag: Glatt.Zahltag? = nil
     let senden: () -> Void
+    var glaetten: () -> Void = {}
     let sparkonto: () -> Void
 
     var body: some View {
+        eintrag
+        if let z = zahltag {
+            Button(L10n.t("Auf \(Glatt.text(z.ziel)) glätten  \(Glatt.euroCent(z.cents))",
+                          "Even out to \(Glatt.text(z.ziel))  \(Glatt.euroCent(z.cents))"), action: glaetten)
+        }
+    }
+
+    @ViewBuilder
+    private var eintrag: some View {
         switch angebot {
         case .senden(let c):
             Button(L10n.t("Übertrag aufs Sparkonto  \(Glatt.euroCent(c))",

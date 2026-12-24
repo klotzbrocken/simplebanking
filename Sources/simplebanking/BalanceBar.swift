@@ -2252,8 +2252,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Aufrunden: „Übertrag aufs Sparkonto" aus dem Senden-Menü des Umsatzpanels.
         NotificationCenter.default.addObserver(
             forName: .glattUebertrag, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.oeffneGlattUebertrag() }
+        ) { [weak self] note in
+            let zahltag = note.userInfo?["zahltag"] as? Bool ?? false
+            MainActor.assumeIsolated { self?.oeffneGlattUebertrag(zahltag: zahltag) }
         }
     }
 
@@ -2604,9 +2605,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     /// Öffnet das TransferSheet mit dem Übertrag. Gesendet wird erst nach Freigabe; danach
     /// gilt der Betrag als unterwegs, bis seine Buchung gebucht in der Liste steht.
-    func oeffneGlattUebertrag() {
-        guard case .senden(let cents)? = glattAngebot(),
-              let slot = MultibankingStore.shared.activeSlot else { return }
+    /// Zahltag-Angebot des aktiven Kontos, siehe `Glatt.zahltag`.
+    private func glattZahltag() -> Glatt.Zahltag? {
+        guard !txVM.isUnifiedMode else { return nil }
+        return Glatt.zahltag(slot: MultibankingStore.shared.activeSlot, saldo: lastBalance,
+                             buchungen: txVM.transactions,
+                             nochOffen: txVM.leftToPayAmount.map { $0 + txVM.offeneSparen })
+    }
+
+    func oeffneGlattUebertrag(zahltag: Bool = false) {
+        guard let slot = MultibankingStore.shared.activeSlot else { return }
+        let z = zahltag ? glattZahltag() : nil
+        let cents: Int
+        if zahltag {
+            guard let z else { return }
+            cents = z.cents
+        } else {
+            guard case .senden(let c)? = glattAngebot() else { return }
+            cents = c
+        }
         let cfg = BankSlotSettingsStore.load(slotId: slot.id)
         guard let iban = cfg.savingsAccountIban else { return }
         let f = DateFormatter()
@@ -2617,13 +2634,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 creditorName: cfg.savingsAccountName ?? L10n.t("Sparkonto", "Savings account"),
                 creditorIban: iban,
                 amountEUR: Decimal(cents) / 100,
-                remittance: "Aufrunden \(f.string(from: Date()))")
+                remittance: (z == nil ? "Aufrunden " : "Aufrunden Zahltag ") + f.string(from: Date()))
             if !demoMode, LicenseConfig.licensingEnabled, !LicenseManager.shared.isLicensed {
                 showUpsellSheet()
                 return
             }
             showTransferSheet(prefill: request, prefillSource: "roundup") { _ in
                 Glatt.merke(.init(cents: cents, iban: iban, zeit: Date()), slotId: slot.id)
+                if let z { Glatt.merkeGeglaettet(z.eingang, slotId: slot.id) }
                 NotificationCenter.default.post(name: .slotSettingsChanged, object: nil)
             }
         } catch {
@@ -4951,6 +4969,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     private func applyQuickSendWiring(to rootView: inout StatusBalanceFlyoutCardView) {
         rootView.glattAngebot = glattAngebot()
+        rootView.glattZahltag = glattZahltag()
+        rootView.onGlattGlaetten = { [weak self] in
+            self?.balancePopover?.performClose(nil)
+            self?.hideCenteredFlyout()
+            self?.oeffneGlattUebertrag(zahltag: true)
+        }
         rootView.onGlattUebertrag = { [weak self] in
             self?.balancePopover?.performClose(nil)
             self?.hideCenteredFlyout()
@@ -8719,6 +8743,20 @@ private struct FlyoutSlotSegmentedControl: View {
         // `.frame(maxWidth:alignment:)` im Modifier.
         if !ThemeChrome.glyphControls {
             return AnyView(HStack(spacing: 14) {
+                // „Alle" steht vorn, damit die Konten dahinter ihren Platz behalten.
+                if showUnified && !soloActiveOnly {
+                    Button { if !isUnifiedMode { onActivateUnified?() } } label: {
+                        Text(L10n.t("Alle", "All"))
+                            .font(ThemeFonts.flyoutBody(size: 15))
+                            .textCase(.uppercase)
+                            .foregroundColor(isUnifiedMode ? Color.themedAccent : Color.themedInk.opacity(0.85))
+                            .underline(isUnifiedMode)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .beschriftet(L10n.t("Alle Konten", "All accounts"), aktiv: isUnifiedMode)
+                    .id(Kachelkennung.alle)
+                }
                 ForEach(Array(slots.enumerated()), id: \.offset) { idx, item in
                     let active = !isUnifiedMode && idx == activeIndex
                     if active || !soloActiveOnly {
@@ -8736,23 +8774,26 @@ private struct FlyoutSlotSegmentedControl: View {
                         .id(Kachelkennung.konto(idx))
                     }
                 }
-                if showUnified && !soloActiveOnly {
-                    Button { if !isUnifiedMode { onActivateUnified?() } } label: {
-                        Text(L10n.t("Alle", "All"))
-                            .font(ThemeFonts.flyoutBody(size: 15))
-                            .textCase(.uppercase)
-                            .foregroundColor(isUnifiedMode ? Color.themedAccent : Color.themedInk.opacity(0.85))
-                            .underline(isUnifiedMode)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .beschriftet(L10n.t("Alle Konten", "All accounts"), aktiv: isUnifiedMode)
-                    .id(Kachelkennung.alle)
-                }
             }
             .kachelreihe(aktiv: aktiveKennung))
         }
         return AnyView(HStack(spacing: KontoKachel.abstand) {
+            if showUnified && !soloActiveOnly {
+                Button { if !isUnifiedMode { onActivateUnified?() } } label: {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(isUnifiedMode ? activeTint : Color(NSColor.secondaryLabelColor))
+                        // Aktiv so groß wie eine aktive Konto-Kachel, sonst springt die Reihe.
+                        .frame(width: isUnifiedMode ? KontoKachel.aktivKante : KontoKachel.inaktivKante,
+                               height: isUnifiedMode ? KontoKachel.aktivKante : KontoKachel.inaktivKante)
+                        .background(Capsule(style: .continuous)
+                            .fill(isUnifiedMode ? activeFill : inactiveFill))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .beschriftet(L10n.t("Alle Konten", "All accounts"), aktiv: isUnifiedMode)
+                .id(Kachelkennung.alle)
+            }
             ForEach(Array(slots.enumerated()), id: \.offset) { idx, item in
                 let active = !isUnifiedMode && idx == activeIndex
                 if active {
@@ -8766,20 +8807,6 @@ private struct FlyoutSlotSegmentedControl: View {
                     .beschriftet(item.nickname?.isEmpty == false ? item.nickname! : item.name)
                     .id(Kachelkennung.konto(idx))
                 }
-            }
-            if showUnified && !soloActiveOnly {
-                Button { if !isUnifiedMode { onActivateUnified?() } } label: {
-                    Image(systemName: "square.stack.3d.up.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(isUnifiedMode ? activeTint : Color(NSColor.secondaryLabelColor))
-                        .frame(width: KontoKachel.inaktivKante, height: KontoKachel.inaktivKante)
-                        .background(Capsule(style: .continuous)
-                            .fill(isUnifiedMode ? activeFill : inactiveFill))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .beschriftet(L10n.t("Alle Konten", "All accounts"), aktiv: isUnifiedMode)
-                .id(Kachelkennung.alle)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: activeIndex)
@@ -9077,6 +9104,8 @@ private struct StatusBalanceFlyoutCardView: View {
     var onQuickSendUpsell: (() -> Void)? = nil
     /// Aufrunden: Angebot fürs Senden-Menü, `nil` wenn aus.
     var glattAngebot: Glatt.Angebot? = nil
+    var glattZahltag: Glatt.Zahltag? = nil
+    var onGlattGlaetten: (() -> Void)? = nil
     var onGlattUebertrag: (() -> Void)? = nil
     var onGlattSparkonto: (() -> Void)? = nil
     var onQuickSendAddTemplate: (() -> Void)? = nil
@@ -9173,8 +9202,9 @@ private struct StatusBalanceFlyoutCardView: View {
             if let angebot = glattAngebot, !showSend {
                 Menu {
                     Button(L10n.t("Geld senden …", "Send money …")) { quickSendTippen() }
-                    GlattMenueEintrag(angebot: angebot,
+                    GlattMenueEintrag(angebot: angebot, zahltag: glattZahltag,
                                       senden: { onGlattUebertrag?() },
+                                      glaetten: { onGlattGlaetten?() },
                                       sparkonto: { onGlattSparkonto?() })
                 } label: { quickSendLabel }
                 .menuStyle(.borderlessButton)
@@ -9535,6 +9565,7 @@ private struct StatusBalanceFlyoutCardView: View {
                     Image(systemName: "square.stack.3d.up.fill")
                         .font(.system(size: 16))
                         .foregroundColor(Color(NSColor.secondaryLabelColor))
+                        .frame(width: 20, height: 20)   // gleiche Kopfhöhe wie die Kontokarte
                 }
                 Text(headerText)
                     .font(themed ? ThemeFonts.flyoutBody(size: lofi ? 15 : 14) : .system(size: 14))
@@ -9545,6 +9576,7 @@ private struct StatusBalanceFlyoutCardView: View {
             }
 
             // Nur der Gesamt-Saldo (keine Konten-Aufschlüsselung rechts).
+            VStack(alignment: .leading, spacing: 8) {
             Text(effectiveBalanceText)
                 .accessibilityLabel(Text(Vorlesetext.betrag(effectiveBalanceText)))
                 .font(lofi ? ThemeFonts.flyoutHeading(size: 42, weight: .bold)
@@ -9561,6 +9593,10 @@ private struct StatusBalanceFlyoutCardView: View {
                 .scaleEffect(x: 1, y: lofi ? 1.15 : 1.0, anchor: .leading)
                 .frame(height: lofi ? 48 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
             leftToPaySubtitle
+            }
+            // Die Kontokarte zentriert Saldo und Unterzeile neben dem 72-pt-Ring. Ohne
+            // dieselbe Höhe stünde der Saldo hier ein Stück höher und spränge beim Wechsel.
+            .frame(minHeight: ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled) ? 72 : 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)

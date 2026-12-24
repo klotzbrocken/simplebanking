@@ -51,7 +51,6 @@ private struct TransactionsPanelView: View {
     // ist der Grund, aus dem überhaupt kategorisiert wird. Ausgeschaltet war sie der
     // Zustand, in dem niemand sie je zu sehen bekam.
     @AppStorage("showTransactionCategories") private var showCategories: Bool = true
-    @AppStorage("showFilterPills") private var showFilterPills: Bool = false
     /// Ist das Suchfeld eingeblendet?
     ///
     /// **Nicht** `vm.isSearchActive` — das ist abgeleitet („es wird gerade gesucht", sobald
@@ -1886,19 +1885,12 @@ private struct TransactionsPanelView: View {
     /// Öffnen schließt die Filterpillen: Beide Schichten sitzen an derselben Stelle unter
     /// der Kontoauswahl, und beide gleichzeitig einzublenden schöbe die Liste zu weit nach
     /// unten.
+    /// Eine Lupe für Suche und Filter, wie auf dem iPhone. Beim Schließen geht die Eingabe
+    /// weg, sonst filterte eine unsichtbare Suche weiter. Ein Filter bleibt und zeigt sich
+    /// als Punkt an der Lupe.
     private func sucheOeffnenOderSchliessen() {
-        anwenden(KopfSchichten(suche: sucheOffen, filter: showFilterPills).nachLupe())
-    }
-
-    private func filterOeffnenOderSchliessen() {
-        anwenden(KopfSchichten(suche: sucheOffen, filter: showFilterPills).nachFilter())
-    }
-
-    private func anwenden(_ neu: KopfSchichten) {
-        let vorher = KopfSchichten(suche: sucheOffen, filter: showFilterPills)
-        sucheOffen = neu.suche
-        showFilterPills = neu.filter
-        if neu.schliesstDieSuche(gegenueber: vorher), !vm.query.isEmpty { vm.query = "" }
+        sucheOffen.toggle()
+        if !sucheOffen, !vm.query.isEmpty { vm.query = "" }
     }
 
     /// Suche als eigene Zeile unter der Kontoauswahl.
@@ -2070,13 +2062,17 @@ private struct TransactionsPanelView: View {
     @ViewBuilder
     private func leistenGruppeListe(mitAufrunden: Bool) -> some View {
         if listenSteuerungSichtbar {
-            leistenKnopf("magnifyingglass", L10n.t("Suche", "Search"),
+            leistenKnopf("magnifyingglass", L10n.t("Suche und Filter", "Search and filter"),
                          hinweis: sucheOffen ? L10n.t("Suche schließen", "Close search") : nil,
-                         aktiv: sucheOffen || vm.isSearchActive) { sucheOeffnenOderSchliessen() }
-            leistenKnopf(ThemeChrome.symbol(for: .filter, active: showFilterPills), L10n.t("Filter", "Filter"),
-                         hinweis: showFilterPills ? L10n.t("Filter ausblenden", "Hide filters")
-                                                  : L10n.t("Filter einblenden", "Show filters"),
-                         aktiv: showFilterPills || vm.activeFilter != .all) { filterOeffnenOderSchliessen() }
+                         aktiv: sucheOffen || vm.isSearchActive || vm.activeFilter != .all) { sucheOeffnenOderSchliessen() }
+                // Auch ohne Farbe zu sehen: Es ist gefiltert, obwohl die Filter zu sind.
+                .overlay(alignment: .topTrailing) {
+                    if vm.activeFilter != .all && !sucheOffen {
+                        Circle().fill(themed ? Color.themedAccent : Color.accentColor)
+                            .frame(width: 6, height: 6).offset(x: -2, y: 3).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityValue(vm.activeFilter != .all ? vm.activeFilter.label : "")
             leistenKnopf(ThemeChrome.symbol(for: .categories, active: showCategories), L10n.t("Kategorien", "Categories"),
                          hinweis: showCategories ? L10n.t("Kategorien ausblenden", "Hide categories")
                                                  : L10n.t("Kategorien anzeigen", "Show categories"),
@@ -2145,7 +2141,13 @@ private struct TransactionsPanelView: View {
                 Menu {
                     Button(L10n.t("Geld senden …", "Send money …")) { sendenOeffnen() }
                     GlattMenueEintrag(angebot: angebot,
+                                      zahltag: Glatt.zahltag(slot: multibankingStore.activeSlot,
+                                                             saldo: AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance),
+                                                             buchungen: vm.transactions,
+                                                             nochOffen: vm.leftToPayAmount.map { $0 + vm.offeneSparen }),
                                       senden: { NotificationCenter.default.post(name: .glattUebertrag, object: nil) },
+                                      glaetten: { NotificationCenter.default.post(name: .glattUebertrag, object: nil,
+                                                                                  userInfo: ["zahltag": true]) },
                                       sparkonto: { onSettings?() })
                 } label: {
                     Image(systemName: ThemeChrome.symbol(for: .send))
@@ -2282,13 +2284,10 @@ private struct TransactionsPanelView: View {
     /// Schmal: unten mittig, 12 pt vom Rand. Ist Suche oder Filter offen, wächst sie um
     /// eine Zeile nach oben und spannt sich über die Fensterbreite.
     private var schwebendeLeiste: some View {
-        let sucheZeigen = sucheOffen && listenSteuerungSichtbar
-        let filterZeigen = !sucheZeigen && showFilterPills && listenSteuerungSichtbar
-        let erweitert = sucheZeigen || filterZeigen
+        let erweitert = sucheOffen && listenSteuerungSichtbar
         return VStack(spacing: 6) {
-            if sucheZeigen {
+            if erweitert {
                 sucheZeile.padding(.horizontal, 4)
-            } else if filterZeigen {
                 filterPillsUmbruch
             }
             HStack(spacing: 2) {
@@ -2536,7 +2535,7 @@ private struct TransactionsPanelView: View {
             // auf `.all`, der „Alle"-Slot spart einen sichtbaren Pill ein. Edge-Fade an beiden
             // Seiten signalisiert dass die Reihe scrollbar ist; ScrollViewReader scrollt den
             // aktiven Pill automatisch in die Mitte sobald er aktiviert wird.
-            if panelIsWide && showFilterPills {
+            if panelIsWide && sucheOffen && listenSteuerungSichtbar {
                 filterPillsReihe
                 .padding(.bottom, 10)
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -2802,14 +2801,17 @@ private struct TransactionsPanelView: View {
                                     // Der Ungelesen-Marker wandert dann als eckiger Block
                                     // in ein Overlay AUF der Zeile — sonst läge der Kreis
                                     // mit Gutter-Breite 0 auf dem gelben Zierrahmen.
-                                    ZStack {
+                                    // Punkt 6 pt vom Rand, 6 pt vor dem Logo: Er sitzt im
+                                    // Innenrand der Karte, der Text gewinnt 10 pt.
+                                    ZStack(alignment: .leading) {
                                         if txIsUnread && !lofi {
                                             Circle()
                                                 .fill(themed ? Color.themedAccent : Color.accentColor)
                                                 .frame(width: 8, height: 8)
+                                                .offset(x: 6)
                                         }
                                     }
-                                    .frame(width: lofi ? 0 : 16)
+                                    .frame(width: lofi ? 0 : 14, alignment: .leading)
                                     // Acht Punkt Farbe waren die **einzige** Auskunft
                                     // darüber, dass eine Buchung neu ist.
                                     .accessibilityLabel(Text(txIsUnread
@@ -4216,7 +4218,8 @@ private struct TransactionRowNew: View {
                 fristZeile(frist)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, lofi ? 14 : 6)
+        .padding(.trailing, 14)
         .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 10)

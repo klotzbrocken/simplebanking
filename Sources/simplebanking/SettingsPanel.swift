@@ -1914,7 +1914,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 SettingsSectionHeader(
                                     title: t("Aufrunden", "Round-up"),
-                                    icon: "centsign.circle.fill"
+                                    icon: "arrow.down.to.line.compact"
                                 )
                                 Text(t("Der Kontostand wird abgerundet angezeigt, Buchungen in ganzen Euro. Was über dem glatten Betrag liegt, schickst du über Senden aufs Sparkonto. ⌥ gedrückt halten zeigt alles exakt.",
                                        "The balance is shown rounded down, transactions in whole euros. Send what's above the even amount to your savings account via Send. Hold ⌥ to see exact amounts."))
