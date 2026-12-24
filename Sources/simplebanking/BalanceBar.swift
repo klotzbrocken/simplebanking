@@ -9,6 +9,7 @@ import ServiceManagement
 
 extension Notification.Name {
     static let slotSettingsChanged = Notification.Name("simplebanking.slotSettingsChanged")
+    static let glattUebertrag = Notification.Name("simplebanking.glattUebertrag")
     static let creditLimitToggleChanged = Notification.Name("simplebanking.creditLimitToggleChanged")
 }
 
@@ -352,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private var logoObserver: AnyCancellable?
     private var txObserver: AnyCancellable?
     private var leftToPayObserver: AnyCancellable?
+    private var glattObserver: AnyCancellable?
 
     // MARK: - Per-slot lastSeenTxSig helpers
 
@@ -710,7 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         for slot in slots {
             guard let balance = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double else { continue }
             let currency = slot.currency ?? "EUR"
-            byCurrency[currency, default: 0] += balance
+            byCurrency[currency, default: 0] += Glatt.anzeigeSaldo(balance, slotId: slot.id)
         }
         guard !byCurrency.isEmpty else { return nil }
         // Sort by abs(balance) descending, cap at 2 currencies + "+N"
@@ -744,7 +746,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // Händler-/PayPal-Slots: das Marken-Logo direkt nutzen — wird NICHT über
             // BankLogoAssets aufgelöst.
             let logo = slot.brandLogoImage ?? BankLogoStore.shared.image(for: brand)
-            let balance = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double
+            let balance = (UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double)
+                .map { Glatt.anzeigeSaldo($0, slotId: slot.id) }
             let currency = slot.currency ?? "EUR"
             let symbol: String
             switch currency {
@@ -798,7 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         var jeWaehrung: [String: Double] = [:]
         for slot in store.slots where !slot.isReceiptSlot {
             guard let b = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double else { continue }
-            jeWaehrung[slot.currency ?? "EUR", default: 0] += b
+            jeWaehrung[slot.currency ?? "EUR", default: 0] += Glatt.anzeigeSaldo(b, slotId: slot.id)
         }
         return jeWaehrung
     }
@@ -971,7 +974,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         } else if let unifiedTitle = computeUnifiedBalanceTitle() {
             setButtonTitle(button, unifiedTitle, zeichen: aktuellesLeistenzeichen())
         } else {
-            setButtonTitle(button, "\(p)\(moodEmoji)\(lastShownTitle)",
+            setButtonTitle(button, "\(p)\(moodEmoji)\(menueleistenSaldo())",
                            zeichen: aktuellesLeistenzeichen())
         }
         if let zeichen = aktuellesLeistenzeichen() {
@@ -986,6 +989,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             gesetzterLeistenhinweis = nil
         }
         setzeBreite(isShort ? NSStatusItem.variableLength : menubarFixedWidth(logo: logo))
+    }
+
+    /// Menüleistenzahl, beim Aufrunden auf den Schritt des Kontos abgerundet.
+    private func menueleistenSaldo() -> String {
+        guard let b = lastBalance, let id = MultibankingStore.shared.activeSlot?.id,
+              Glatt.schritt(slotId: id) != nil else { return lastShownTitle }
+        return Self.eurWholeNumberFormatter.string(from: NSNumber(value: Glatt.anzeigeSaldo(b, slotId: id)))
+            ?? lastShownTitle
     }
 
     /// Liefert das Money-Mood-Emoji für den aktuellen Saldo des aktiven Slots, gefolgt
@@ -1615,6 +1626,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
         // "Noch offen" changes (recompute finished) → re-render flyout so the
         // subtitle appears/updates without waiting for the next open.
+        glattObserver = txVM.$transactions
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.glattUnterwegsPruefen($0) }
+
         leftToPayObserver = txVM.$leftToPayAmount
             .receive(on: DispatchQueue.main)
             .dropFirst()
@@ -2234,17 +2249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             self.updateMenuBarButton()
         }
 
-        // Aufrunden: Banner-Button öffnet den Choice-Sheet (Picker mit
-        // Heute/Gestern/Vorgestern/Monat + Abbrechen/Jetzt sparen).
+        // Aufrunden: „Übertrag aufs Sparkonto" aus dem Senden-Menü des Umsatzpanels.
         NotificationCenter.default.addObserver(
-            forName: Notification.Name("simplebanking.roundupOpenChoiceSheet"),
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let slotId = note.userInfo?["slotId"] as? String else { return }
-            Task { @MainActor in
-                self?.openRoundupChoicePanel(slotId: slotId)
-            }
+            forName: .glattUebertrag, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.oeffneGlattUebertrag() }
         }
     }
 
@@ -2320,7 +2329,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private var licenseStartWindow: NSWindow?
     private var whatsNewPanel: WhatsNewPanel?
     private var bankDiagnosticsWindow: NSWindow?
-    private var roundupWindow: NSWindow?
 
     @objc private func sendMoney() {
         sendMoney(draft: nil)
@@ -2584,141 +2592,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    // MARK: - Aufrunden / Spartopf
+    // MARK: - Aufrunden: Übertrag aufs Sparkonto
 
-    func openRoundupChoicePanel(slotId: String) {
-        if let existing = roundupWindow, existing.isVisible {
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-
-        let bankIdForSheet = demoMode ? "demo" : "primary"
-        let sheet = RoundupChoiceSheet(
-            slotId: slotId,
-            bankId: bankIdForSheet,
-            onCancel: { [weak self] in
-                self?.roundupWindow?.close()
-                self?.roundupWindow = nil
-            },
-            onTransfer: { [weak self] amountCents, rangeLabel, recipientName, recipientIban, fromDate, toDate in
-                guard let self else { return }
-                self.roundupWindow?.close()
-                self.roundupWindow = nil
-                guard amountCents > 0 else { return }
-                self.openTransferSheetForRoundupChoice(
-                    slotId: slotId,
-                    amountCents: amountCents,
-                    rangeLabel: rangeLabel,
-                    recipientName: recipientName,
-                    recipientIban: recipientIban,
-                    fromDate: fromDate,
-                    toDate: toDate
-                )
-            }
-        )
-
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 600),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        panel.title = L10n.t("Aufrunden", "Round-up")
-        panel.titleVisibility = .visible
-        panel.titlebarAppearsTransparent = true
-        panel.backgroundColor = NSColor(name: nil) { appearance in
-            let theme = ThemeManager.shared.currentTheme
-            return appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
-                ? theme.panelDarkColor
-                : theme.panelLightColor
-        }
-        panel.isFloatingPanel = true
-        // Ein `isFloatingPanel` nimmt den Tastaturfokus ab Werk nur, wenn ein
-        // Bedienelement ihn ausdrücklich verlangt — bis dahin landet keine Taste und kein
-        // VoiceOver-Fokus darin. Derselbe Einzeiler wie bei `KeyablePanel`
-        // (MasterPasswordPanel.swift), dessen Kommentar den Grund festhält: Ein
-        // `.accessory`-Programm lässt sich seit macOS 26 nicht mehr allein mit
-        // `NSApp.activate` nach vorn holen.
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.fullScreenNone, .managed]
-
-        let host = NSHostingView(rootView: sheet)
-        host.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(host)
-        panel.contentView = content
-        NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            host.topAnchor.constraint(equalTo: content.topAnchor),
-            host.bottomAnchor.constraint(equalTo: content.bottomAnchor)
-        ])
-        panel.isReleasedWhenClosed = false
-        panel.center()
-        roundupWindow = panel
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    /// Was der Senden-Knopf des aktiven Kontos anbietet, `nil` wenn Aufrunden aus ist.
+    private func glattAngebot() -> Glatt.Angebot? {
+        guard !txVM.isUnifiedMode else { return nil }
+        return Glatt.angebot(slot: MultibankingStore.shared.activeSlot, saldo: lastBalance,
+                             buchungen: txVM.transactions,
+                             nochOffen: txVM.leftToPayAmount.map { $0 + txVM.offeneSparen })
     }
 
-    private func openTransferSheetForRoundupChoice(
-        slotId: String,
-        amountCents: Int,
-        rangeLabel: String,
-        recipientName: String,
-        recipientIban: String,
-        fromDate: String,
-        toDate: String
-    ) {
-        let amount = Decimal(amountCents) / 100
-        let bankId = demoMode ? "demo" : "primary"
-        let present: () -> Void = { [weak self] in
-            guard let self else { return }
-            do {
-                let request = try TransferRequest(
-                    creditorName: recipientName,
-                    creditorIban: recipientIban,
-                    amountEUR: amount,
-                    remittance: L10n.t("Aufgerundet (\(rangeLabel))", "Round-up (\(rangeLabel))")
-                )
-                self.showTransferSheet(prefill: request, prefillSource: "roundup") { _ in
-                    // Erst nach erfolgreicher Ausführung finalisieren, damit derselbe
-                    // Betrag nicht erneut überwiesen werden kann: Pots als `transferred`
-                    // markieren UND den Zeitraum als bezahlt festhalten (deckt auch
-                    // Buchungen ohne Pot-Zeile ab → keine Doppelauszahlung).
-                    do {
-                        try RoundupStore.markRangeTransferred(slotId: slotId, from: fromDate, to: toDate, bankId: bankId)
-                    } catch {
-                        AppLogger.log("Roundup-Finalisierung fehlgeschlagen (slot=\(slotId), \(fromDate)…\(toDate)): \(error.localizedDescription)",
-                                      category: "Roundup", level: "ERROR")
-                    }
-                    do {
-                        try RoundupStore.recordPayout(slotId: slotId, from: fromDate, to: toDate, amountCents: amountCents, bankId: bankId)
-                    } catch {
-                        AppLogger.log("Roundup-Payout-Record fehlgeschlagen (slot=\(slotId)): \(error.localizedDescription)",
-                                      category: "Roundup", level: "ERROR")
-                    }
-                    RoundupViewState.shared.refreshAfterPayout()
-                }
-            } catch {
-                AppLogger.log("Roundup-Choice TransferRequest fehlgeschlagen: \(error.localizedDescription)",
-                              category: "Roundup", level: "ERROR")
+    /// Öffnet das TransferSheet mit dem Übertrag. Gesendet wird erst nach Freigabe; danach
+    /// gilt der Betrag als unterwegs, bis seine Buchung gebucht in der Liste steht.
+    func oeffneGlattUebertrag() {
+        guard case .senden(let cents)? = glattAngebot(),
+              let slot = MultibankingStore.shared.activeSlot else { return }
+        let cfg = BankSlotSettingsStore.load(slotId: slot.id)
+        guard let iban = cfg.savingsAccountIban else { return }
+        let f = DateFormatter()
+        f.dateFormat = "dd.MM."
+        do {
+            // „Aufrunden" fest auf Deutsch: Daran erkennt `Glatt.gespart` die Überträge.
+            let request = try TransferRequest(
+                creditorName: cfg.savingsAccountName ?? L10n.t("Sparkonto", "Savings account"),
+                creditorIban: iban,
+                amountEUR: Decimal(cents) / 100,
+                remittance: "Aufrunden \(f.string(from: Date()))")
+            if !demoMode, LicenseConfig.licensingEnabled, !LicenseManager.shared.isLicensed {
+                showUpsellSheet()
+                return
             }
+            showTransferSheet(prefill: request, prefillSource: "roundup") { _ in
+                Glatt.merke(.init(cents: cents, iban: iban, zeit: Date()), slotId: slot.id)
+                NotificationCenter.default.post(name: .slotSettingsChanged, object: nil)
+            }
+        } catch {
+            AppLogger.log("Aufrunden: Übertrag nicht vorbereitet: \(error.localizedDescription)",
+                          category: "Roundup", level: "ERROR")
         }
+    }
 
-        // Quellkonto festschreiben: falls der Nutzer zwischen Choice-Panel und Transfer
-        // das Konto gewechselt hat, vor dem Öffnen zurück auf den Spar-Slot wechseln —
-        // sonst würde vom falschen Konto gesendet, während die Pots von A finalisiert werden.
-        if (MultibankingStore.shared.activeSlot?.id ?? "") != slotId,
-           let idx = MultibankingStore.shared.slots.firstIndex(where: { $0.id == slotId }) {
-            Task { @MainActor in
-                await self.switchToSlot(index: idx)
-                present()
-            }
-        } else {
-            present()
-        }
+    /// Steht der Übertrag gebucht in der Liste, ist er nicht mehr unterwegs.
+    private func glattUnterwegsPruefen(_ buchungen: [TransactionsResponse.Transaction]) {
+        guard let id = MultibankingStore.shared.activeSlot?.id, let u = Glatt.unterwegs(slotId: id),
+              Glatt.istErledigt(u, buchungen: buchungen) else { return }
+        Glatt.merke(nil, slotId: id)
+        NotificationCenter.default.post(name: .slotSettingsChanged, object: nil)
     }
 
     /// Positioniert das Transfer-Window: wenn das Umsatzfenster offen ist,
@@ -5031,6 +4950,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     }
 
     private func applyQuickSendWiring(to rootView: inout StatusBalanceFlyoutCardView) {
+        rootView.glattAngebot = glattAngebot()
+        rootView.onGlattUebertrag = { [weak self] in
+            self?.balancePopover?.performClose(nil)
+            self?.hideCenteredFlyout()
+            self?.oeffneGlattUebertrag()
+        }
+        rootView.onGlattSparkonto = { [weak self] in
+            self?.balancePopover?.performClose(nil)
+            self?.hideCenteredFlyout()
+            UserDefaults.standard.set(1, forKey: "settingsLastTab")   // Konten
+            self?.showSettings()
+        }
         rootView.quickSendAvailable = quickSendFlyoutAvailable
         rootView.quickSendNeedsUnlock = quickSendFlyoutNeedsUnlock
         rootView.onQuickSendUpsell = { [weak self] in
@@ -5150,12 +5081,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         if balancePopover?.isShown == true {
             balancePopover?.performClose(nil)
             return
-        }
-
-        // Beim Öffnen des Flyouts den Aufrunden-/Sparmodus verlassen → normales
-        // Saldo-Flyout statt der Roundup-Hero-Card.
-        if RoundupViewState.shared.isActive {
-            RoundupViewState.shared.deactivate()
         }
 
         let popover = balancePopover ?? NSPopover()
@@ -8935,7 +8860,18 @@ private struct StatusBalanceFlyoutCardView: View {
     let balanceText: String
     /// Optionaler Ersatz für den Kontostand (Desktop-Widget-Ruhezustand: Maske).
     var balanceTextOverride: String? = nil
-    private var effectiveBalanceText: String { balanceTextOverride ?? balanceText }
+    @ObservedObject private var glatt = GlattAnsicht.shared
+    /// Aufrunden: Einzelkonto abgerundet. Im Aggregat rundet `BalanceBar` je Konto.
+    private var effectiveBalanceText: String {
+        if let maske = balanceTextOverride { return maske }
+        guard unifiedSlots == nil else { return balanceText }
+        return glatt.saldoText(balanceValue, original: balanceText)
+    }
+    /// Beträge der Unterzeile: beim Aufrunden ebenfalls abgerundet.
+    private func glattWert(_ wert: Double?) -> Double? {
+        guard unifiedSlots == nil, glatt.aktiv, let wert, let s = glatt.schrittCents else { return wert }
+        return Glatt.saldo(wert, schrittCents: s)
+    }
     let balanceValue: Double?
     let thresholds: BalanceSignalThresholds
     let isDefaultTheme: Bool
@@ -9139,6 +9075,10 @@ private struct StatusBalanceFlyoutCardView: View {
         }
     }
     var onQuickSendUpsell: (() -> Void)? = nil
+    /// Aufrunden: Angebot fürs Senden-Menü, `nil` wenn aus.
+    var glattAngebot: Glatt.Angebot? = nil
+    var onGlattUebertrag: (() -> Void)? = nil
+    var onGlattSparkonto: (() -> Void)? = nil
     var onQuickSendAddTemplate: (() -> Void)? = nil
     @State private var showSend: Bool = false
 
@@ -9168,22 +9108,10 @@ private struct StatusBalanceFlyoutCardView: View {
         flyoutAnsicht = BalancebarAnsicht.naechste(nach: jetzt, verfuegbar: verfuegbar).rawValue
     }
 
-    @ObservedObject private var roundupView = RoundupViewState.shared
-
-    /// Quick-Send nur auf der normalen Einzelkonto-Karte — nicht im Aufrunden-
-    /// Modus (eigene Card) und nicht im Aggregiert-/Unified-Modus (Empfänger-
-    /// Slot wäre mehrdeutig).
+    /// Quick-Send nur auf der Einzelkonto-Karte — nicht im Aggregiert-/Unified-Modus
+    /// (Empfänger-Slot wäre mehrdeutig).
     private var quickSendActive: Bool {
-        quickSendAvailable && !roundupView.isActive && unifiedSlots == nil
-    }
-
-    /// Nur die Default-Theme-Saldo-Karte bekommt den randlosen Temperatur-Wash
-    /// (Prototyp 4b): kein Außen-Padding, Wash bis an die Flyout-Kanten. Andere
-    /// Karten (Roundup/REWE/Unified/Legacy) behalten ihr klassisches Inset-Layout.
-    private var bleedDefaultCard: Bool {
-        // Alle Saldo-Karten (Default-Money-Heat, aktive Themes, Händler-Wash, Unified)
-        // sind randlos vollflächig. Nur der Roundup-View behält sein Inset-Layout.
-        !roundupView.isActive
+        quickSendAvailable && unifiedSlots == nil
     }
 
     /// Hartgrenze für Quick-Send = Saldo + Dispo-Rahmen (gleiche Logik wie `TransferSheet`).
@@ -9240,45 +9168,65 @@ private struct StatusBalanceFlyoutCardView: View {
     @ViewBuilder
     private var quickSendToggleButton: some View {
         if quickSendActive {
-            Button {
-                // simplesend nicht freigeschaltet → wie in der Umsatzliste: Upsell
-                // statt Drawer öffnen (Drawer bleibt zu).
-                if quickSendNeedsUnlock {
-                    onQuickSendUpsell?()
-                    return
-                }
-                // Keine SwiftUI-Höhenanimation: der Drawer ist immer voll gerendert
-                // (oben verankert) und wird nur vom wachsenden Popover-Fenster
-                // freigegeben. showSend steuert Icon + Interaktion; den Resize macht
-                // setFlyoutQuickSendOpen (NSPopover animiert, eine Timeline).
-                showSend.toggle()
-                onQuickSendToggle?(showSend)
-            } label: {
-                if !ThemeChrome.glyphControls {
-                    // BTX: Textkommando statt Papierflieger, aktiv unterstrichen.
-                    Text(L10n.t("Senden", "Send"))
-                        .font(ThemeFonts.flyoutBody(size: 15))
-                        .textCase(.uppercase)
-                        .underline(showSend)
-                        .foregroundColor(showSend ? Color.themedAccent : Color.themedInk.opacity(0.75))
-                } else {
-                // Immer Papierflieger; offen invertiert (heller Flieger auf dunklem
-                // Grund). Rahmen in beiden Zuständen, damit der „Geld senden"-Button
-                // klar als Button lesbar ist.
-                // Prototyp: geschlossener Zustand transparent (nur Icon, kein Kasten);
-                // offener Zustand invertiert gefüllt als aktive Affordance.
-                Image(systemName: ThemeChrome.symbol(for: .send))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(showSend ? Color.panelBackground : Color.sbTextSecondary)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(showSend ? Color.sbTextPrimary : Color.clear)
-                    )
-                }
+            // Aufrunden: Statt sofort das Formular kommt ein Menü mit dem Übertrag.
+            // Bei offenem Drawer bleibt es ein Knopf, der ihn schließt.
+            if let angebot = glattAngebot, !showSend {
+                Menu {
+                    Button(L10n.t("Geld senden …", "Send money …")) { quickSendTippen() }
+                    GlattMenueEintrag(angebot: angebot,
+                                      senden: { onGlattUebertrag?() },
+                                      sparkonto: { onGlattSparkonto?() })
+                } label: { quickSendLabel }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .beschriftet(L10n.t("Senden", "Send"))
+            } else {
+                Button { quickSendTippen() } label: { quickSendLabel }
+                    .buttonStyle(.plain)
+                    .beschriftet(L10n.t("Schnellüberweisung", "Quick transfer"))
             }
-            .buttonStyle(.plain)
-            .beschriftet(L10n.t("Schnellüberweisung", "Quick transfer"))
+        }
+    }
+
+    private func quickSendTippen() {
+        // simplesend nicht freigeschaltet → wie in der Umsatzliste: Upsell
+        // statt Drawer öffnen (Drawer bleibt zu).
+        if quickSendNeedsUnlock {
+            onQuickSendUpsell?()
+            return
+        }
+        // Keine SwiftUI-Höhenanimation: der Drawer ist immer voll gerendert
+        // (oben verankert) und wird nur vom wachsenden Popover-Fenster
+        // freigegeben. showSend steuert Icon + Interaktion; den Resize macht
+        // setFlyoutQuickSendOpen (NSPopover animiert, eine Timeline).
+        showSend.toggle()
+        onQuickSendToggle?(showSend)
+    }
+
+    @ViewBuilder
+    private var quickSendLabel: some View {
+        if !ThemeChrome.glyphControls {
+            // BTX: Textkommando statt Papierflieger, aktiv unterstrichen.
+            Text(L10n.t("Senden", "Send"))
+                .font(ThemeFonts.flyoutBody(size: 15))
+                .textCase(.uppercase)
+                .underline(showSend)
+                .foregroundColor(showSend ? Color.themedAccent : Color.themedInk.opacity(0.75))
+        } else {
+        // Immer Papierflieger; offen invertiert (heller Flieger auf dunklem
+        // Grund). Rahmen in beiden Zuständen, damit der „Geld senden"-Button
+        // klar als Button lesbar ist.
+        // Prototyp: geschlossener Zustand transparent (nur Icon, kein Kasten);
+        // offener Zustand invertiert gefüllt als aktive Affordance.
+        Image(systemName: ThemeChrome.symbol(for: .send))
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(showSend ? Color.panelBackground : Color.sbTextSecondary)
+            .frame(width: 26, height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(showSend ? Color.sbTextPrimary : Color.clear)
+            )
         }
     }
 
@@ -9312,15 +9260,15 @@ private struct StatusBalanceFlyoutCardView: View {
     }
 
     private var leftToPaySubtitle: some View {
-        // Im Aufrunden-Modus wird die ganze Flyout-Card durch RoundupSavingsCard
-        // ersetzt — dieser Subtitle läuft dann gar nicht.
         // Unified-Mode: leftToPay ist pro-Slot aggregiert → Sub-Metrics würden gegen
         // einen einzelnen Gehaltstag rechnen und wären fachlich inkonsistent.
         let level = BalanceSignal.classify(balance: balanceValue, thresholds: thresholds)
         let style = BalanceSignal.style(for: level)
         let detail = washColors(level: level, style: style, dark: activeColorScheme == .dark).detail
+        // Aufrunden: Der Saldo geht abgerundet in „bis zum Gehalt" ein, „noch offen"
+        // bleibt exakt (eine Verpflichtung kleiner zu zeigen wäre nicht vorsichtig).
         return BalanceSubtitleSwitch(
-            balance: balanceValue,
+            balance: glattWert(balanceValue),
             leftToPayAmount: leftToPayAmount,
             offeneSparen: offeneSparen,
             salaryDay: salaryDay,
@@ -9332,7 +9280,7 @@ private struct StatusBalanceFlyoutCardView: View {
             compact: true,
             detailColor: detail,
             bankgebuehr: bankgebuehr,
-            verfuegbar: availableBalance
+            verfuegbar: glattWert(availableBalance)
         )
     }
 
@@ -9390,9 +9338,7 @@ private struct StatusBalanceFlyoutCardView: View {
             //    statisch. Wird beim Auf-/Zuklappen des Drawers NIE neu layoutet.
             VStack(spacing: 0) {
             Group {
-                if roundupView.isActive {
-                    RoundupSavingsCard(compact: true)
-                } else if reweMode {
+                if reweMode {
                     reweCard
                 } else if unifiedSlots != nil {
                     unifiedCard
@@ -9402,9 +9348,6 @@ private struct StatusBalanceFlyoutCardView: View {
                     defaultThemeCard
                 }
             }
-            .padding(.horizontal, bleedDefaultCard ? 0 : 14)
-            .padding(.top, bleedDefaultCard ? 0 : 14)
-            .padding(.bottom, bleedDefaultCard ? 0 : (hasDots ? 2 : 14))
             .onTapGesture(count: 2) { onDoubleTap?() }
             // Die Balancebar verbraucht Klicks selbst und reicht den Doppelklick weiter.
             .environment(\.balancebarDoppelklick, onDoubleTap)
@@ -9501,8 +9444,7 @@ private struct StatusBalanceFlyoutCardView: View {
                     if let himmelStufe {
                         Himmel(stufe: himmelStufe, dunkel: activeColorScheme == .dark, einfarbig: einfarbig)
                     } else {
-                    (roundupView.isActive && !ThemeChrome.lofi) ? Color.roundupPanelBackground
-                        : (isDefaultTheme ? Color.panelBackground : Color.themedSurfaceOrClear)
+                    isDefaultTheme ? Color.panelBackground : Color.themedSurfaceOrClear
                     }
                 }
             )
@@ -9766,7 +9708,7 @@ private struct StatusBalanceFlyoutCardView: View {
     /// Light-Mode = exakte Prototyp-Hexes; Dark-Mode = dezente Hue-Tönung.
     /// Wie in der Umsatzliste: Liegt der Himmel unter dem ganzen Flyout, bleibt die Karte durchsichtig.
     private var himmelStufe: BalanceSignalLevel? {
-        guard isDefaultTheme, !roundupView.isActive, !reweMode,
+        guard isDefaultTheme, !reweMode,
               einfarbig || activeColorScheme == .dark else { return nil }
         guard unifiedSlots == nil else { return .unknown }
         return BalanceSignal.classify(balance: balanceValue, thresholds: thresholds)
@@ -9913,6 +9855,7 @@ private struct StatusBalanceFlyoutCardView: View {
                             // die Kartenhöhe nie verändern.
                             .frame(height: lofi ? 48 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
                             .rippleBeiKlick()
+                        if !isPayPalCard { GlattSymbol(saldo: balanceValue, farbe: detailColor) }
                         BalanceChangeBadge(anzeige: balanceChange,
                                            bewegungEuro: balanceChangeEuro,
                                            detailColor: detailColor)

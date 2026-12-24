@@ -72,7 +72,7 @@ private struct TransactionsPanelView: View {
     @AppStorage("subscriptions.tabOverrides")  private var subscriptionOverridesRaw: String = ""
     @Environment(\.colorScheme) private var environmentColorScheme
     
-    @ObservedObject private var roundupView = RoundupViewState.shared
+    @ObservedObject private var glatt = GlattAnsicht.shared
     @State private var reweReceipts: [ReweReceipt] = []
     @State private var reweRange: Int = 0   // 0 = Monat, 1 = Jahr, 2 = Vorjahr
     @State private var reweExpanded: Set<String> = []
@@ -264,14 +264,13 @@ private struct TransactionsPanelView: View {
         // Im Unified-Mode ist leftToPay pro-Slot aggregiert (jeder Slot mit eigenem
         // Gehaltstag). Sub-Metrics würden diese Summe gegen EINEN Gehaltstag
         // rechnen → fachlich falsch. Deshalb im Unified-Mode Classic erzwingen.
-        // Im Aufrunden-Modus wird die ganze Balance-Card durch RoundupSavingsCard
-        // ersetzt — dieser Subtitle läuft dann gar nicht.
         let parsed = AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance)
         let level = BalanceSignal.classify(balance: parsed, thresholds: normalizedBalanceThresholds)
         let style = BalanceSignal.style(for: level)
         let detail = BalanceWash.colors(level: level, style: style, dark: activeColorScheme == .dark).detail
+        // Aufrunden: Saldo abgerundet in „bis zum Gehalt", „noch offen" bleibt exakt.
         return BalanceSubtitleSwitch(
-            balance: parsed,
+            balance: glattWert(parsed),
             leftToPayAmount: vm.leftToPayAmount,
             offeneSparen: vm.offeneSparen,
             salaryDay: activeSlotSettings.effectiveSalaryDay,
@@ -282,8 +281,13 @@ private struct TransactionsPanelView: View {
             forceClassic: vm.isUnifiedMode,
             detailColor: detail,
             bankgebuehr: vm.bankgebuehr,
-            verfuegbar: verfuegbarerSaldo(gebucht: parsed)
+            verfuegbar: glattWert(verfuegbarerSaldo(gebucht: parsed))
         )
+    }
+
+    private func glattWert(_ wert: Double?) -> Double? {
+        guard !vm.isUnifiedMode, glatt.aktiv, let wert, let s = glatt.schrittCents else { return wert }
+        return Glatt.saldo(wert, schrittCents: s)
     }
 
     /// Gebuchter Saldo abzüglich vorgemerkter Lastschriften — dieselbe Rechnung wie im
@@ -334,7 +338,7 @@ private struct TransactionsPanelView: View {
     /// Liegt der Himmel unter dem ganzen Fenster, bleiben Karte, Titelleiste und Liste
     /// durchsichtig. Sonst entsteht an der Unterkante der Karte eine harte Kante.
     private var himmelStufe: BalanceSignalLevel? {
-        guard isDefaultTheme, !roundupView.isActive, !receiptActive,
+        guard isDefaultTheme, !receiptActive,
               einfarbig || activeColorScheme == .dark else { return nil }
         guard !vm.isUnifiedMode else { return .unknown }
         return BalanceSignal.classify(balance: AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance),
@@ -343,9 +347,6 @@ private struct TransactionsPanelView: View {
 
     private var activePanelBg: Color {
         if himmelStufe != nil { return .clear }
-        // Bei aktivem Theme bleibt die Theme-Fläche auch im Sparmodus erhalten — das
-        // Mint-Grün des Aufrunden-Views würde jede Theme-Farbwelt sprengen.
-        if roundupView.isActive { return themed ? .themedSurfaceOrClear : .roundupPanelBackground }
         // Ein aktives Theme schlägt auch den Händler-Marken-Ton: Die Fläche gehört dem
         // Theme, nicht der Marke — sonst bekäme ein Händler-Slot eine fremde Farbe.
         if themed { return .themedSurfaceOrClear }
@@ -380,8 +381,7 @@ private struct TransactionsPanelView: View {
     /// Voll-saturierte Bank-Color für Sidebar-Streifen (A) und Border (D).
     /// Nil im Aufrunden-Modus, im Unified-Mode oder wenn Bank-Tint deaktiviert.
     private var bankAccentForOverlay: Color? {
-        guard !roundupView.isActive else { return nil }
-        return BankTintProvider.currentBankAccentColor()
+        BankTintProvider.currentBankAccentColor()
     }
 
     private var currentTintStyle: BankTintStyle {
@@ -812,7 +812,8 @@ private struct TransactionsPanelView: View {
         let parsedBalance = AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance)
         let level = BalanceSignal.classify(balance: parsedBalance, thresholds: normalizedBalanceThresholds)
         let style = BalanceSignal.style(for: level)
-        let displayBalance = parsedBalance == nil ? "--,-- €" : (vm.currentBalance ?? "--,-- €")
+        let displayBalance = parsedBalance == nil ? "--,-- €"
+            : glatt.saldoText(parsedBalance, original: vm.currentBalance ?? "--,-- €")
         // Flyout-Look: Temperatur-Wash (randlos) statt Glas-Karte. Ring bleibt (Punkt 3.1).
         let dark = activeColorScheme == .dark
         let wash = BalanceWash.colors(level: level, style: style, dark: dark)
@@ -899,6 +900,7 @@ private struct TransactionsPanelView: View {
                     // Layout-Höhe NIE von der Länge des Kontostands abhängen lassen.
                     .frame(height: lofi ? 58 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
                     .rippleBeiKlick()
+                if !isPayPal { GlattSymbol(saldo: parsedBalance, farbe: detailColor) }
                 BalanceChangeBadge(anzeige: vm.balanceChange,
                                    bewegungEuro: vm.balanceChangeEuro,
                                    detailColor: detailColor)
@@ -1388,23 +1390,17 @@ private struct TransactionsPanelView: View {
         t.bookingDate ?? t.valueDate ?? ""
     }
 
-    private func amountDouble(_ t: TransactionsResponse.Transaction) -> Double {
-        let raw = t.parsedAmount
-        guard roundupView.isActive else { return raw }
-        let currency = t.amount?.currency ?? "EUR"
-        let lensed = RoundupCalculator.displayedAmount(
-            originalAmount: Decimal(raw),
-            currency: currency,
-            stepCents: roundupView.stepCents
-        )
-        return NSDecimalNumber(decimal: lensed).doubleValue
-    }
+    private func amountDouble(_ t: TransactionsResponse.Transaction) -> Double { t.parsedAmount }
 
+    /// Aufrunden: Buchungen in ganzen Euro, kaufmännisch. Reine Optik, gespart wird am Saldo.
     private func amountText(_ t: TransactionsResponse.Transaction) -> String {
         guard let a = t.amount else { return "" }
         let value = amountDouble(t)
-        let formatted = Self.amountFormatter.string(from: NSNumber(value: abs(value))) ?? a.amount
         let sign = value >= 0 ? "+" : "-"
+        if glatt.aktiv, !vm.isUnifiedMode, a.currency.uppercased() == "EUR" {
+            return sign + Glatt.text(abs(Glatt.buchung(value)))
+        }
+        let formatted = Self.amountFormatter.string(from: NSNumber(value: abs(value))) ?? a.amount
         return "\(sign)\(formatted) €"
     }
 
@@ -1418,25 +1414,6 @@ private struct TransactionsPanelView: View {
         return themed ? Color.themedInk.opacity(0.5) : Color(NSColor.tertiaryLabelColor)
     }
 
-    /// Im Sparmode: Original → Aufgerundet (z.B. „32,00 €" → „35,00 €") für Zeilen,
-    /// die tatsächlich aufgerundet werden (EUR-Lastschrift, kein glattes Vielfaches).
-    /// `nil` → Zeile zeigt den normalen Betrag (Einnahmen, glatte Beträge, Normalmodus).
-    private func roundupDisplay(_ t: TransactionsResponse.Transaction) -> (original: String, rounded: String)? {
-        guard roundupView.isActive else { return nil }
-        // Nur EUR rundet auf — Fremdwährung zeigt den normalen Betrag (kein Pfeil, kein „€").
-        let currency = (t.amount?.currency ?? "EUR")
-        guard currency.uppercased() == "EUR" else { return nil }
-        let raw = Decimal(t.parsedAmount)
-        let cents = RoundupCalculator.roundupCents(amount: raw, stepCents: roundupView.stepCents)
-        guard cents > 0 else { return nil }
-        let rounded = RoundupCalculator.displayedAmount(originalAmount: raw, currency: currency, stepCents: roundupView.stepCents)
-        let origAbs = abs(NSDecimalNumber(decimal: raw).doubleValue)
-        let roundedAbs = abs(NSDecimalNumber(decimal: rounded).doubleValue)
-        let origStr = (Self.amountFormatter.string(from: NSNumber(value: origAbs)) ?? "") + " €"
-        let roundedStr = (Self.amountFormatter.string(from: NSNumber(value: roundedAbs)) ?? "") + " €"
-        return (origStr, roundedStr)
-    }
-    
     private func recipientName(_ t: TransactionsResponse.Transaction) -> String {
         if let eigener = Haendlernamen.name(t) { return eigener }
         if effectiveMerchantPipelineEnabled {
@@ -1650,7 +1627,7 @@ private struct TransactionsPanelView: View {
     /// beginnt. Themes zeichnen dort ihre flache Fläche, Aufrunden und Belegkarten
     /// tragen keinen Wash.
     private var titelleistenWash: Color {
-        guard !roundupView.isActive, !receiptActive, himmelStufe == nil else { return .clear }
+        guard !receiptActive, himmelStufe == nil else { return .clear }
         if themed { return .themedSurfaceOrClear }
         let parsed = AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance)
         let level = BalanceSignal.classify(balance: parsed, thresholds: normalizedBalanceThresholds)
@@ -2069,7 +2046,7 @@ private struct TransactionsPanelView: View {
     static let leistenBreite: CGFloat = 44
 
     /// Suche, Filter, Kategorien ergeben im Sparmodus und auf Belegkonten keinen Sinn.
-    private var listenSteuerungSichtbar: Bool { !roundupView.isActive && !receiptActive }
+    private var listenSteuerungSichtbar: Bool { !receiptActive }
 
     private var aufrundenMoeglich: Bool {
         !vm.isUnifiedMode && !receiptActive && multibankingStore.activeSlot?.isPayPal != true
@@ -2106,12 +2083,11 @@ private struct TransactionsPanelView: View {
                          aktiv: showCategories) { showCategories.toggle() }
         }
         if mitAufrunden && aufrundenMoeglich {
-            leistenKnopf(ThemeChrome.symbol(for: .savings, active: roundupView.isActive),
+            leistenKnopf(ThemeChrome.symbol(for: .savings, active: glatt.schrittCents != nil),
                          L10n.t("Aufrunden", "Round up"),
-                         hinweis: L10n.t("Aufrunden-Ansicht – Beträge aufgerundet anzeigen (aktiviert Aufrunden für dieses Konto)",
-                                         "Round-up view – show amounts rounded up (enables round-up for this account)"),
-                         aktiv: roundupView.isActive,
-                         aktivFarbe: themed ? Color.themedAccent : Color.roundupAccent) { toggleRoundupView() }
+                         hinweis: L10n.t("Aufrunden – Kontostand abgerundet, Übertrag aufs Sparkonto über Senden",
+                                         "Round-up – balance rounded down, transfer the rest via Send"),
+                         aktiv: glatt.schrittCents != nil) { toggleGlatt() }
         }
     }
 
@@ -2164,17 +2140,47 @@ private struct TransactionsPanelView: View {
     private var sendenKnopf: some View {
         // Nur für Slots, von denen überhaupt überwiesen werden kann.
         if simplesendVisible, slotSupportsTransfer {
-            leistenKnopf(ThemeChrome.symbol(for: .send), L10n.t("simplesend: Geld senden", "simplesend: Send Money")) {
-                // Mit Seitenleiste bleibt das Senden im Fenster, wie die Auswertung auch.
-                if seitenleisteOffen {
-                    vorlageFuerForm = nil
-                    hauptansicht = .senden(.ueberweisung)
-                } else {
-                    NotificationCenter.default.post(
-                        name: Notification.Name("simplebanking.openTransferSheet"), object: nil)
+            // Aufrunden: Menü mit dem Übertrag aufs Sparkonto, sonst wie immer ein Knopf.
+            if !vm.isUnifiedMode, let angebot = glattAngebot {
+                Menu {
+                    Button(L10n.t("Geld senden …", "Send money …")) { sendenOeffnen() }
+                    GlattMenueEintrag(angebot: angebot,
+                                      senden: { NotificationCenter.default.post(name: .glattUebertrag, object: nil) },
+                                      sparkonto: { onSettings?() })
+                } label: {
+                    Image(systemName: ThemeChrome.symbol(for: .send))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .frame(width: 28, height: 28)
+                .beschriftet(L10n.t("simplesend: Geld senden", "simplesend: Send Money"))
+            } else {
+                leistenKnopf(ThemeChrome.symbol(for: .send), L10n.t("simplesend: Geld senden", "simplesend: Send Money")) {
+                    sendenOeffnen()
                 }
             }
         }
+    }
+
+    private func sendenOeffnen() {
+        // Mit Seitenleiste bleibt das Senden im Fenster, wie die Auswertung auch.
+        if seitenleisteOffen {
+            vorlageFuerForm = nil
+            hauptansicht = .senden(.ueberweisung)
+        } else {
+            NotificationCenter.default.post(
+                name: Notification.Name("simplebanking.openTransferSheet"), object: nil)
+        }
+    }
+
+    /// Angebot des Senden-Menüs; liest `glatt`, damit es nach einem Übertrag neu rechnet.
+    private var glattAngebot: Glatt.Angebot? {
+        guard glatt.schrittCents != nil else { return nil }
+        return Glatt.angebot(slot: multibankingStore.activeSlot,
+                             saldo: AmountParser.parseCurrencyDisplayOrNil(vm.currentBalance),
+                             buchungen: vm.transactions,
+                             nochOffen: vm.leftToPayAmount.map { $0 + vm.offeneSparen })
     }
 
     @ViewBuilder
@@ -2207,8 +2213,8 @@ private struct TransactionsPanelView: View {
         Menu {
             if kompakt {
                 if aufrundenMoeglich {
-                    Toggle(isOn: Binding(get: { roundupView.isActive }, set: { _ in toggleRoundupView() })) {
-                        Label(L10n.t("Aufrunden-Ansicht", "Round-up view"),
+                    Toggle(isOn: Binding(get: { glatt.schrittCents != nil }, set: { _ in toggleGlatt() })) {
+                        Label(L10n.t("Aufrunden", "Round up"),
                               systemImage: ThemeChrome.symbol(for: .savings))
                     }
                 }
@@ -2472,8 +2478,6 @@ private struct TransactionsPanelView: View {
             Group {
                 if receiptActive {
                     reweBalanceCard
-                } else if roundupView.isActive {
-                    RoundupSavingsCard(compact: false)
                 } else if vm.isUnifiedMode {
                     unifiedBalanceCard
                 } else {
@@ -2493,10 +2497,6 @@ private struct TransactionsPanelView: View {
             // dieselbe oberste Stufe der Money-Heat und ist im Normalfall vollständig
             // vom Verlauf verdeckt; sichtbar wird sie nur in genau diesem Streifen.
             .background(titelleistenWash.ignoresSafeArea(.container, edges: .top))
-            // Randlos (0 Außen-Padding) für alle Saldo-/Marken-Karten; nur Roundup
-            // behält das 16/-9-Inset-Layout.
-            .padding(.horizontal, !roundupView.isActive ? 0 : 16)
-            .padding(.top, !roundupView.isActive ? 0 : -9)
             .padding(.bottom, multibankingStore.slots.count > 1 ? 4 : 6)
 
             // Kontoauswahl und Steuer-Icons teilen sich eine Zeile: die Konten links, die
@@ -2536,7 +2536,7 @@ private struct TransactionsPanelView: View {
             // auf `.all`, der „Alle"-Slot spart einen sichtbaren Pill ein. Edge-Fade an beiden
             // Seiten signalisiert dass die Reihe scrollbar ist; ScrollViewReader scrollt den
             // aktiven Pill automatisch in die Mitte sobald er aktiviert wird.
-            if panelIsWide && showFilterPills && !roundupView.isActive {
+            if panelIsWide && showFilterPills {
                 filterPillsReihe
                 .padding(.bottom, 10)
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -2672,13 +2672,6 @@ private struct TransactionsPanelView: View {
                 .padding(.bottom, 8)
             }
             
-            if roundupView.isActive, let activeSlot = multibankingStore.activeSlot {
-                RoundupOverlay(
-                    slotId: activeSlot.id,
-                    bankId: activeBankId,
-                    onClose: { roundupView.deactivate() }
-                )
-            }
 
             // eBon: Umschalter Einkäufe ⇄ Kategorien (Aktualisieren liegt jetzt
             // global im Header-Toolbar neben dem Pin-Button).
@@ -2847,7 +2840,6 @@ private struct TransactionsPanelView: View {
                                             normalizedMerchant: resolution.normalizedMerchant,
                                             amount: amountText(t),
                                             amountColor: amountColor(t),
-                                            roundupDisplay: roundupDisplay(t),
                                             matchBadges: vm.searchMatchBadges(for: t),
                                             userNote: enrichment?.note,
                                             attachmentCount: enrichment?.attachmentCount ?? 0,
@@ -2856,7 +2848,7 @@ private struct TransactionsPanelView: View {
                                             isWide: panelIsWide,
                                             slotColor: rowSlotColor,
                                             isInternalTransfer: isTransfer,
-                                            showCategories: roundupView.isActive ? false : showCategories,
+                                            showCategories: showCategories,
                                             isUnread: txIsUnread,
                                             hasReminder: txHasReminder,
                                             reminderId: txReminderId,
@@ -3144,9 +3136,6 @@ private struct TransactionsPanelView: View {
         .onChange(of: vm.transactions.count) { _ in
             recomputeGreenZone()
             recomputeAttentionInbox()
-            if roundupView.isActive {
-                roundupView.setTransactions(vm.transactions)
-            }
         }
         // Slot-Wechsel: Ring neu rechnen, auch wenn die Transaktions-ANZAHL zufällig
         // gleich bleibt (z. B. PayPal/REWE → Bank) — sonst bleibt der gecachte
@@ -3157,17 +3146,11 @@ private struct TransactionsPanelView: View {
             resetInfiniteWindowIfNeeded()
         }
         .onChange(of: vm.unifiedModeEnabled) { newValue in
-            // Aufrunden-View ist nur per-slot sinnvoll — beim Wechsel in Unified deaktivieren.
-            if newValue, roundupView.isActive { roundupView.deactivate() }
             // Only refresh when switching INTO unified mode.
             // Switching OUT (to a specific slot) is handled by switchToSlot() — no double refresh.
             if newValue {
                 Task { await onRefresh() }
             }
-        }
-        .onChange(of: multibankingStore.activeIndex) { _ in
-            // Slot-Switch: View-Mode auto-aus (Roundup ist slot-spezifisch).
-            if roundupView.isActive { roundupView.deactivate() }
         }
         .onChange(of: vm.filteredTransactions.count) { _ in
             if infiniteScrollEnabled {
@@ -3460,28 +3443,16 @@ private struct TransactionsPanelView: View {
         return limit * (1 - exp(-raw * k / limit))
     }
 
-    // MARK: - Roundup View Toggle
+    // MARK: - Aufrunden
 
-    private func toggleRoundupView() {
-        // Aufrunden ist für PayPal deaktiviert (nicht sinnvoll).
-        if multibankingStore.activeSlot?.isPayPal == true { return }
-        if roundupView.isActive {
-            roundupView.deactivate()
-        } else if let slotId = multibankingStore.activeSlot?.id {
-            // Aufrunden per Button direkt aktivieren — kein Umweg über die
-            // Einstellungen. Ist es für den Slot noch aus, schalten wir es hier ein.
-            var s = BankSlotSettingsStore.load(slotId: slotId)
-            if !s.roundupEnabled {
-                s.roundupEnabled = true
-                BankSlotSettingsStore.save(s, slotId: slotId)
-            }
-            // Aktive Suche/Filter zurücksetzen: im Sparmodus sind sie ausgeblendet, der
-            // Spartopf rechnet aber aus ALLEN Buchungen — sonst zeigt die Liste einen
-            // stillen Ausschnitt, der nicht zur Spar-Summe passt.
-            vm.query = ""
-            vm.activeFilter = .all
-            roundupView.activate(slotId: slotId, bankId: activeBankId, transactions: vm.transactions)
-        }
+    /// Schaltet Aufrunden für das aktive Konto ein oder aus. Neu eingeschaltet gilt der
+    /// Standardschritt, ein früher gewählter Schritt bleibt.
+    private func toggleGlatt() {
+        guard let slot = multibankingStore.activeSlot, !slot.isPayPal, !slot.isReceiptSlot else { return }
+        var s = BankSlotSettingsStore.load(slotId: slot.id)
+        s.roundupEnabled.toggle()
+        BankSlotSettingsStore.save(s, slotId: slot.id)
+        NotificationCenter.default.post(name: .slotSettingsChanged, object: nil)
     }
 
     // MARK: - Swipe Flag Helpers
@@ -3942,8 +3913,6 @@ private struct TransactionRowNew: View {
     let normalizedMerchant: String
     let amount: String
     let amountColor: Color
-    /// Sparmode: wenn gesetzt, zeigt die Zeile „Original → Aufgerundet" statt `amount`.
-    var roundupDisplay: (original: String, rounded: String)? = nil
     let matchBadges: [String]
     let userNote: String?
     let attachmentCount: Int
@@ -4098,8 +4067,7 @@ private struct TransactionRowNew: View {
     /// Card-Shadow nur im `.cardOnPanel`-Style sichtbar — gibt den Rows
     /// den schwebenden Look auf Bank-Soft-Panel.
     private var rowShadowRadius: CGFloat {
-        guard !RoundupViewState.shared.isActive,
-              BankTintStyle.current == .cardOnPanel else { return 0 }
+        guard BankTintStyle.current == .cardOnPanel else { return 0 }
         return 2
     }
 
@@ -4187,32 +4155,9 @@ private struct TransactionRowNew: View {
                     }
                 }
                 VStack(alignment: .trailing, spacing: 2) {
-                    if let rd = roundupDisplay {
-                        // Sparmode: Original → aufgerundetes Ziel. Bei Themes (BTX) in
-                        // Theme-Schrift/-Farben und mit Text-Pfeil „>" statt SF-Symbol;
-                        // das Mint des Default-Looks passt nicht in die BTX-Farbwelt.
-                        HStack(spacing: 4) {
-                            Text(rd.original)
-                                .font(ThemeFonts.rowBody(size: 12, weight: .regular, lofiSize: 13))
-                                .foregroundColor(themed ? Color.themedInk.opacity(0.6) : .sbTextSecondary)
-                            if lofi {
-                                Text(">")
-                                    .font(ThemeFonts.flyoutBody(size: 13))
-                                    .foregroundColor(Color.themedInk.opacity(0.6))
-                            } else {
-                                Image(systemName: "arrow.right")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundColor(.sbTextSecondary)
-                            }
-                            Text(rd.rounded)
-                                .font(ThemeFonts.rowHeading(size: 14, weight: .semibold, lofiWeight: .medium))
-                                .foregroundColor(themed ? Color.themedIncome : Color.roundupAccent)
-                        }
-                    } else {
-                        Text(amount)
-                            .font(ThemeFonts.rowHeading(size: 14, weight: .medium, lofiSize: 17))
-                            .foregroundColor(amountColor)
-                    }
+                    Text(amount)
+                        .font(ThemeFonts.rowHeading(size: 14, weight: .medium, lofiSize: 17))
+                        .foregroundColor(amountColor)
                     if isPending, pendingAsPill {
                         // BTX: reiner Text ohne Kapsel/Rahmen — die Zeile ist ohnehin
                         // schon auf 65 % gedimmt, das Wort genügt.

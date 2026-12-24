@@ -728,9 +728,6 @@ enum TransactionsDatabase {
 
         let slotId = explicitSlotId ?? activeSlotId
 
-        // Records vorab bauen, damit der Roundup-Hook nach dem Write (status,
-        // waehrung, betrag, txID, buchungsdatum) ohne zweiten Build-Pass auswerten kann.
-        //
         // Gleiche Buchungen im selben Abruf — zweimal derselbe Kaffee am selben Automaten,
         // zwei gleiche Tickets — haben denselben Fingerprint und fielen bis 2.0.3 per
         // ON CONFLICT auf eine Zeile zusammen. Ab dem zweiten Vorkommen hängt jetzt ein
@@ -745,24 +742,6 @@ enum TransactionsDatabase {
             if n > 1 { record.txID += "#\(n)" }
             return record
         }
-
-        // Pre-Query: welche tx_ids sind bereits *als booked* in diesem Slot bekannt?
-        // Pending→Booked-Übergänge bleiben dadurch außerhalb dieser Menge und
-        // triggern den Roundup-Hook unten genau einmal pro TRX.
-        let alreadyBookedIds: Set<String> = try {
-            let txIds = records.map(\.txID)
-            guard !txIds.isEmpty else { return Set<String>() }
-            let placeholders = txIds.map { _ in "?" }.joined(separator: ",")
-            var args: [DatabaseValueConvertible] = [slotId]
-            args.append(contentsOf: txIds)
-            return try queue.read { db in
-                let ids = try String.fetchAll(db, sql: """
-                    SELECT tx_id FROM transactions
-                     WHERE slot_id = ? AND tx_id IN (\(placeholders)) AND status = 'booked'
-                    """, arguments: StatementArguments(args))
-                return Set(ids)
-            }
-        }()
 
         try queue.write { db in
             for (platz, record) in records.enumerated() {
@@ -843,50 +822,6 @@ enum TransactionsDatabase {
         // Neue Zeilen können eine Buchung ununterscheidbar machen.
         Haendlernamen.verwerfen()
 
-        // Roundup-Hook: nach commit, separat geschrieben (RoundupStore öffnet eigene
-        // queue.write — kein nested transaction). Nur newly-booked EUR-Ausgaben:
-        //   - status == "booked" (Pending wird übersprungen)
-        //   - waehrung == "EUR" (FX wird übersprungen)
-        //   - betrag < 0 (Income wird übersprungen)
-        //   - txId war nicht bereits als booked bekannt (verhindert Doppel-Buchungen
-        //     auf Refresh-Loop; RoundupStore.record ist zusätzlich idempotent via PK).
-        let settings = BankSlotSettingsStore.load(slotId: slotId)
-        if settings.roundupEnabled, settings.roundupStepCents > 0 {
-            let stepCents = settings.roundupStepCents
-            let normalizedSavings = (settings.savingsAccountIban ?? "").uppercased().filter { !$0.isWhitespace }
-            for record in records where
-                !alreadyBookedIds.contains(record.txID) &&
-                record.status == "booked" &&
-                record.waehrung == "EUR" &&
-                record.betrag < 0
-            {
-                // Überweisung an die Spar-IBAN nicht aufrunden — sonst erzeugt die
-                // Sparüberweisung selbst einen neuen Spartopf.
-                if !normalizedSavings.isEmpty,
-                   let recIban = record.iban?.uppercased().filter({ !$0.isWhitespace }),
-                   recIban == normalizedSavings { continue }
-                let cents = RoundupCalculator.roundupCents(
-                    amount: Decimal(record.betrag),
-                    stepCents: stepCents
-                )
-                guard cents > 0 else { continue }
-                do {
-                    try RoundupStore.record(
-                        slotId: slotId,
-                        txId: record.txID,
-                        potDate: record.buchungsdatum,
-                        amountCents: cents,
-                        stepCents: stepCents,
-                        bankId: bankId
-                    )
-                } catch {
-                    AppLogger.log(
-                        "Roundup record failed for tx=\(record.txID): \(error.localizedDescription)",
-                        category: "Roundup", level: "ERROR"
-                    )
-                }
-            }
-        }
         return records.map(\.txID)
     }
 

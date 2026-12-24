@@ -353,6 +353,8 @@ struct SettingsView: View {
     // Konten-Tab: per-Konto-Einstellungen
     @State private var selectedSettingsSlotId: String? = nil
     @State private var currentSlotSettings: BankSlotSettings = BankSlotSettings()
+    /// Aufrunden: gesparte Summe aus der Umsatzhistorie des Kontos.
+    @State private var glattGespart: (cents: Int, seit: String?)?
     @State private var detectedSalary: Int = 0
     // Sicherheits-Tab: Passwort deaktivieren
     @State private var showDisablePasswordSheet: Bool = false
@@ -646,6 +648,32 @@ struct SettingsView: View {
     /// Reines Ableiten aus dem Store, keine Zustandsänderung: Das Aufräumen der
     /// Auswahl gehört nicht in die Auswertung des View-Bodys, sondern in
     /// `loadSlotSettings()`.
+    /// IBAN des Kontos, dessen Einstellungen offen sind (für „gleiche Bank").
+    private var glattKontoIban: String? {
+        guard let id = selectedSettingsSlotId else { return nil }
+        return MultibankingStore.shared.slots.first { $0.id == id }?.iban
+    }
+
+    private func ladeGlattGespart() {
+        guard let id = selectedSettingsSlotId, let iban = currentSlotSettings.savingsAccountIban,
+              !iban.isEmpty else { glattGespart = nil; return }
+        let bankId = UserDefaults.standard.bool(forKey: "demoMode") ? "demo" : "primary"
+        let buchungen = (try? TransactionsDatabase.loadUnifiedTransactions(slots: [id], days: 3650, bankId: bankId)) ?? []
+        glattGespart = Glatt.gespart(buchungen: buchungen, sparIban: iban)
+    }
+
+    /// „2026-10-03" → „Oktober 2026".
+    static func glattSeit(_ tag: String) -> String {
+        let ein = DateFormatter()
+        ein.locale = Locale(identifier: "en_US_POSIX")
+        ein.dateFormat = "yyyy-MM-dd"
+        guard let d = ein.date(from: tag) else { return tag }
+        let aus = DateFormatter()
+        aus.locale = Locale(identifier: L10n.t("de_DE", "en_US"))
+        aus.dateFormat = "LLLL yyyy"
+        return aus.string(from: d)
+    }
+
     private var selectedSlotIfStillPresent: BankSlot? {
         guard let id = selectedSettingsSlotId else { return nil }
         return multibankingStore.slots.first(where: { $0.id == id })
@@ -1881,15 +1909,15 @@ struct SettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
                         }
 
-                        // ─── Card 2c: Aufrunden / Spartopf (pro Slot) ───────
+                        // ─── Card 2c: Aufrunden (pro Slot) ───────
                         if selectedSettingsSlotId != nil {
                             VStack(alignment: .leading, spacing: 10) {
                                 SettingsSectionHeader(
                                     title: t("Aufrunden", "Round-up"),
                                     icon: "centsign.circle.fill"
                                 )
-                                Text(t("Pro Ausgabe wandert die Differenz zum nächsten glatten Betrag in einen virtuellen Spartopf. Am Tagesende fragt die App, was damit passieren soll.",
-                                       "Each expense rounds up to the next clean amount; the difference flows into a virtual savings pot. At day's end the app asks what to do with it."))
+                                Text(t("Der Kontostand wird abgerundet angezeigt, Buchungen in ganzen Euro. Was über dem glatten Betrag liegt, schickst du über Senden aufs Sparkonto. ⌥ gedrückt halten zeigt alles exakt.",
+                                       "The balance is shown rounded down, transactions in whole euros. Send what's above the even amount to your savings account via Send. Hold ⌥ to see exact amounts."))
                                     .font(ThemeFonts.body(size: 11))
                                     .foregroundColor(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -1918,13 +1946,13 @@ struct SettingsView: View {
                                             // die ganze Seite auseinandergedrückt.
                                             .frame(maxWidth: 185, alignment: .leading)
                                         Picker("", selection: Binding(
-                                            get: { currentSlotSettings.roundupStepCents },
+                                            get: { currentSlotSettings.glattSchrittCents },
                                             set: { newValue in
-                                                currentSlotSettings.roundupStepCents = newValue
+                                                currentSlotSettings.glattSchrittCents = newValue
                                                 saveCurrentSlotSettings()
                                             }
                                         )) {
-                                            ForEach(RoundupOverlay.stepOptions, id: \.cents) { option in
+                                            ForEach(Glatt.schrittOptionen, id: \.cents) { option in
                                                 Text(option.label).tag(option.cents)
                                             }
                                         }
@@ -1975,13 +2003,26 @@ struct SettingsView: View {
                                             .font(ThemeFonts.body(size: 11))
                                             .foregroundColor(isValid ? .green : .orange)
                                             .padding(.leading, 193)
+                                            if isValid, Glatt.gleicheBank(iban, glattKontoIban) {
+                                                Text(t("Gleiche Bank: Übertrag meist ohne Freigabe.",
+                                                       "Same bank: transfer usually without approval."))
+                                                    .font(ThemeFonts.body(size: 11))
+                                                    .foregroundColor(.secondary)
+                                                    .padding(.leading, 193)
+                                            }
                                         }
                                     }
 
+                                    if let gespart = glattGespart, gespart.cents > 0 {
+                                        Text(t("Mit Aufrunden gespart: \(Glatt.euroCent(gespart.cents))\(gespart.seit.map { " seit \(Self.glattSeit($0))" } ?? "")",
+                                               "Saved with round-up: \(Glatt.euroCent(gespart.cents))\(gespart.seit.map { " since \(Self.glattSeit($0))" } ?? "")"))
+                                            .font(ThemeFonts.body(size: 12))
+                                    }
                                 }
                             }
                             .padding(12)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
+                            .task(id: "\(selectedSettingsSlotId ?? "")|\(currentSlotSettings.savingsAccountIban ?? "")") { ladeGlattGespart() }
                         }
 
                         // ─── Card 3: Kontostand-Schwellen (was "Money Mood") ─

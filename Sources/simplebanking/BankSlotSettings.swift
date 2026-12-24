@@ -27,11 +27,12 @@ struct BankSlotSettings: Codable {
     /// 365-Tage-Import auch wirklich 365 Tage in der Liste angezeigt werden. nil = kein Import.
     var lastImportedDays: Int?
 
-    // MARK: - Aufrunden / Spartopf (1.6)
-    /// Master-Toggle. Default off — User muss aktiv aufdrehen.
+    // MARK: - Aufrunden („glatt“, 2.6)
+    /// An: Kontostand abgerundet, Buchungen in ganzen Euro. Ab Werk aus.
     var roundupEnabled: Bool = false
-    /// Schrittweite in Cents: 100 = 1 €, 200 = 2 €, 500 = 5 €, 1000 = 10 €.
-    var roundupStepCents: Int = 100
+    /// Schritt in Cent, auf den der Kontostand abgerundet wird. Eigener Schlüssel: Der
+    /// alte `roundupStepCents` galt je Buchung und stand ab Werk auf 1 €.
+    var glattSchrittCents: Int = Glatt.standardSchritt
     /// Optionaler Ziel-Sparkonto-Name fürs TransferSheet-Prefill.
     var savingsAccountName: String?
     /// Optionale Ziel-IBAN — wenn leer, fragt das Auszahl-Modal danach bevor TransferSheet öffnet.
@@ -144,7 +145,7 @@ struct BankSlotSettings: Codable {
         creditLimitIncluded          = (try? c.decodeIfPresent(Bool.self, forKey: .creditLimitIncluded)) ?? false
         lastImportedDays             = try? c.decodeIfPresent(Int.self, forKey: .lastImportedDays)
         roundupEnabled               = (try? c.decodeIfPresent(Bool.self, forKey: .roundupEnabled)) ?? false
-        roundupStepCents             = (try? c.decodeIfPresent(Int.self, forKey: .roundupStepCents)) ?? 100
+        glattSchrittCents            = (try? c.decodeIfPresent(Int.self, forKey: .glattSchrittCents)) ?? Glatt.standardSchritt
         savingsAccountName           = try? c.decodeIfPresent(String.self, forKey: .savingsAccountName)
         savingsAccountIban           = try? c.decodeIfPresent(String.self, forKey: .savingsAccountIban)
         // Wer hier ein Feld vergisst, bekommt keinen Fehler, sondern stille Amnesie:

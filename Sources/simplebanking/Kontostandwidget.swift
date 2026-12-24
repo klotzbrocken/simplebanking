@@ -101,7 +101,9 @@ enum Kontostandwidget {
         }
         let neu = schnappschuss(
             slots: slots,
-            saldo: { defaults.object(forKey: "simplebanking.cachedBalance.\($0)") as? Double },
+            // Aufrunden: Das Widget zeigt denselben glatten Saldo wie die Menüleiste.
+            saldo: { id in (defaults.object(forKey: "simplebanking.cachedBalance.\(id)") as? Double)
+                .map { Glatt.anzeigeSaldo($0, slotId: id) } },
             abgerufen: { Saldoalter.zeitpunkt(slotId: $0, defaults: defaults) },
             stufe: { slotId, saldo in
                 // Dieselben Schwellen je Konto wie Menüleiste und Flyout.

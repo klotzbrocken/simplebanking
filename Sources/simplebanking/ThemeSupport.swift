@@ -1246,22 +1246,7 @@ extension Color {
         ThemeManager.shared.currentTheme.screenBorderColor.map(Color.init(nsColor:))
     }
 
-    /// Mint-Hintergrund für die Aufrunden-Ansicht — überschreibt Bank-Tint
-    /// wenn der View-Mode aktiv ist (Phase B-3).
-    static var roundupPanelBackground: Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
-            return AppTheme.color(from: isDark ? "#1F3A2C" : "#E6F3EB", fallback: .controlBackgroundColor)
-        })
-    }
 
-    /// Akzentfarbe für Aufrunden-Toggle / Banner-Texte / Icon (mint-tinged green).
-    static var roundupAccent: Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
-            return AppTheme.color(from: isDark ? "#8FD3A8" : "#2F8B5A", fallback: .systemGreen)
-        })
-    }
 
     /// Globaler Akzent — auf Default fixiert (Themes wirken nur in Flyout/Liste; dort
     /// `themedAccent`).
