@@ -957,7 +957,21 @@ enum MerchantResolver {
     /// Unzer Luxembourg S.A." ist Musterkino (bei alten Buchungen gekürzt auf „Musterkino
     /// via"), „CRV.Musterladen/Musterstr. …" ist der Laden vor der Adresse.
     static func nameAusVollem(_ voll: String?) -> String? {
+        // SumUp: „SumUp *Nordlicht - SkandBeispielstadt", „SumUp  *Musterhof      Beispielort", „SumUp .Laden/Adresse/Ort/DE/1 /
+        // Landesbank …". Hinter Stern oder Punkt der Laden, nach „ - ", einer Lücke oder „/" Zusatz und Ort.
+        // Vor `clean`, das die Lücke zusammenzieht.
+        if let roh = voll, let laden = firstCapture(in: roh, pattern: "(?i)^\\s*sumup\\s*[*.]\\s*(.+?)(?:\\s+-\\s|\\s{2,}|/|\\s*$)"),
+           laden.contains(where: \.isLetter) {
+            return laden
+        }
         guard let voll = clean(voll) else { return nil }
+        // „VISA HFB ECO IKEA 123 MUSTE": Der kurze Name endet nach zwei Wörtern („VISA HFB"), die Marke steht dahinter.
+        // shortcut: nur bekannte Marken, sonst bleibt der kurze Name. Ändern, wenn das Format der Beschreibung klar ist.
+        if voll.uppercased().hasPrefix("VISA ") {
+            let rest = String(voll.dropFirst(5))
+            let marke = canonicalMerchant(for: rest)
+            if marke != rest { return marke }
+        }
         if MerchantLogoService.wordContains(voll.lowercased(), "otelo") { return "Otelo" }
         if let laden = firstCapture(in: voll, pattern: "^(.+?)\\s+via(?:\\s+unzer\\b.*)?$") { return kartenHaendlerName(laden) }
         return voll.uppercased().hasPrefix("CRV.") ? kartenHaendlerName(voll).nilIfEmpty : nil
@@ -1443,6 +1457,11 @@ enum MerchantResolver {
         var result = value
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r,.;:!?/\\|-_()[]{}"))
+        // Eine Klammer, die im Namen aufgeht, gehört dazu: sonst hieß es „Kartenzahlung (Intermediaer".
+        if result.filter({ $0 == "(" }).count > result.filter({ $0 == ")" }).count,
+           value.trimmingCharacters(in: .whitespaces).hasSuffix(")") {
+            result += ")"
+        }
         let originalLower = result.lowercased()
 
         let stripLeadingPatterns = [

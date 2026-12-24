@@ -184,9 +184,11 @@ enum LeftToPayCalculator {
     /// Geld aber nicht mehr. Dieselbe Regel wie auf dem iPhone.
     /// shortcut: Liefert die Bank nur den verfügbaren Saldo, ist das Geld dort schon abgezogen und zählt doppelt.
     /// Erst angehen, wenn der Abruf die Saldoart mitliefert.
-    static func vorgemerkt(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen) -> Double {
+    static func vorgemerkt(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen,
+                           bis gehaltAm: Date? = nil, heute: Date = Date()) -> Double {
         let dabei = Set(offen.posten.flatMap(\.matchedTransactions).map(TransactionRecord.fingerprint(for:)))
-        return -AvailableBalance.pendingDebitSum(buchungen.filter { !dabei.contains(TransactionRecord.fingerprint(for: $0)) })
+        return -AvailableBalance.pendingDebitSum(buchungen.filter { !dabei.contains(TransactionRecord.fingerprint(for: $0)) },
+                                                 stand: heute, bis: gehaltAm)
     }
 }
 

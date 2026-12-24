@@ -4389,7 +4389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         )
                     }
                     total += offen.kosten
-                    totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(history, ohne: offen)
+                    totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(history, ohne: offen, bis: cycE)
 
                     // Stand für die MCP-Werkzeuge ablegen. Hier und nirgends sonst:
                     // Alles, was sie brauchen, liegt in diesem Durchlauf schon vor, und

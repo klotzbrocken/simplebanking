@@ -536,6 +536,11 @@ enum TransactionsDatabase {
                 )
                 """)
         }
+        migrator.registerMigration("v35_sumup_und_visa") { db in
+            // „SumUp *Laden" hieß „Kartenzahlung (Intermediaer", „VISA HFB ECO IKEA …" hieß „VISA HFB".
+            try backfillMerchantColumns(db: db)
+            try backfillCategoryColumn(db: db)
+        }
         return migrator
     }
 
