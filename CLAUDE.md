@@ -189,6 +189,17 @@ Umsatzliste und im Menüleisten-Menü.
 - Current count is **1705** in 173 files (Stand 2026-11-12, davon 4 übersprungen, Laufzeit ~16 s). A green Suite is a hard gate before commit.
 - Mehrere Tests prüfen den **Quelltext selbst** statt sein Verhalten (`Quelltext.swift` als Helfer): die drei Sicherheitszusagen des MoneyMoney-Helfers, die Modal-Hop-Regel, die Fensterbreite in den Einstellungen. Für Zusagen, die sich nicht ausführen lassen, ist das der einzige Weg, der nicht „Durchsicht" heißt.
 
+### Beispieldaten sind immer erfunden
+
+- Tests, Kommentare, Changelog, Commit-Texte, Release-Notizen, Issues und Bilder enthalten nur **erfundene** Daten:
+  das Format nachbauen, jeden Wert neu erfinden, nie eine Buchung übernehmen oder abwandeln.
+- `scripts/datenwaechter.py` prüft das vor jedem Commit und jedem Push. Einmal je Klon
+  einrichten: `python3 scripts/datenwaechter.py --einrichten`. `DatenwaechterTests` prüft, dass das geschehen ist.
+- Die Hooks werden nie umgangen (`--no-verify`, `core.hooksPath`). Schlägt der Wächter an, wird die Stelle ersetzt.
+  Ausnahmen entscheidet Maik. In `scripts/datenwaechter-erlaubt.txt` kommen nur erfundene oder amtlich
+  veröffentlichte Beispielwerte.
+- Texte für GitHub (`gh release`, `gh issue`, `gh pr`) vorher prüfen: `… | python3 scripts/datenwaechter.py --text`.
+
 ## Memory of conventions worth re-reading
 
 Die Notizen liegen im Gedächtnisverzeichnis der jeweiligen Claude-Code-Sitzung

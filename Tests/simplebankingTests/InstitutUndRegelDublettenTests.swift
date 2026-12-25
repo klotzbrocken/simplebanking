@@ -46,10 +46,10 @@ final class RegelDublettenTests: XCTestCase {
     }
 
     func test_gleicheBedingungErsetztStattAnzuhaengen() {
-        let erste = regel("Dornseifers Frischeb.", .essenAlltag)
+        let erste = regel("Musterhofs Frischeb.", .essenAlltag)
         var regeln = [erste]
         for _ in 0..<24 {
-            regeln = AssignmentRules.einfuegen(regel("dornseifers frischeb. ", .sonstiges), in: regeln).0
+            regeln = AssignmentRules.einfuegen(regel("musterhofs frischeb. ", .sonstiges), in: regeln).0
         }
         XCTAssertEqual(regeln.count, 1)
         XCTAssertEqual(regeln[0].id, erste.id)

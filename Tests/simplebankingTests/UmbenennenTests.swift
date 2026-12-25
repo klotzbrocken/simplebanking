@@ -92,9 +92,9 @@ final class UmbenennenTests: XCTestCase {
         XCTAssertEqual(name(buchung("Musterladen Nord", voll: "Musterladen Nord GmbH via Unzer E-Com GmbH")),
                        "Musterladen Nord GmbH")
         XCTAssertEqual(name(buchung("Unzer Luxembourg", ultimate: "Musterreisen//Berlin/DE")), "Musterreisen")
-        XCTAssertEqual(name(buchung("CRV.Dornseifers Frisch/De", voll: "CRV.Dornseifers Frisch/De Teststraat 2")), "Dornseifer")
-        XCTAssertEqual(name(buchung("Dornseifers Frischeb./Musterstr.")), "Dornseifer")
-        XCTAssertEqual(name(buchung("Landesbank Hessen-Thuringen", ultimate: "VISA DORNSEIFERS FRISCHEB.")), "Dornseifer")
+        XCTAssertEqual(name(buchung("CRV.Dornseifers Testmarkt/De", voll: "CRV.Dornseifers Testmarkt/De Teststraat 2")), "Dornseifer")
+        XCTAssertEqual(name(buchung("Dornseifers Testmarkt/Musterstr.")), "Dornseifer")
+        XCTAssertEqual(name(buchung("Landesbank Hessen-Thuringen", ultimate: "VISA DORNSEIFERS TESTMARKT")), "Dornseifer")
         // Wer so heißt, ist nicht der Markt.
         XCTAssertNotEqual(name(buchung("Anna Dornseifer")), "Dornseifer")
     }

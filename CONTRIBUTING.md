@@ -90,6 +90,7 @@ main  ←  only merge-ready, reviewed code
 - Fill in the PR template (description, type of change, how to test).
 - Link the related issue (e.g. `Closes #42`).
 - Ensure no credentials, IBANs or API keys are committed — use `make-secrets.sh`.
+- Invent every value in tests, comments and screenshots. Run `python3 scripts/datenwaechter.py --einrichten` once per clone: it installs hooks that check this before each commit and push.
 - Screenshots or screen recordings are welcome for UI changes.
 
 ---

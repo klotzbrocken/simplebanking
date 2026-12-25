@@ -3,7 +3,7 @@ import XCTest
 
 // MARK: - Voller Name in der Anzeige, gekürzter als Schlüssel
 //
-// Gemeldet am 29.08.2026: In der Liste stand „Dornseifers Frischeb". Der Schnitt kam nicht
+// Gemeldet am 29.08.2026: In der Liste stand „Musterhofs Frischeb". Der Schnitt kam nicht
 // von der Bank — `truncateName` behält die ersten **zwei Wörter**, und der Rest ging beim
 // Import verloren.
 //
@@ -12,7 +12,7 @@ import XCTest
 // zu verlängern hätte bestehende Gruppen zerfallen lassen. Deshalb wandert der volle Name
 // getrennt mit, und nur die Anzeige nimmt ihn.
 //
-// Seit 2.5.2 heißt der gemeldete Laden einfach „Dornseifer"; die Regel prüft ein erfundener.
+// Der Laden im Test ist erfunden.
 
 final class AnzeigeNameTests: XCTestCase {
 
@@ -26,8 +26,8 @@ final class AnzeigeNameTests: XCTestCase {
     /// Der gemeldete Fall.
     func test_gekuerzterEmpfaengerWirdDurchDenVollenErsetzt() {
         let a = aufloesung("Musterhofs Frischeb.")
-        let name = MerchantResolver.anzeigeName(fuer: a, vollerName: "Musterhofs Frischeb. Siegen")
-        XCTAssertEqual(name, "Musterhofs Frischeb. Siegen")
+        let name = MerchantResolver.anzeigeName(fuer: a, vollerName: "Musterhofs Frischeb. Musterstadt")
+        XCTAssertEqual(name, "Musterhofs Frischeb. Musterstadt")
     }
 
     /// **Die Gegenprobe, auf die es ankommt:** Wurde ein Händler erkannt, ist sein Name
@@ -48,7 +48,7 @@ final class AnzeigeNameTests: XCTestCase {
 
     /// Der Schlüssel darf sich nicht bewegen — sonst zerfallen Fixkosten und Abos.
     func test_schluesselBleibtZweiWoerter() {
-        XCTAssertEqual(YaxiService.truncateName("Musterhofs Frischeb. Siegen"), "Musterhofs Frischeb.")
+        XCTAssertEqual(YaxiService.truncateName("Musterhofs Frischeb. Musterstadt"), "Musterhofs Frischeb.")
         XCTAssertEqual(YaxiService.truncateName("Gothaer Krankenversicherung AG"), "Gothaer Krankenversicherung")
         XCTAssertNil(YaxiService.truncateName(nil))
     }
@@ -58,7 +58,7 @@ final class AnzeigeNameTests: XCTestCase {
         var tx = TransactionsResponse.Transaction(
             bookingDate: "2026-08-20", valueDate: "2026-08-20", status: "booked", endToEndId: nil,
             amount: .init(currency: "EUR", amount: "-24,80"),
-            creditor: .init(name: "Musterhofs Frischeb.", fullName: "Musterhofs Frischeb. Siegen",
+            creditor: .init(name: "Musterhofs Frischeb.", fullName: "Musterhofs Frischeb. Musterstadt",
                             iban: nil, bic: nil),
             debtor: nil, remittanceInformation: nil, additionalInformation: nil, purposeCode: nil)
         tx.slotId = "legacy"
@@ -66,6 +66,6 @@ final class AnzeigeNameTests: XCTestCase {
         let a = MerchantResolver.resolve(transaction: tx)
         XCTAssertEqual(a.effectiveMerchant, "Musterhofs Frischeb", "Schlüssel unverändert")
         XCTAssertEqual(MerchantResolver.anzeigeName(fuer: a, vollerName: tx.creditor?.fullName),
-                       "Musterhofs Frischeb. Siegen", "Anzeige vollständig")
+                       "Musterhofs Frischeb. Musterstadt", "Anzeige vollständig")
     }
 }

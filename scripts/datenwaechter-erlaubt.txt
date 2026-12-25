@@ -1,0 +1,76 @@
+# Erlaubte Werte für scripts/datenwaechter.py
+# Hier steht nur, was erfunden oder amtlich als Beispiel veröffentlicht ist. Nie einen Wert aus echten Daten eintragen.
+# Ohne Eintrag erlaubt: Werte mit einer Ziffernfolge wie 123456 und Texte mit Muster, Beispiel, Test oder Demo.
+
+# Veröffentlichte Beispielkonten (IBAN-Register, Bundesbank, Testkonten der Banken)
+AT483200000012345864
+AT611904300234573201
+BE68539007547034
+CH9300762011623852957
+DE02100500000054540402
+DE02120300000000202051
+DE02300209000106531065
+DE02500105170137075030
+DE12500105170648489890
+DE75512108001245126199
+DE89370400440532013000
+ES9121000418450200051332
+FR1420041010050500013M02606
+GB29NWBK60161331926819
+LU280019400644750000
+NL91ABNA0417164300
+NO9386011117947
+DE98ZZZ09999999999
+
+# Erfundene Konten der Demo und der Tests
+DE00201900030000000000
+DE12999999990000000101
+DE13999999990000000101
+DE62370400440532013001
+DE76999999990000000404
+DE87999999990000000303
+DE98999999990000000202
+LU89751000567891234E
+DE11ZZZ00000000001
+DE22ZZZ00000000002
+DE33ZZZ00000000003
+
+# Erfundene Kartenzahlung und Kaufzeit
+Debitk.1 2030-01
+PP.1234.PP
+05.01 10.00
+05.01. 10:00
+05.01.2026 10:00
+2026-01-05T10:00
+2026-01-05T10.00
+15.05.2026 14:32
+//Berlin/DE
+CRV.Laden/Adresse
+CRV.Laden/Adresse / Landesbank …
+
+# Einzeln durchgesehene Bilder außerhalb der Logo-Ordner, ohne echte Buchungen (git hash-object)
+bild: b1bb849b89297ac5c8eac2ba4856ffbd56ef81ef  # Resources/icon_full_black.png
+bild: 9e8509401a7a51a4cf6a53874c1d50e05752519b  # Resources/screenshot-menubar.png
+bild: faefe8cad412b5fce49a2ba5cf3fcafb2c6afe7b  # Sources/simplebanking/Resources/Genius.png
+bild: 09889eec32f9529fdb6fe423c68eefa410a61775  # Sources/simplebanking/Resources/Links.png
+bild: 6b5b86b52ed8f39e0b46875b054b65d8b8cb8ec4  # raycast/assets/icon.png
+bild: 9acf81629e2d18af1c4eef7df989b3dc1ede6b59  # raycast/metadata/simplebanking-1.png
+bild: 91ca38a55b0fb2cf515778800ab88d8c8ef6f252  # raycast/metadata/simplebanking-2.png
+bild: 01b5f2bb9c62a5e842607a7496dfee3a6b80a358  # raycast/metadata/simplebanking-3.png
+# Frühere Fassungen derselben Bilder
+bild: 9c9b65bde85e45b103fc2aa56145644d951b0e7e  # Resources/icon_full_black.png
+bild: ee31dd918d4d3748332254c2e9f4270effb965d8  # Sources/simplebanking/Resources/Clippy.png
+bild: 64fffc61ac2cebdd275d323f4b440e747f53d9bd  # raycast/metadata/simplebanking-1.png
+bild: 7c7ec33e4b7e8a2c2bfd46bdf7d928195d7a4291  # raycast/metadata/simplebanking-1.png
+bild: 89c6c93b68404301bf22d34cefe2433bf25beb5a  # raycast/metadata/simplebanking-1.png
+bild: 5763e7f7917bb5c877ebfe3acda36782f690b614  # raycast/metadata/simplebanking-2.png
+bild: 8e4f18f9ed498b57a261ddf57a144be94b61a47a  # raycast/metadata/simplebanking-2.png
+bild: 9b4761b3b7a37818892f7baa2904c2bb23e6b03f  # raycast/metadata/simplebanking-2.png
+bild: 38349ac2a74c5ec3aa4e4df831cb6ecbc5c72701  # raycast/metadata/simplebanking-3.png
+bild: a9b9f7455a303c2d45454e62a7da7414779cee1a  # raycast/metadata/simplebanking-3.png
+bild: c2422331fa5ae7e8406b90f9716df3dba47f6855  # raycast/metadata/simplebanking-3.png
+bild: 5fbd67c69c852e05ad4d5da15bfd3c99ac381cd1  # raycast/metadata/simplebanking-4.png
+bild: 68268e236354c372edf3245b73ae0c269d7b9fe1  # raycast/metadata/simplebanking-4.png
+bild: 95c3429ea32e7802d447c961bc99c37caecb115f  # raycast/metadata/simplebanking-4.png
+# Zeichnungen und Texturen der Dorfansicht in der iPhone-App
+ordner: App/Dorfmodelle/
