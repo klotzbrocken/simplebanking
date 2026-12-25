@@ -8,8 +8,6 @@ struct BankSlotSettings: Codable {
     /// Monatsbudget für Händler-/eBon-Slots (REWE/Amazon/dm) in **Euro** (nicht
     /// Cent — konsistent mit `dispoLimit`). 0 = kein Budget → kein Ausgaben-Heat.
     var merchantMonthlyBudget: Int = 0
-    var targetBuffer: Int = 500
-    var targetSavingsRate: Int = 20
     var fetchDays: Int = 60
     var balanceSignalDeepOverdraftThreshold: Int = -1000
     var balanceSignalLowUpperBound: Int = 500
@@ -71,7 +69,7 @@ struct BankSlotSettings: Codable {
     /// auswählen, weil die App die Verfahren einer Bank nicht kennt.
     var tanVerfahrenAngebote: [String: String] = [:]
     /// Persönlicher Puffer in Cent: So viel soll auf dem Konto bleiben. simplesend warnt darunter,
-    /// sperrt aber nicht. Nicht zu verwechseln mit `targetBuffer`, dem Monatsziel für die Statistik.
+    /// sperrt aber nicht.
     var pufferCent: Int = 0
 
     /// Read-Range für UI-Listen, CSV-Export, Kategorisierung etc. — alles, was lokale DB-Daten
@@ -108,8 +106,6 @@ struct BankSlotSettings: Codable {
     init(
         salaryDay: Int = 1,
         dispoLimit: Int = 0,
-        targetBuffer: Int = 500,
-        targetSavingsRate: Int = 20,
         fetchDays: Int = 60,
         balanceSignalLowUpperBound: Int = 500,
         balanceSignalMediumUpperBound: Int = 2000,
@@ -118,8 +114,6 @@ struct BankSlotSettings: Codable {
     ) {
         self.salaryDay = salaryDay
         self.dispoLimit = dispoLimit
-        self.targetBuffer = targetBuffer
-        self.targetSavingsRate = targetSavingsRate
         self.fetchDays = fetchDays
         self.balanceSignalLowUpperBound = balanceSignalLowUpperBound
         self.balanceSignalMediumUpperBound = balanceSignalMediumUpperBound
@@ -133,8 +127,6 @@ struct BankSlotSettings: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         salaryDay                    = (try? c.decodeIfPresent(Int.self, forKey: .salaryDay)) ?? 1
         dispoLimit                   = (try? c.decodeIfPresent(Int.self, forKey: .dispoLimit)) ?? 0
-        targetBuffer                 = (try? c.decodeIfPresent(Int.self, forKey: .targetBuffer)) ?? 500
-        targetSavingsRate            = (try? c.decodeIfPresent(Int.self, forKey: .targetSavingsRate)) ?? 20
         fetchDays                    = (try? c.decodeIfPresent(Int.self, forKey: .fetchDays)) ?? 60
         balanceSignalDeepOverdraftThreshold = (try? c.decodeIfPresent(Int.self, forKey: .balanceSignalDeepOverdraftThreshold)) ?? -1000
         balanceSignalLowUpperBound   = (try? c.decodeIfPresent(Int.self, forKey: .balanceSignalLowUpperBound)) ?? 500
@@ -186,14 +178,10 @@ enum BankSlotSettingsStore {
         let migratedLow     = ud.integer(forKey: "balanceSignalLowUpperBound")
         let migratedMedium  = ud.integer(forKey: "balanceSignalMediumUpperBound")
         let migratedSalary  = ud.integer(forKey: "salaryDay")
-        let migratedBuffer  = ud.integer(forKey: "targetBuffer")
-        let migratedSavings = ud.integer(forKey: "targetSavingsRate")
         let defaultedFetch  = migratedFetch == 0 ? 60 : migratedFetch
         return BankSlotSettings(
             salaryDay:                  max(1, migratedSalary  == 0 ? 1   : migratedSalary),
             dispoLimit:                 ud.integer(forKey: "dispoLimit"),
-            targetBuffer:               max(100, migratedBuffer  == 0 ? 500  : migratedBuffer),
-            targetSavingsRate:          max(1, migratedSavings == 0 ? 20  : migratedSavings),
             fetchDays:                  min(maxAutoSyncDays, max(30, defaultedFetch)),
             balanceSignalLowUpperBound: migratedLow    == 0 ? 500  : migratedLow,
             balanceSignalMediumUpperBound: migratedMedium == 0 ? 2000 : migratedMedium

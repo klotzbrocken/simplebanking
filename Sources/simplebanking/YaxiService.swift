@@ -896,13 +896,18 @@ enum YaxiService {
                                    connectionData: nil, error: "no connectionId yet",
                                    userMessage: nil, scaRequired: nil)
         }
+        // Der Dienst verlangt seit SDK 0.7 genau ein Konto. Die Einrichtung legt die IBAN vor dem
+        // ersten Abruf ab (`fetchAccounts`), hier fehlt sie also nur bei einem kaputten Bestand.
         let iban = d.string(forKey: ibanKeySnap) ?? ""
-        // If no IBAN stored yet (first setup), request all accounts (empty list) so YAXI
-        // returns balances for all accounts. We then extract and store the IBAN from the
-        // first result. This avoids the accounts() SCA which doesn't complete on many banks.
-        let accountRefs: [AccountReference] = iban.isEmpty
-            ? []
-            : [AccountReference(id: .iban(iban), currency: "EUR")]
+        guard !iban.isEmpty else {
+            ohneTraceWeil("fetchBalances", "keine IBAN gespeichert", alwaysTrace: alwaysTrace)
+            return BalancesResponse(ok: false, booked: nil, expected: nil, session: nil,
+                                   connectionData: nil, error: "missing iban",
+                                   userMessage: L10n.t("Für dieses Konto ist keine IBAN gespeichert. Bitte die Bank neu verbinden.",
+                                                       "No IBAN is stored for this account. Please reconnect the bank."),
+                                   scaRequired: nil)
+        }
+        let konto = AccountReference(id: .iban(iban), currency: "EUR")
 
         let storedCD = await sessionStore.connectionData(slotId: slotSnapshot)
         // Alter der Zustimmung mitschreiben: Ohne sie sagt „167b" nichts darüber,
@@ -930,7 +935,7 @@ enum YaxiService {
            let cd = storedCD,
            let schnell = await schnellSalden(slotSnapshot: slotSnapshot,
                                              connectionData: cd,
-                                             accountRefs: accountRefs,
+                                             konto: konto,
                                              iban: iban) {
             return schnell
         }
@@ -941,7 +946,7 @@ enum YaxiService {
         // inner-catch wird in `scaTicket` eingefroren für die SCA-Closures.
         var ticket = try YaxiTicketMaker.balancesTicket()
 
-        AppLogger.log("fetchBalances: slot=\(slotSnapshot.prefix(8)) connId=\(connectionId.prefix(8)) iban=\(iban.isEmpty ? "(auto)" : String(iban.prefix(8))) cd=\(storedCD == nil ? "nil" : "\(storedCD!.count)b")", category: "YaxiService")
+        AppLogger.log("fetchBalances: slot=\(slotSnapshot.prefix(8)) connId=\(connectionId.prefix(8)) iban=\(iban.prefix(8)) cd=\(storedCD == nil ? "nil" : "\(storedCD!.count)b")", category: "YaxiService")
 
         do {
             var resp: Response<BalancesResult>
@@ -949,7 +954,7 @@ enum YaxiService {
                 resp = try await client.balances(
                 ticket: ticket,
                 credentials: creds,
-                accounts: accountRefs,
+                account: konto,
                 session: storedSession.map(Session.init),
                 recurringConsents: true
             )
@@ -978,7 +983,7 @@ enum YaxiService {
                     resp = try await client.balances(
                 ticket: retryTicket,
                 credentials: credsNoUserId,
-                accounts: accountRefs,
+                account: konto,
                 session: storedSession.map(Session.init),
                 recurringConsents: true
             )
@@ -1004,7 +1009,7 @@ enum YaxiService {
                         return try await client.balances(
                 ticket: t,
                 credentials: credsNoCD,
-                accounts: accountRefs,
+                account: konto,
                 session: storedSession.map(Session.init),
                 recurringConsents: true
             )
@@ -1017,7 +1022,7 @@ enum YaxiService {
                             resp = try await client.balances(
                 ticket: retryTicket,
                 credentials: creds,
-                accounts: accountRefs,
+                account: konto,
                 session: storedSession.map(Session.init),
                 recurringConsents: true
             )
@@ -1070,7 +1075,7 @@ enum YaxiService {
                     resp = try await client.balances(
                 ticket: retryTicket,
                 credentials: creds,
-                accounts: accountRefs,
+                account: konto,
                 session: nil,
                 recurringConsents: true
             )
@@ -1080,7 +1085,7 @@ enum YaxiService {
                     resp = try await client.balances(
                 ticket: ticket,
                 credentials: creds,
-                accounts: accountRefs,
+                account: konto,
                 session: storedSession.map(Session.init),
                 recurringConsents: true
             )
@@ -1112,6 +1117,7 @@ enum YaxiService {
                 await traceBeiAusgang(client: client, ticket: ticket,
                                       label: "diag-fetchBalances-sca-\(freigabe.kurzname)",
                                       alwaysTrace: alwaysTrace)
+                if case .bankfehler(let fehler) = freigabe, kontoUnbekannt(fehler) { return ohneKonto() }
                 return BalancesResponse(ok: false, booked: nil, expected: nil, session: nil,
                                        connectionData: nil, error: nil,
                                        userMessage: meldung, scaRequired: true,
@@ -1132,64 +1138,6 @@ enum YaxiService {
                                        connectionData: nil, error: "unexpected result type",
                                        userMessage: nil, scaRequired: nil)
             }
-            let entschluesselt = try result.decodeUnverified().data
-
-            // When called without IBAN (first setup), extract and persist IBAN from response
-            if iban.isEmpty {
-                if case .iban(let discovered) = entschluesselt.balances.first?.account.id {
-                    AppLogger.log("fetchBalances: auto-stored IBAN prefix=\(String(discovered.prefix(8)))", category: "YaxiService")
-                    storeDiscoveredIBAN(discovered)
-                }
-            }
-
-            // **Die Bank kennt das angefragte Konto nicht.** Kein Fehler, kein leerer
-            // Fehlertext — nur `entries=0` und das Konto in `missingAccounts`. Genau so
-            // sah es bei bunq am 23.08.2026 aus: Der Abruf lief sauber durch und lieferte
-            // trotzdem weder Saldo noch Umsätze, weil die erteilte Zustimmung ein anderes
-            // Konto abdeckt als das, welches der Slot gespeichert hat.
-            //
-            // Dann ist die naheliegende Frage nicht „warum nicht dieses", sondern „welche
-            // denn". Ein zweiter Aufruf ohne Kontoangabe holt alles, was die Zustimmung
-            // hergibt. Er kostet keine weitere Freigabe — dieselbe Zustimmung, dieselbe
-            // Sitzung — und nennt im Protokoll, was die Bank tatsächlich anbietet.
-            if entschluesselt.balances.isEmpty, !entschluesselt.missingAccounts.isEmpty, !iban.isEmpty {
-                AppLogger.log("fetchBalances: Bank kennt \(iban.prefix(8))… nicht – frage ohne Kontoangabe nach",
-                              category: "YaxiService", level: "WARN")
-                if let alle = try? await client.balances(
-                    ticket: ticket,
-                    credentials: creds,
-                    accounts: [],
-                    session: outcome.session,
-                    recurringConsents: true
-                ), case .result(let alleRes) = alle {
-                    let angeboten = try alleRes.authenticated.decodeUnverified().data
-                    let ibans = angeboten.balances.compactMap { eintrag -> String? in
-                        if case .iban(let i) = eintrag.account.id { return String(i.prefix(12)) }
-                        return nil
-                    }
-                    AppLogger.log("fetchBalances: Bank bietet \(angeboten.balances.count) Konto(en): \(ibans.joined(separator: ", "))",
-                                  category: "YaxiService", level: "WARN")
-                    // Die gespeicherte IBAN wird bewusst NICHT überschrieben: Welches
-                    // Konto der Slot zeigen soll, hat der Nutzer bei der Einrichtung
-                    // gewählt. Das hinter seinem Rücken umzustellen wäre schlimmer als
-                    // ein leerer Kontostand.
-                    //
-                    // Bis 05.09.2026 folgte daraus der falsche Schluss, stattdessen den
-                    // erstbesten fremden Saldo anzuzeigen. Der Zweitabruf bleibt — seine
-                    // Liste im Protokoll ist bei der Fehlersuche Gold wert —, aber er
-                    // liefert keinen Anzeigewert mehr. Der Slot meldet stattdessen, dass
-                    // sein Konto nicht in der Zustimmung steckt.
-                    await traceBeiAusgang(client: client, ticket: ticket,
-                                          label: "diag-fetchBalances-konto-nicht-in-zustimmung",
-                                          alwaysTrace: alwaysTrace)
-                    return BalancesResponse(
-                        ok: false, booked: nil, expected: nil,
-                        session: outcome.session?.bytes.base64EncodedString(),
-                        connectionData: outcome.connectionData?.bytes.base64EncodedString(),
-                        error: nil, userMessage: nil, scaRequired: nil,
-                        kontoNichtInZustimmung: true)
-                }
-            }
             if alwaysTrace {
                 await writeTrace(client: client, label: "diag-fetchBalances-ok", ticket: ticket, error: nil)
             }
@@ -1208,6 +1156,7 @@ enum YaxiService {
             await writeTrace(client: client, label: "fetchBalances", ticket: ticket,
                              error: error, traceId: traceId)
             AppLogger.log("fetchBalances error: \(error.localizedDescription)", category: "YaxiService", level: "ERROR")
+            if kontoUnbekannt(error) { return ohneKonto() }
             await captureUnexpectedErrorIfNeeded(
                 error: error, client: client, ticket: ticket,
                 slotSnapshot: slotSnapshot, callName: "fetchBalances",
@@ -2453,7 +2402,7 @@ enum YaxiService {
     ///   unter den Füßen wegziehen; er beginnt jetzt mit leerer Sitzung.
     private static func schnellSalden(slotSnapshot: String,
                                       connectionData: Data,
-                                      accountRefs: [AccountReference],
+                                      konto: AccountReference,
                                       iban: String) async -> BalancesResponse? {
         guard schnellabrufAktiv else { return nil }
         do {
@@ -2461,17 +2410,10 @@ enum YaxiService {
             let antwort = try await YaxiTransport.refreshClient().balances(
                 ticket: ticket,
                 connectionData: ConnectionData(connectionData),
-                accounts: accountRefs
+                account: konto
             )
             AppLogger.log("fetchBalances: Schnellabruf ok slot=\(slotSnapshot.prefix(8))",
                           category: "YaxiService")
-            // Erste Einrichtung ohne gespeicherte IBAN: aus der Antwort übernehmen —
-            // dieselbe Regel wie im interaktiven Weg.
-            if iban.isEmpty, case .iban(let gefunden)? = antwort.result.balances.first?.account.id {
-                AppLogger.log("fetchBalances: auto-stored IBAN prefix=\(String(gefunden.prefix(8)))",
-                              category: "YaxiService")
-                storeDiscoveredIBAN(gefunden)
-            }
             await sessionStore.update(scope: .balances,
                                       session: antwort.session?.bytes,
                                       connectionData: antwort.connectionData?.bytes,
@@ -2520,11 +2462,26 @@ enum YaxiService {
 
     // MARK: - Response mapping
 
+    /// Die Bank kennt das angefragte Konto nicht, meist weil die Zustimmung ein anderes abdeckt.
+    /// YAXI meldet das als `notFound`; bis SDK 0.6 stand es in `missingAccounts`.
+    static func kontoUnbekannt(_ fehler: any Error) -> Bool {
+        if case .notFound? = fehler as? RoutexError { return true }
+        return false
+    }
+
+    private static func ohneKonto(session: Data? = nil, connectionData: Data? = nil) -> BalancesResponse {
+        BalancesResponse(ok: false, booked: nil, expected: nil,
+                         session: session?.base64EncodedString(),
+                         connectionData: connectionData?.base64EncodedString(),
+                         error: nil, userMessage: nil, scaRequired: nil,
+                         kontoNichtInZustimmung: true)
+    }
+
     private static func makeBalancesResponse(
         _ result: Authenticated<BalancesResult>,
         session: Data?,
         connectionData: Data?,
-        requestedIban: String = ""
+        requestedIban: String
     ) throws -> BalancesResponse {
         try makeBalancesResponse(try result.decodeUnverified().data,
                                  session: session, connectionData: connectionData,
@@ -2535,57 +2492,36 @@ enum YaxiService {
     /// sie ohne JWT-Umschlag, der interaktive packt sie vorher aus. Beide sollen zu
     /// demselben Ergebnis kommen; zwei Kopien dieser IBAN-Auswahl wären eine Einladung,
     /// dass sie auseinanderlaufen.
-    private static func makeBalancesResponse(
+    static func makeBalancesResponse(
         _ nutzlast: Balances,
         session: Data?,
         connectionData: Data?,
-        requestedIban: String = ""
+        requestedIban: String
     ) throws -> BalancesResponse {
         // YAXI liefert für Banken wie 1822direkt mehrere Account-Einträge zurück
         // (Girokonto + Tagesgeld + Visa-Karten-Subkonto). `first` ist russisches
         // Roulette — kann ein Subaccount ohne Booked-Balance treffen.
-        // Per IBAN matchen, Fallback auf first wie bisher.
+        // Darum per IBAN.
         let allEntries = nutzlast.balances
         // Was die Bank tatsächlich geschickt hat. Ohne diese Zeile war ein leerer
         // Saldenabruf von einem erfolgreichen nicht zu unterscheiden: kein Fehler, keine
-        // Warnung, nur kein Kontostand. `missingAccounts` ist dabei die eigentliche
-        // Auskunft — sie nennt die angefragten Konten, die die Bank nicht liefern wollte
-        // oder konnte. Aufgefallen bei bunq am 23.08.2026.
-        AppLogger.log("makeBalancesResponse: entries=\(allEntries.count) missing=\(nutzlast.missingAccounts.count) requested=\(requestedIban.isEmpty ? "(alle)" : String(requestedIban.prefix(8)))",
+        // Warnung, nur kein Kontostand. Aufgefallen bei bunq am 23.08.2026.
+        AppLogger.log("makeBalancesResponse: entries=\(allEntries.count) requested=\(requestedIban.prefix(8))",
                       category: "YaxiService",
                       level: allEntries.isEmpty ? "WARN" : "INFO")
         let target = requestedIban
             .replacingOccurrences(of: " ", with: "")
             .uppercased()
 
-        let matchedIdx: Int? = {
-            guard !target.isEmpty else { return nil }
-            for (i, e) in allEntries.enumerated() {
-                if case .iban(let id) = e.account.id,
-                   id.replacingOccurrences(of: " ", with: "").uppercased() == target {
-                    return i
-                }
-            }
-            return nil
-        }()
-
-        let allBalances: [Balance]
-        if let idx = matchedIdx {
-            allBalances = allEntries[idx].balances
-        } else if !target.isEmpty, !allEntries.isEmpty {
-            // Hier stand „using first as fallback". Das lieferte den Saldo eines
-            // fremden Kontos unter dem Namen des eigenen. Wurde eine bestimmte IBAN
-            // angefragt und ist sie nicht dabei, gibt es keinen Saldo — nur den Hinweis.
+        // Kein Rückfall auf den ersten Eintrag: Das lieferte den Saldo eines fremden Kontos
+        // unter dem Namen des eigenen. Ist die IBAN nicht dabei, gibt es nur den Hinweis.
+        guard let allBalances = allEntries.first(where: { e in
+            if case .iban(let id) = e.account.id { return id.replacingOccurrences(of: " ", with: "").uppercased() == target }
+            return false
+        })?.balances else {
             AppLogger.log("makeBalancesResponse: angefragte IBAN \(target.prefix(8))… nicht in der Antwort (\(allEntries.count) andere) – kein Saldo",
                           category: "YaxiService", level: "WARN")
-            return BalancesResponse(
-                ok: false, booked: nil, expected: nil,
-                session: session?.base64EncodedString(),
-                connectionData: connectionData?.base64EncodedString(),
-                error: nil, userMessage: nil, scaRequired: nil,
-                kontoNichtInZustimmung: true)
-        } else {
-            allBalances = allEntries.first?.balances ?? []
+            return ohneKonto(session: session, connectionData: connectionData)
         }
 
         // Die Auswahl steckt in `Saldoauswahl` — dort steht auch, warum die frühere
@@ -2634,10 +2570,14 @@ enum YaxiService {
         }
 
         let expected = allBalances.first(where: { $0.balanceType == .expected })
+        // Aus dem Abstand der beiden Stände folgt, ob Vorgemerktes schon abgezogen ist (`AvailableBalance.enthalten`).
+        let gebucht = booked.balanceType == .available
+            ? Saldoauswahl.waehle(aus: allBalances.filter { $0.balanceType == .booked && $0.creditLimitIncluded != true }) : nil
 
         return BalancesResponse(
             ok: true,
             booked: makeBalanceModel(booked),
+            gebucht: gebucht.map { makeBalanceModel($0) },
             expected: expected.map { makeBalanceModel($0) },
             session: session?.base64EncodedString(),
             connectionData: connectionData?.base64EncodedString(),

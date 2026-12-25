@@ -295,8 +295,9 @@ private struct TransactionsPanelView: View {
     /// (gemischte Währungen wären fachlich falsch).
     private func verfuegbarerSaldo(gebucht: Double?) -> Double? {
         guard !vm.isUnifiedMode, let gebucht else { return nil }
-        guard AvailableBalance.pendingDebitSum(vm.transactions) < -0.005 else { return nil }
-        return AvailableBalance.compute(adjustedBooked: gebucht, pendingTx: vm.transactions)
+        let enthalten = AvailableBalance.enthalten(vm.transactions, slotId: multibankingStore.activeSlot?.id)
+        guard AvailableBalance.pendingDebitSum(vm.transactions, enthalten: enthalten) < -0.005 else { return nil }
+        return AvailableBalance.compute(adjustedBooked: gebucht, pendingTx: vm.transactions, enthalten: enthalten)
     }
 
     private var colorScheme: ColorScheme? {
@@ -539,30 +540,26 @@ private struct TransactionsPanelView: View {
         let isDemoMode = demoMode
         let recent = vm.transactions
         let isUnified = vm.isUnifiedMode
-        let slotId = isDemoMode ? "demo-main" : (MultibankingStore.shared.activeSlot?.id ?? "legacy")
         let enrichBankId = activeBankId
         let nonDemoSlots: [String]? = isUnified
             ? MultibankingStore.shared.slots.map { $0.id }
             : [TransactionsDatabase.activeSlotId]
+        let stumm = AttentionSnooze.gueltige(Self.snoozeStand())
 
         Task {
             let cards = await Task.detached(priority: .userInitiated) { () -> [AttentionCard] in
                 let history: [TransactionsResponse.Transaction]
                 if isDemoMode {
                     history = (try? TransactionsDatabase.loadUnifiedTransactions(
-                        slots: ["demo-main", "demo-daily", "demo-bills"], days: 90, bankId: "demo"
+                        slots: ["demo-main", "demo-daily", "demo-bills"], days: 130, bankId: "demo"
                     )) ?? recent
                 } else {
                     history = (try? TransactionsDatabase.loadUnifiedTransactions(
-                        slots: nonDemoSlots, days: 90
+                        slots: nonDemoSlots, days: 130
                     )) ?? recent
                 }
-                let cfg = BankSlotSettingsStore.load(slotId: slotId)
                 var cards = AttentionInboxDetector.analyze(
-                    recent: recent, history: history,
-                    salaryDay: cfg.effectiveSalaryDay,
-                    salaryToleranceBefore: cfg.salaryDayToleranceBefore,
-                    salaryToleranceAfter: cfg.salaryDayToleranceAfter
+                    recent: recent, history: history, stumm: stumm
                 )
                 // Transactions with an active EventKit reminder → Reminder cards in attention inbox.
                 // Enrichment-Keys sind jetzt `slotId|txID` — Buchung matchen wir über den
@@ -939,7 +936,8 @@ private struct TransactionsPanelView: View {
                     ringFraction: greenZoneFraction,
                     balance: parsedBalance,
                     dispoLimit: activeSlotSettings.dispoLimit,
-                    showRing: ringVisible
+                    showRing: ringVisible,
+                    wartet: vm.leftToPayCycleEnd.map { $0 <= Calendar.current.startOfDay(for: Date()) } ?? false
                 )
                 .transition(.opacity)
             } else if ringVisible {
@@ -1987,7 +1985,6 @@ private struct TransactionsPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
     }
 
     /// Breit: die Schnellfilter als scrollbare Reihe unter den Konten.
@@ -2285,10 +2282,16 @@ private struct TransactionsPanelView: View {
     /// eine Zeile nach oben und spannt sich über die Fensterbreite.
     private var schwebendeLeiste: some View {
         let erweitert = sucheOffen && listenSteuerungSichtbar
-        return VStack(spacing: 6) {
+        return VStack(spacing: 8) {
             if erweitert {
-                sucheZeile.padding(.horizontal, 4)
-                filterPillsUmbruch
+                // Suchfeld und Filter mit Luft zum Rand der Leiste (16 pt seitlich,
+                // 14 pt oben), die Ecken haben 14 pt Radius.
+                VStack(spacing: 8) {
+                    sucheZeile
+                    filterPillsUmbruch
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
             }
             HStack(spacing: 2) {
                 leistenGruppeListe(mitAufrunden: false)
@@ -3716,13 +3719,13 @@ private struct TransactionsPanelView: View {
                 ?? BankSlot(id: "demo-main", iban: "DE89200400600284202600", displayName: "Klotzbrocken AG", logoId: nil, nickname: "Hauptkonto")
         } else {
             guard let realSlot = multibankingStore.activeSlot else { return }
-            // Load 90 days for recurring/fixed-cost detection (simple.report).
+            // Mindestens 90 Tage für die Fixkosten, sonst bis zum Anfang des Vormonats.
             // vm.transactions only covers fetchDays (default 60) which misses early-month
             // subscriptions and cuts off quarterly patterns entirely.
             let slotIds: [String]? = vm.isUnifiedMode
                 ? MultibankingStore.shared.slots.map { $0.id }
                 : [TransactionsDatabase.activeSlotId]
-            allTxs = (try? TransactionsDatabase.loadUnifiedTransactions(slots: slotIds, days: 90))
+            allTxs = (try? TransactionsDatabase.loadUnifiedTransactions(slots: slotIds, days: month.ladetage()))
                 ?? vm.transactions
             // Im Unified-Mode aggregieren wir Tx aus allen Slots — der Header darf
             // dann nicht den active-slot-displayName/IBAN zeigen (wirkt für User
@@ -3741,7 +3744,9 @@ private struct TransactionsPanelView: View {
             slot: slot, month: month,
             transactions: monthTxs,
             previousMonth: prevTxs,
-            allTransactions: allTxs
+            allTransactions: allTxs,
+            // Die Demo lädt immer alle Konten.
+            ohneUmbuchungen: demoMode || vm.isUnifiedMode
         )
         let pdfData = MonthlyReportPDFRenderer().render(report: report)
 
@@ -4250,7 +4255,7 @@ private struct TransactionRowNew: View {
         .accessibilityAction(named: Text(L10n.t("Details", "Details"))) { showDetail = true }
         .onDrop(of: ["public.file-url"], isTargeted: nil) { providers in
             guard attachmentCount < 3 else { return false }
-            let txID = TransactionRecord.fingerprint(for: transaction)
+            let txID = transaction.anreicherungsSchluessel
             let slotId = transaction.slotId ?? TransactionsDatabase.activeSlotId
             for provider in providers {
                 if provider.hasItemConformingToTypeIdentifier("public.file-url") {

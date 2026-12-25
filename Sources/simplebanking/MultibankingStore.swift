@@ -267,6 +267,7 @@ final class MultibankingStore: ObservableObject {
             YaxiService.connectionNameKey(for: slotId),
             "simplebanking.cachedBalance.\(slotId)",
             "simplebanking.lastSeenTxSig.\(slotId)",
+            "simplebanking.saldoLuecke.\(slotId)",
         ] {
             defaults.removeObject(forKey: key)
         }

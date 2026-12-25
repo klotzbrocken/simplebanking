@@ -605,11 +605,11 @@ struct SubscriptionsView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(dimmed ? .secondary : .primary)
                         HStack(spacing: 6) {
-                            Text("\(subscription.vonDerBank ? "Nächste" : "Zuletzt"): \(SubscriptionsView.fmtDate(subscription.lastDate))")
+                            Text(subscription.lastDate == .distantPast ? "Termin unbekannt" : "\(subscription.vonDerBank ? "Nächste" : "Zuletzt"): \(SubscriptionsView.fmtDate(subscription.lastDate))")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
-                            if subscription.cadence == .monthly {
-                                Text("· Monatlich")
+                            if subscription.cadence != .irregular {
+                                Text("· \(subscription.cadence.rawValue)")
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary)
                             }

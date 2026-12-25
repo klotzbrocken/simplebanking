@@ -31,7 +31,8 @@ struct Dauerauftrag: Identifiable, Hashable, Codable {
     /// Die nächste Ausführung, oder `nil`, wenn der Auftrag ausgelaufen ist oder die
     /// Bank keinen Takt mitgeschickt hat.
     let naechsteFaelligkeit: Date?
-    let start: Date
+    /// `nil`, wenn die Bank keins nennt (seit SDK 0.7 erlaubt).
+    let start: Date?
     let ende: Date?
     /// Verwendungszweck, Zeilen mit Leerzeichen verbunden.
     let zweck: String
@@ -46,14 +47,14 @@ struct Dauerauftrag: Identifiable, Hashable, Codable {
         zeitzone: TimeZone = .current
     ) -> Dauerauftrag {
         let kalender = kalender(zeitzone)
-        let start = o.startDate.date(in: zeitzone)
+        let start = o.startDate?.date(in: zeitzone)
         let ende = o.endDate?.date(in: zeitzone)
         let name = o.creditor?.name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         let betrag = abs(NSDecimalNumber(decimal: o.amount.amount).doubleValue)
 
         return Dauerauftrag(
             id: o.endToEndID?.nilIfEmpty
-                ?? "\(name ?? "?")|\(betrag)|\(o.startDate.rawValue)",
+                ?? "\(name ?? "?")|\(betrag)|\(o.startDate?.rawValue ?? "Tag \(o.day ?? 0)")",
             empfaenger: name ?? L10n.t("Unbekannter Empfänger", "Unknown recipient"),
             empfaengerIban: o.creditor?.iban?.nilIfEmpty,
             betrag: betrag,
@@ -73,28 +74,35 @@ struct Dauerauftrag: Identifiable, Hashable, Codable {
 
     /// Der Takt in der Form, die die Fixkosten-Ansicht kennt.
     ///
-    /// `PaymentFrequency` hat vier Werte, die Bank schickt beliebige Abstände. Was
-    /// nicht hineinpasst — wöchentlich, halbjährlich — wird `.irregular`. Der genaue
-    /// Abstand geht dabei nicht verloren: `naechsteFaelligkeit` rechnet mit der
-    /// SDK-Form, nicht mit diesem Wert.
+    /// `PaymentFrequency` kennt sieben Abstände, die Bank schickt beliebige. Was nicht
+    /// hineinpasst, etwa alle fünf Monate, wird `.irregular`. Der genaue Abstand geht
+    /// dabei nicht verloren: `naechsteFaelligkeit` rechnet mit der SDK-Form, nicht mit
+    /// diesem Wert.
     static func takt(_ f: Frequency?) -> PaymentFrequency {
         switch f {
         case .months(1):  return .monthly
+        case .months(2):  return .bimonthly
         case .months(3):  return .quarterly
+        case .months(6):  return .halfYearly
         case .months(12): return .yearly
         case .days(let d):
             // Ein Monat ist keine feste Zahl von Tagen. Die Spannen fangen ab, was
             // Banken als Tagesabstand für „monatlich" schicken.
             switch Int(d) {
+            case 7:         return .weekly
+            case 14:        return .biweekly
             case 28...31:   return .monthly
             case 89...92:   return .quarterly
+            case 181...184: return .halfYearly
             case 364...366: return .yearly
             default:        return .irregular
             }
         case .variableMonths(let m):
             switch m.count {
             case 12: return .monthly
+            case 6:  return .bimonthly
             case 4:  return .quarterly
+            case 2:  return .halfYearly
             case 1:  return .yearly
             default: return .irregular
             }
@@ -117,7 +125,7 @@ struct Dauerauftrag: Identifiable, Hashable, Codable {
     ///   einen Feiertagskalender je Bundesland. Die Abweichung sind wenige Tage; wenn
     ///   es auf den Tag ankommt, gehört ein Kalender her.
     static func naechsteFaelligkeit(
-        start: Date,
+        start: Date?,
         frequenz: Frequency?,
         tag: UInt8?,
         ende: Date?,
@@ -125,6 +133,14 @@ struct Dauerauftrag: Identifiable, Hashable, Codable {
         kalender: Calendar
     ) -> Date? {
         guard let frequenz else { return nil }
+
+        // Ohne Startdatum steht der Termin nur fest, wenn die Bank Tag und Monate nennt.
+        let anker: Date
+        switch (start, frequenz) {
+        case (let s?, _): anker = s
+        case (nil, .months(1)) where tag != nil, (nil, .variableMonths) where tag != nil: anker = heute
+        default: return nil
+        }
 
         // Obergrenze gegen eine Endlosschleife bei krummen Angaben: 600 Schritte sind
         // bei monatlich 50 Jahre und bei täglich knapp zwei.
@@ -139,19 +155,19 @@ struct Dauerauftrag: Identifiable, Hashable, Codable {
         switch frequenz {
         case .days(let n) where n > 0:
             for i in 0..<maxSchritte {
-                guard let d = kalender.date(byAdding: .day, value: Int(n) * i, to: start) else { return nil }
+                guard let d = kalender.date(byAdding: .day, value: Int(n) * i, to: anker) else { return nil }
                 if d >= tagesanfang { return fertig(d) }
             }
             return nil
 
         case .months(let n) where n > 0:
-            return monatsschritt(start: start, abstand: Int(n), tag: tag,
+            return monatsschritt(start: anker, abstand: Int(n), tag: tag,
                                  erlaubt: nil, abDatum: tagesanfang,
                                  maxSchritte: maxSchritte, kalender: kalender).flatMap(fertig)
 
         case .variableMonths(let monate) where !monate.isEmpty:
             let erlaubt = Set(monate.map { Int($0.rawValue) })
-            return monatsschritt(start: start, abstand: 1, tag: tag,
+            return monatsschritt(start: anker, abstand: 1, tag: tag,
                                  erlaubt: erlaubt, abDatum: tagesanfang,
                                  maxSchritte: maxSchritte, kalender: kalender).flatMap(fertig)
 
@@ -247,6 +263,8 @@ extension Dauerauftrag {
         return MerchantResolver.eigenesKontoName(iban: iban, zweck: zweck)
     }
 
+    var terminBekannt: Bool { naechsteFaelligkeit != nil || start != nil }
+
     func alsKandidat() -> SubscriptionCandidate {
         let name = anzeigename
         let eigen = istEigenesKonto
@@ -260,8 +278,9 @@ extension Dauerauftrag {
             displayName: name,
             averageAmount: betrag,
             lastAmount: betrag,
-            lastDate: naechsteFaelligkeit ?? start,
-            cadence: takt,
+            lastDate: naechsteFaelligkeit ?? start ?? .distantPast,
+            // Ohne jedes Datum lässt sich nichts einplanen, auch wenn der Takt bekannt ist.
+            cadence: terminBekannt ? takt : .irregular,
             occurrences: 1,
             confidence: 99,
             hasCancellationLink: false,

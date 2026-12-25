@@ -256,16 +256,29 @@ enum AssignmentRules {
 
     static func all() -> [AssignmentRule] {
         migrateFromCategoryRulesIfNeeded()
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode([AssignmentRule].self, from: data)
-        else { return [] }
-        return decoded
+        return einzeln().compactMap(\.regel)
+    }
+
+    /// Jede Regel für sich: Eine aus einer neueren Version darf die anderen nicht mitreißen.
+    private struct Einzeln: Decodable {
+        let regel: AssignmentRule?
+        init(from decoder: Decoder) { regel = try? AssignmentRule(from: decoder) }
+    }
+
+    private static func einzeln() -> [Einzeln] {
+        UserDefaults.standard.data(forKey: storageKey)
+            .flatMap { try? JSONDecoder().decode([Einzeln].self, from: $0) } ?? []
     }
 
     static func save(_ rules: [AssignmentRule]) {
-        if let data = try? JSONEncoder().encode(rules) {
-            UserDefaults.standard.set(data, forKey: storageKey)
-        }
+        guard var data = try? JSONEncoder().encode(rules) else { return }
+        // Was diese Version nicht lesen kann, bleibt liegen, bis eine es wieder versteht.
+        let roh = UserDefaults.standard.data(forKey: storageKey)
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Any] } ?? []
+        let fremd = zip(roh, einzeln()).filter { $0.1.regel == nil }.map(\.0)
+        if !fremd.isEmpty, let neu = try? JSONSerialization.jsonObject(with: data) as? [Any],
+           let alles = try? JSONSerialization.data(withJSONObject: neu + fremd) { data = alles }
+        UserDefaults.standard.set(data, forKey: storageKey)
     }
 
     @discardableResult
@@ -483,6 +496,32 @@ enum AssignmentRules {
         store.save()
     }
 
+    /// Wendet eine Regel auf vorhandene Buchungen an und liefert die Zahl der Treffer.
+    ///
+    /// Die Kategorie braucht dafür nichts, sie gilt, solange es die Regel gibt. Bis 2.5.2 schrieb
+    /// dieser Weg Einzelwerte, und die überlebten jede spätere Änderung der Regel.
+    static func anwenden(_ rule: AssignmentRule, auf txs: [TransactionsResponse.Transaction]) -> Int {
+        let treffer = matchingTransactions(rule, in: txs)
+        applyRecurring(rule, to: treffer)
+        return treffer.count
+    }
+
+    /// Für jede Änderung aus der Oberfläche. Die Kategorie-Spalte trägt noch, was die Regeln bisher
+    /// sagten, und gewänne gegen die Automatik: Eine gelöschte Regel wirkte weiter.
+    /// shortcut: Regeln mit „Rhythmus“ erreichen die Spalte nicht, die App rechnet sie live. Nachziehen, wenn `sb` oder MCP sie brauchen.
+    @discardableResult
+    static func aendern(_ tat: () -> Void) -> Task<Void, Never> {
+        tat()
+        return Task.detached {
+            do {
+                try TransactionsDatabase.refreshTransactionCategories()
+            } catch {
+                AppLogger.log("Neu einordnen: \(error.localizedDescription)", category: "Category", level: "WARN")
+            }
+            await MainActor.run { NotificationCenter.default.post(name: Eigenkategorien.aenderungsmeldung, object: nil) }
+        }
+    }
+
     private static func sorted(_ rules: [AssignmentRule]) -> [AssignmentRule] {
         rules.filter { $0.enabled }
             .sorted { $0.priority == $1.priority ? $0.createdAt < $1.createdAt : $0.priority < $1.priority }
@@ -499,11 +538,7 @@ enum AssignmentRules {
               let legacy = try? JSONDecoder().decode([LegacyCategoryRule].self, from: data),
               !legacy.isEmpty else { return }
 
-        var existing: [AssignmentRule] = {
-            guard let d = defaults.data(forKey: storageKey),
-                  let r = try? JSONDecoder().decode([AssignmentRule].self, from: d) else { return [] }
-            return r
-        }()
+        var existing = einzeln().compactMap(\.regel)
 
         for old in legacy {
             let cond = RuleCondition(field: legacyField(old.matchScope),
@@ -515,9 +550,7 @@ enum AssignmentRules {
                 createdAt: old.createdAt, updatedAt: old.updatedAt
             ))
         }
-        if let encoded = try? JSONEncoder().encode(existing) {
-            defaults.set(encoded, forKey: storageKey)
-        }
+        save(existing)
     }
 
     private static func legacyField(_ scope: String) -> RuleField {

@@ -48,10 +48,28 @@ struct RecurringPayment: Identifiable {
 }
 
 enum PaymentFrequency: String, Codable {
+    case weekly = "Wöchentlich"
+    case biweekly = "Alle zwei Wochen"
     case monthly = "Monatlich"
+    case bimonthly = "Alle zwei Monate"
     case quarterly = "Vierteljährlich"
+    case halfYearly = "Halbjährlich"
     case yearly = "Jährlich"
     case irregular = "Unregelmäßig"
+
+    /// So oft im Jahr. Unregelmäßiges zählt 0: Ohne Takt lässt sich keine Summe belegen.
+    var proJahr: Double {
+        switch self {
+        case .weekly:     return 52
+        case .biweekly:   return 26
+        case .monthly:    return 12
+        case .bimonthly:  return 6
+        case .quarterly:  return 4
+        case .halfYearly: return 2
+        case .yearly:     return 1
+        case .irregular:  return 0
+        }
+    }
 }
 
 enum PaymentCategory: String, CaseIterable {

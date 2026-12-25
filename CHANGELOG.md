@@ -22,8 +22,27 @@
 - **Mehr Platz für den Buchungstext.** Der Ungelesen-Punkt sitzt etwas weiter vom Rand und näher an der Buchung, die Zeile gewinnt gut einen Buchstaben.
 - **Neues Aufrunden-Zeichen:** ein leiser Pfeil auf eine Linie statt der Cent-Münze.
 
+### Geändert
+
+- **„Monatlicher Ziel-Puffer“ und „Ziel-Sparrate“ sind aus den Einstellungen weg.** Sie gingen in keine Rechnung ein. Der Puffer je Konto bleibt.
+- **Abruf mit YAXI-SDK 0.7.0.** Es nimmt auch die neueren Zertifikate an, mit denen sich YAXI-Server ausweisen. Die alte Version lehnt sie ab.
+
 ### Behoben
 
+- **Fehlt das Gehalt, bleibt die Rechnung beim fälligen Termin.** Bisher sprang „bis zum Geldeingang“ am Gehaltstag einen Monat weiter, auch ohne Geld. Jetzt steht dort bis zu fünf Tage „Geldeingang noch nicht da“, und einen Betrag pro Tag gibt es so lange nicht.
+- **Vorgemerktes wird nicht mehr doppelt abgezogen.** Nennt die Bank neben dem verfügbaren auch den gebuchten Stand und passt der Abstand auf den Cent, hat sie es schon abgezogen.
+- **Wöchentliche, zweiwöchentliche, zweimonatliche und halbjährliche Daueraufträge zählen mit.** Bisher standen sie mit 0 € in den Fixkosten. Gespeicherte Aufträge bekommen ihren Takt beim nächsten Abruf.
+- **Deine Kategorie gilt.** Von zwei gleichen Buchungen am selben Tag vergaß die zweite ihre Korrektur. Wer gegen eine Regel das wählte, was die Automatik sagt, bekam „Standard wiederhergestellt“, und nichts geschah. Beim Aufräumen doppelter Fassungen ging die gewählte Kategorie verloren.
+- **Regeln ändern und löschen wirkt sofort.** „Regel anwenden“ schrieb bisher jeder Buchung die Kategorie einzeln ein, sie blieb auch ohne die Regel. Was frühere Versionen so eingetragen haben, sieht aus wie eine eigene Wahl und bleibt.
+- **Eine unlesbare Regel reißt die anderen nicht mehr mit.** Kam eine aus einer neueren Version, waren alle Regeln weg, und die nächste Änderung überschrieb sie.
+- **„Override entfernen“ löscht keine Händlerregel mehr,** die für alle Buchungen gilt, sondern sagt, wo sie steht.
+- **„Gehaltseingang noch nicht erkannt“ kommt nur noch, wenn ein Gehalt fehlt:** Es kam zuletzt dreimal im Monatsabstand und ist seit mehr als drei Banktagen überfällig. Bisher sah den Hinweis jeden Monat, wer gar kein Gehalt bekommt.
+- **Weggeklickte Hinweise belegen keinen der fünf Plätze mehr.**
+- **Der Kategorie-Hinweis nennt „das 1,7-Fache des Üblichen“** statt „1,7× mehr als üblich“.
+- **Die Rückgabefrist steht nur noch an Lastschriften, für die sie gilt,** nicht mehr an Kartenzahlungen und Firmenlastschriften.
+- **Netflix zählt im MMI nicht mehr als Sparen** (in dem Namen steckt „etf“), ein Einkauf im Laden „Depot“ auch nicht. Ein Eingang ist nicht mehr nur deshalb eine Erstattung, weil er unter 5 € liegt oder die Bank ihn „Gutschrift“ nennt.
+- **Der Monatsbericht vergleicht einen laufenden Monat mit denselben Tagen des Vormonats.** Bei „Alle Konten“ zählen Überträge zwischen eigenen Konten nicht mehr mit, und der Vormonat ist immer ganz dabei.
+- **Buchungen mit dem Bankcode 888 zählen nicht mehr als Gebühr,** und der Code RINP heißt „Dauerauftrag“ statt „Eingehende Zahlung“.
 - **Die Empfängersuche zeigt zuerst, wohin du von Hand überweist.** Bisher zählte nur die Zahl der Buchungen, dadurch standen Daueraufträge und Lastschriften vorn und verdrängten eigene Überweisungen. Derselbe Empfänger in verschiedener Schreibweise ist jetzt ein Eintrag, und das Quellkonto wird nicht mehr vorgeschlagen.
 - **Pfeiltasten in der Empfängersuche** wechseln jetzt die Markierung.
 - **`sb refresh` speichert jetzt auch die Umsätze.** Bisher wurden sie geladen, aber nur beim Öffnen der Umsatzliste gespeichert. CLI, Raycast und KI-Programme zeigten deshalb alte Buchungen. Scheitert der Abruf der Umsätze, meldet `sb refresh` das jetzt.

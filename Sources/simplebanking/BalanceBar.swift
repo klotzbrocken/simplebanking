@@ -1645,6 +1645,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // (Settings → Verhalten) sofort wirkt, statt erst beim nächsten Refresh.
             self?.updateMenuBarButton()
         }
+        // Als `Task`, weil die Meldung beim Umbenennen kommt, bevor die Datenbank umgezogen ist.
+        NotificationCenter.default.addObserver(forName: Eigenkategorien.aenderungsmeldung, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.umsaetzeNeuLesen() }
+        }
         // Eigene Kategorien liegen in den Einstellungen unter „Finanzen" (Reiter 2).
         // Gesucht wird sie aber dort, wo man kategorisiert — in der Detailansicht
         // einer Buchung. Gemeldet am 11.11.2026: „Neue Kategorien können nicht
@@ -4301,8 +4305,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         buchungen: tief,
                         dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
                         zuordnung: zuordnung)
+                    let enthalten = AvailableBalance.enthalten(history, slotId: slot)
                     let offen = LeftToPayCalculator.offen(
-                        kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE)
+                        kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE, enthalten: enthalten)
                     einAusBuchungen += tief
                     sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
                     if !isUnified {
@@ -4326,7 +4331,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         )
                     }
                     total += offen.kosten
-                    totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(history, ohne: offen, bis: cycE)
+                    totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(
+                        history, ohne: offen, bis: cycE, enthalten: enthalten)
 
                     // Stand für die MCP-Werkzeuge ablegen. Hier und nirgends sonst:
                     // Alles, was sie brauchen, liegt in diesem Durchlauf schon vor, und
@@ -4385,7 +4391,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         zyklusStart: cycS, zyklusEnde: cycE,
                         liste: liste,
                         offen: LeftToPayCalculator.offen(
-                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE),
+                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE,
+                            enthalten: AvailableBalance.enthalten(history, slotId: slot)),
                         zuordnung: zuordnung)
                 }
             }
@@ -5190,8 +5197,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// (Currency-Mix wäre fachlich inkonsistent).
     private func computeFlyoutAvailableBalance(isUnified: Bool) -> Double? {
         guard !isUnified, let booked = lastBalance else { return nil }
-        guard AvailableBalance.pendingDebitSum(txVM.transactions) < -0.005 else { return nil }
-        return AvailableBalance.compute(adjustedBooked: booked, pendingTx: txVM.transactions)
+        let enthalten = AvailableBalance.enthalten(txVM.transactions, slotId: MultibankingStore.shared.activeSlot?.id)
+        guard AvailableBalance.pendingDebitSum(txVM.transactions, enthalten: enthalten) < -0.005 else { return nil }
+        return AvailableBalance.compute(adjustedBooked: booked, pendingTx: txVM.transactions, enthalten: enthalten)
     }
 
     /// Baut den Flyout-Host samt aller State-Injection. Wird vom Popover-
@@ -5939,6 +5947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 // Konto darf wieder von selbst abrufen.
                 Self.freigabeErledigt(slotId: YaxiService.activeSlotId)
                 clearCredentialRejection(slotId: slotFuerAufruf)
+                AvailableBalance.merkeLuecke(resp, slotId: YaxiService.activeSlotId)
                 // Wenn die Bank den Kontostand inkl. Dispokredit liefert (z.B. C24),
                 // ziehen wir den Dispo ab. Primärer Auslöser ist der API-Flag
                 // `creditLimitIncluded` aus der YAXI/Routex-Response; die per-Slot-Einstellung
@@ -6326,6 +6335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // unberührt.
             if let bResp = balancesResp, bResp.ok, let booked = bResp.booked {
                 clearCredentialRejection(slotId: aktuellerSlotId)
+                AvailableBalance.merkeLuecke(bResp, slotId: YaxiService.activeSlotId)
                 let slotSettings = BankSlotSettingsStore.load(slotId: YaxiService.activeSlotId)
                 let rawParsed = AmountParser.parse(booked.amount)
                 let bankReportsIncluded = (booked.creditLimitIncluded == true)
@@ -6462,28 +6472,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Transactions außerhalb der `fetchDays`-Range in der UI auftauchen.
         let pwForCategorization = pw
         let epochForCategorization = slotEpoch
-        let daysForCategorization = displayDays
-        let unifiedForCategorization = txVM.isUnifiedMode
-        let slotIdsForCategorization = MultibankingStore.shared.slots.map { $0.id }
         Task.detached {
             await AICategorizationService.runIfEnabled(masterPassword: pwForCategorization)
             guard await self.slotEpoch == epochForCategorization else { return }
-            if unifiedForCategorization {
-                if let updated = try? TransactionsDatabase.loadUnifiedTransactions(slots: slotIdsForCategorization, days: daysForCategorization), !updated.isEmpty {
-                    await MainActor.run {
-                        guard self.slotEpoch == epochForCategorization else { return }
-                        self.txVM.transactions = self.sortTransactionsNewestFirst(updated)
-                        self.refreshDashboardIfOpen()
-                    }
-                }
-            } else {
-                if let updated = try? TransactionsDatabase.loadTransactions(days: daysForCategorization), !updated.isEmpty {
-                    await MainActor.run {
-                        guard self.slotEpoch == epochForCategorization else { return }
-                        self.txVM.transactions = self.sortTransactionsNewestFirst(updated)
-                        self.refreshDashboardIfOpen()
-                    }
-                }
+            await self.umsaetzeNeuLesen()
+        }
+    }
+
+    /// Die Umsatzliste neu aus der Datenbank, ohne Bankabruf: nach allem, was die Kategorie-Spalte ändert.
+    private func umsaetzeNeuLesen() {
+        guard !demoMode else { return }
+        let epoche = slotEpoch, alleKonten = txVM.isUnifiedMode
+        let tage = BankSlotSettingsStore.load(slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy").displayDays
+        let slots = MultibankingStore.shared.slots.map(\.id)
+        Task.detached {
+            let neu = alleKonten ? try? TransactionsDatabase.loadUnifiedTransactions(slots: slots, days: tage)
+                                 : try? TransactionsDatabase.loadTransactions(days: tage)
+            guard let neu, !neu.isEmpty else { return }
+            await MainActor.run {
+                guard self.slotEpoch == epoche, self.txVM.isUnifiedMode == alleKonten else { return }
+                let seite = self.txVM.page
+                self.txVM.transactions = self.sortTransactionsNewestFirst(neu)
+                self.txVM.page = min(seite, max(0, self.txVM.totalPages - 1))
+                self.refreshDashboardIfOpen()
             }
         }
     }

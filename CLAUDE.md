@@ -91,7 +91,7 @@ Aktualität, deshalb trägt jede Antwort ihren Zeitstempel.
 BalanceBar
   └─ YaxiService.swift           ← async API wrapper (fetchBalances, fetchTransactions, sendTransfer)
        └─ YaxiTicketMaker.swift  ← ticket signing (uses Transfer-Pair for licensed transfers)
-            └─ RoutexClient (routex-client-swift SPM dep, seit 28.10.2026 auf 0.6.0)
+            └─ RoutexClient (routex-client-swift SPM dep, seit 25.12.2026 auf 0.7.0)
                  └─ YAXI Open Banking API → bank (PSD2)
 ```
 

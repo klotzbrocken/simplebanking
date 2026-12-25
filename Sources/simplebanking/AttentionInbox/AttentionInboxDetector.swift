@@ -92,21 +92,26 @@ enum AttentionInboxDetector {
     // MARK: Public Entry Point
 
     /// - recent:  Transaktionen der letzten ~60 Tage (vm.transactions)
-    /// - history: Transaktionen der letzten 90 Tage (aus DB)
+    /// - history: Transaktionen der letzten 130 Tage (aus DB). Nur das Gehalt schaut so weit, alles andere 90.
+    /// - stumm:   Weggeklickte Hinweise. Sie fallen vor jedem Kürzen heraus, sonst belegten sie die Plätze der übrigen.
     static func analyze(
         recent: [TransactionsResponse.Transaction],
-        history: [TransactionsResponse.Transaction],
-        salaryDay: Int,
-        salaryToleranceBefore: Int,
-        salaryToleranceAfter: Int
+        history tief: [TransactionsResponse.Transaction],
+        stumm: Set<String> = []
     ) -> [AttentionCard] {
         var cards: [AttentionCard] = []
+        func laut(_ hoechstens: Int, _ karten: [AttentionCard]) -> [AttentionCard] {
+            Array(karten.filter { !stumm.contains($0.snoozeKey) }.prefix(hoechstens))
+        }
 
         // Nur Ausgaben (negative Beträge) aus den letzten 14 Tagen als "aktuell"
         let cutoff14  = Calendar.current.date(byAdding: .day, value: -14, to: Date()) ?? Date()
         let cutoff7   = Calendar.current.date(byAdding: .day, value: -7,  to: Date()) ?? Date()
         let cutoff30  = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
 
+        let cutoff90  = Calendar.current.date(byAdding: .day, value: -89, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+
+        let history = tief.filter { txDate($0) >= cutoff90 }
         let recentExpenses14 = recent.filter { txDate($0) >= cutoff14 && txAmount($0) < 0 }
         let recentExpenses7  = recent.filter { txDate($0) >= cutoff7  && txAmount($0) < 0 }
         let historyExpenses  = history.filter { txAmount($0) < 0 }
@@ -116,85 +121,55 @@ enum AttentionInboxDetector {
             history.filter { txDate($0) < cutoff14 }.map { canonicalMerchant($0) }
         )
 
-        cards += detectSalaryMissing(recent: recent, salaryDay: salaryDay,
-                                     toleranceBefore: salaryToleranceBefore,
-                                     toleranceAfter: salaryToleranceAfter)
+        cards += detectSalaryMissing(history: tief)
         cards += detectDuplicates(recent: recentExpenses7)
-        cards += detectSubscriptionIncrease(history: history)
-        cards += detectUnusualExpense(recent: recentExpenses7, history: historyExpenses)
+        cards += laut(2, detectSubscriptionIncrease(history: history))
+        cards += laut(2, detectUnusualExpense(recent: recentExpenses7, history: historyExpenses))
         // Eine Buchung, zwei Karten: Telekom stand am 19.11.2026 im laufenden Programm
         // als „Neue Lastschrift" **und** als „Erster Einkauf" nebeneinander, gleicher
         // Betrag, gleicher Tag. Bei fünf Plätzen kostet das einen anderen Hinweis. Die
-        // Lastschrift ist die stärkere Aussage, sie deutet auf etwas Wiederkehrendes.
-        let lastschriftKarten = detectNewDirectDebit(recent: recentExpenses14, history: historyExpenses)
-        cards += lastschriftKarten
-        cards += detectNewMerchant(recent: recentExpenses14, knownMerchants: knownMerchants,
-                                   bereitsGemeldet: Set(lastschriftKarten.flatMap(\.merchants)))
-        cards += detectCategorySpike(recent: recent.filter { txDate($0) >= cutoff30 && txAmount($0) < 0 }, history: historyExpenses)
+        // Lastschrift ist die stärkere Aussage, sie deutet auf etwas Wiederkehrendes. Das gilt
+        // auch für eine weggeklickte: Sie soll nicht als „Erster Einkauf" zurückkommen.
+        let lastschriften = detectNewDirectDebit(recent: recentExpenses14, history: historyExpenses)
+        let gezeigt = laut(2, lastschriften)
+        cards += gezeigt
+        cards += laut(2, detectNewMerchant(
+            recent: recentExpenses14, knownMerchants: knownMerchants,
+            bereitsGemeldet: Set((gezeigt + lastschriften.filter { stumm.contains($0.snoozeKey) }).flatMap(\.merchants))))
+        cards += laut(1, detectCategorySpike(recent: recent.filter { txDate($0) >= cutoff30 && txAmount($0) < 0 }, history: historyExpenses))
         cards += detectUnknownMerchants(history: historyExpenses)
 
         // Priorisieren + auf 5 begrenzen
-        return Array(cards.sorted { $0.priority < $1.priority }.prefix(5))
+        return laut(5, cards.sorted { $0.priority < $1.priority })
     }
 
     // MARK: - Detection Algorithms
 
-    /// D: Gehalt fehlt / verspätet
-    /// - Parameter now: Current date — defaults to `Date()` in production, injectable for tests.
+    /// D: Gehalt fehlt
     ///
-    /// Asymmetrische Toleranzen: `toleranceBefore` bestimmt wie früh das Gehalt akzeptiert
-    /// wird (z.B. 28. bei nominalem 1., wenn 1. auf Sonntag fällt); `toleranceAfter` bestimmt
-    /// die Grace-Period vor dem "Gehalt fehlt"-Alarm. Nur ein gemeinsamer Wert würde entweder
-    /// früh gebuchtes Gehalt übersehen oder die Warnung zu spät feuern.
-    internal static func detectSalaryMissing(
-        recent: [TransactionsResponse.Transaction],
-        salaryDay: Int,
-        toleranceBefore: Int,
-        toleranceAfter: Int,
-        now: Date = Date()
-    ) -> [AttentionCard] {
-        guard salaryDay > 0 else { return [] }
-
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: now)
-
-        // Clamp salaryDay to month length and build the expected salary date for a given month-anchor.
-        func salaryDate(forMonthOf anchor: Date) -> Date? {
-            let days = cal.range(of: .day, in: .month, for: anchor)?.count ?? 28
-            var comps = cal.dateComponents([.year, .month], from: anchor)
-            comps.day = min(salaryDay, days)
-            return cal.date(from: comps)
-        }
-
-        // If today is before this month's salary day, the last due date was in the previous month.
-        guard let thisMonthExpected = salaryDate(forMonthOf: today) else { return [] }
-        let expectedDate: Date
-        if thisMonthExpected <= today {
-            expectedDate = thisMonthExpected
-        } else {
-            // Cross-month: salary day hasn't come yet this month → check last month
-            let firstOfThisMonth = cal.date(from: DateComponents(
-                year: cal.component(.year, from: today),
-                month: cal.component(.month, from: today), day: 1))!
-            let prevMonthAnchor = cal.date(byAdding: .month, value: -1, to: firstOfThisMonth)!
-            guard let prev = salaryDate(forMonthOf: prevMonthAnchor) else { return [] }
-            expectedDate = prev
-        }
-
-        // Only fire if today is strictly past the after-tolerance + 2 day grace period.
-        guard today > (cal.date(byAdding: .day, value: toleranceAfter + 2, to: expectedDate) ?? expectedDate)
-        else { return [] }
-
-        // Detection window nutzt die *Before*-Toleranz, damit früh gebuchtes Gehalt (z.B. 28.
-        // bei nominalem 1.) erkannt wird. Mit nur `toleranceAfter` würden solche Zahlungen
-        // aus dem Fenster fallen und die Karte fälschlich feuern.
-        // `now` wird durchgereicht, damit Tests deterministisch sind — sonst würde
-        // `detectedIncome` intern `Date()` verwenden und ein für April geschriebener
-        // Test im Mai einen anderen Monats-Anker liefern.
-        let detected = SalaryProgressCalculator.detectedIncome(
-            salaryDay: salaryDay, tolerance: toleranceBefore, transactions: recent, now: now
-        )
-        guard detected <= 0 else { return [] }
+    /// Nur wenn es zuletzt dreimal im Monatsabstand kam, und erst drei Banktage nach dem Termin. Bis 2.5.2 galt der
+    /// eingestellte Gehaltstag: Wer kein Gehalt bekommt, sah den Hinweis jeden Monat, und wer eins bekommt, fast nie,
+    /// weil das alte noch in der Liste stand.
+    /// shortcut: Zwei Gehälter im Halbmonatsabstand oder ein sehr spätes ergeben kein Muster, dann schweigt der Hinweis.
+    /// Erst nötig, wenn die App Gehälter je Arbeitgeber trennt.
+    internal static func detectSalaryMissing(history: [TransactionsResponse.Transaction], now: Date = Date()) -> [AttentionCard] {
+        let kalender = Calendar.current, heute = kalender.startOfDay(for: now)
+        let eingaenge = history.filter {
+            !$0.istVorgemerkt && txAmount($0) > 0
+                && AppDelegate.isSalaryCredit(purposeCode: $0.purposeCode,
+                                              remittance: ($0.remittanceInformation ?? []).joined(separator: " "),
+                                              additional: $0.additionalInformation)
+        }.compactMap(txDateOpt).map { kalender.startOfDay(for: $0) }.filter { $0 <= heute }.sorted()
+        // Eine Nachzahlung kurz danach gehört zum selben Gehalt.
+        let gehaelter = eingaenge.reduce(into: [Date]()) { r, d in
+            if r.last.map({ kalender.tage(von: $0, bis: d) >= 15 }) ?? true { r.append(d) }
+        }.suffix(3)
+        guard gehaelter.count == 3, let letztes = gehaelter.last,
+              zip(gehaelter, gehaelter.dropFirst()).allSatisfy({ (25...36).contains(kalender.tage(von: $0, bis: $1)) }),
+              kalender.tage(von: letztes, bis: heute) <= 62 else { return [] }
+        let erwartet = kalender.folgetermin(kalender.stichtag(Array(gehaelter)), monate: 1, nach: letztes)
+        let grenze = (0..<3).reduce(erwartet) { t, _ in AvailableBalance.banktag(nach: t) }
+        guard heute > grenze else { return [] }
 
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "de_DE")
@@ -204,8 +179,8 @@ enum AttentionInboxDetector {
             type: .salaryMissing,
             priority: 1,
             title: "Gehaltseingang noch nicht erkannt",
-            body: "Kein Gehaltseingang gefunden – erwartet um den \(fmt.string(from: expectedDate)).",
-            detail: "Heute ist der \(cal.component(.day, from: today)).",
+            body: "Kein Gehaltseingang gefunden – erwartet um den \(fmt.string(from: erwartet)).",
+            detail: "Heute ist der \(kalender.component(.day, from: heute)).",
             relatedTxId: nil,
             snoozeKey: "salary-missing"
         )]
@@ -221,7 +196,7 @@ enum AttentionInboxDetector {
             seen[key, default: []].append(tx)
         }
         var cards: [AttentionCard] = []
-        for (_, group) in seen where group.count >= 2 {
+        for (_, group) in seen.sorted(by: { $0.key < $1.key }) where group.count >= 2 {
             let tx     = group[0]
             let name   = canonicalMerchant(tx)
             let amount = abs(txAmount(tx))
@@ -274,7 +249,7 @@ enum AttentionInboxDetector {
                 snoozeKey: "sub-increase:\(kandidat.id):\(Int((stufe.neu * 100).rounded()))"
             ))
         }
-        return Array(cards.prefix(2))
+        return cards
     }
 
     /// H: Die wenigen Händler, die das Unbekannte erklären.
@@ -361,7 +336,7 @@ enum AttentionInboxDetector {
                 snoozeKey: "unusual-expense:\(name)"
             ))
         }
-        return Array(cards.prefix(2)) // max 2 pro Durchlauf
+        return cards
     }
 
     /// E: Neue SEPA-Lastschrift
@@ -399,7 +374,7 @@ enum AttentionInboxDetector {
                 merchants: [name]
             ))
         }
-        return Array(cards.prefix(2))
+        return cards
     }
 
     /// C: Neuer Händler
@@ -428,7 +403,7 @@ enum AttentionInboxDetector {
                 merchants: [name]
             ))
         }
-        return Array(cards.prefix(2))
+        return cards
     }
 
     /// G: Kategorie-Spike (aktueller Monat vs. Vormonatsdurchschnitt)
@@ -473,12 +448,12 @@ enum AttentionInboxDetector {
             let avg = pastAmounts.reduce(0, +) / Double(pastAmounts.count)
             guard avg > 20, currentTotal > avg * 1.6 else { continue }
             let ratio = currentTotal / avg
-            let factor = Int((ratio * 10).rounded()) // z.B. 17 → "1,7×"
+            let factor = Int((ratio * 10).rounded()) // z.B. 17 → das 1,7-Fache
             let card = AttentionCard(
                 type: .categorySpike,
                 priority: 3,
                 title: "\(cat) diesen Monat deutlich höher",
-                body: "Du hast bisher \(formatAmount(currentTotal)) ausgegeben – etwa \(factor / 10),\(factor % 10)× mehr als üblich.",
+                body: "Du hast bisher \(formatAmount(currentTotal)) ausgegeben, etwa das \(factor / 10),\(factor % 10)-Fache des Üblichen.",
                 detail: "Ø \(formatAmount(avg)) / Monat",
                 relatedTxId: nil,
                 snoozeKey: "cat-spike:\(cat)"
@@ -486,7 +461,7 @@ enum AttentionInboxDetector {
             cards.append((card, ratio))
         }
         // Stärkster Spike zuerst
-        return cards.sorted { $0.ratio > $1.ratio }.prefix(1).map(\.card)
+        return cards.sorted { $0.ratio > $1.ratio }.map(\.card)
     }
 
     // MARK: - Helpers

@@ -34,7 +34,7 @@ enum Bankgebuehren {
     /// sagt damit selbst, dass es eine Gebühr ist. Das ist die belastbarste Auskunft, die
     /// es hier gibt; im echten Bestand steht `SWIFT:CHG;GVC:809`.
     static let swiftGebuehr = "CHG"
-    static let germanGebuehrenGVCs: Set<String> = ["808", "809", "810", "888"]
+    static let germanGebuehrenGVCs: Set<String> = ["808", "809", "810"]
 
     static func istGebuehrLautCode(_ code: String?) -> Bool {
         guard let code, !code.isEmpty else { return false }

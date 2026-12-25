@@ -32,7 +32,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "6.0.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.0.0"),
-        .package(url: "https://github.com/yaxitech/routex-client-swift", from: "0.6.0"),
+        .package(url: "https://github.com/yaxitech/routex-client-swift", from: "0.7.0"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0"),
         // SQLite mit SQLCipher als C-Quellen (MIT). Nur `simplebanking-mmimport`
         // hängt daran — NIE die App, das Testziel oder die CLI, sonst liegen zwei

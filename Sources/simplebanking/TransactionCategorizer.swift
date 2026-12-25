@@ -291,7 +291,8 @@ enum TransactionCategorizer {
     /// globalen Live-Cache. `nil` → bisheriges Verhalten (globaler `liveCadence`).
     static func category(for transaction: TransactionsResponse.Transaction,
                          cadenceMap: [String: PaymentFrequency]? = nil) -> TransactionCategory {
-        let txID = TransactionRecord.fingerprint(for: transaction)
+        // Derselbe Schlüssel wie beim Speichern: Zwei gleiche Buchungen liegen unter `fp` und `fp#2`.
+        let txID = transaction.anreicherungsSchluessel
         // transaction.slotId ist von DB-load gesetzt (unified-mode), sonst nil
         // → fallback auf activeSlotId. Beide gibt slot-korrekten Override-Lookup —
         // sonst leakt activeSlot-Override auf identische Tx in anderen Slots.
@@ -314,6 +315,22 @@ enum TransactionCategorizer {
         }
 
         return autoCategory(for: transaction)
+    }
+
+    /// Die Wahl im Umsatzdetail. Gespeichert wird sie nur, wenn ohne sie etwas anderes gälte.
+    static func waehle(_ category: TransactionCategory, fuer transaction: TransactionsResponse.Transaction) {
+        let txID = transaction.anreicherungsSchluessel
+        let slotId = transaction.slotId ?? TransactionsDatabase.activeSlotId
+        if category == ohneWahl(transaction) {
+            removeOverride(txID: txID, slotId: slotId)
+        } else {
+            saveOverride(txID: txID, slotId: slotId, category: category)
+        }
+    }
+
+    /// Was ohne eigene Wahl gälte: die Regeln, sonst die Automatik.
+    static func ohneWahl(_ transaction: TransactionsResponse.Transaction) -> TransactionCategory {
+        AssignmentRules.firstCategory(for: transaction) ?? autoCategory(for: transaction)
     }
 
     static func autoCategory(for transaction: TransactionsResponse.Transaction) -> TransactionCategory {

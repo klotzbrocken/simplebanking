@@ -9,14 +9,17 @@ import SwiftUI
 /// zum Rest der App definiert ist (Salary-Day + Toleranz).
 struct BalanceSubMetrics: Equatable {
     let availableAmount: Double   // Saldo − leftToPay (kann negativ sein)
-    let daysUntilSalary: Int      // Tage bis Gehaltseingang (≥ 1 außer im .unknown-State)
-    let dailyBudget: Double       // availableAmount / daysUntilSalary, abgerundet
+    let daysUntilSalary: Int      // Tage bis Gehaltseingang, 0 = fällig und noch nicht da
+    let dailyBudget: Double       // availableAmount / daysUntilSalary, abgerundet, 0 bei überfälligem Gehalt
     let salaryDayOfMonth: Int     // Tag-des-Monats des nächsten Gehaltseingangs
     let cycleEnd: Date            // konkretes Datum des Cycle-Ends, fürs Compact-Format im Flyout
     let state: State
 
+    /// Das Gehalt ist fällig und noch nicht da.
+    var wartet: Bool { state != .unknown && daysUntilSalary == 0 }
+
     enum State: Equatable {
-        case normal         // availableAmount >= 0, days > 0
+        case normal         // availableAmount >= 0
         case overdrawn      // availableAmount < 0
         case unknown        // balance ODER leftToPay fehlen → Fallback auf Classic-Subtitle
     }
@@ -55,11 +58,8 @@ struct BalanceSubMetrics: Equatable {
             toleranceAfter: toleranceAfter,
             today: today)
         let cal = Calendar.current
-        let daysRaw = cal.dateComponents(
-            [.day],
-            from: cal.startOfDay(for: today),
-            to: cal.startOfDay(for: cycleEnd)
-        ).day ?? 0
+        // Ein überfälliges Gehalt liegt in der Vergangenheit (`Faelligkeit.gehalt`).
+        let tage = max(cal.tage(von: today, bis: cycleEnd), 0)
 
         // Der angezeigte Tag ist immer der NOMINALE Gehaltstag, nicht das cycleEnd-Datum.
         // cycleEnd hat `+toleranceAfter` schon eingerechnet — würden wir das Day-Component
@@ -67,21 +67,14 @@ struct BalanceSubMetrics: Equatable {
         // in der Anzeige. Der User hat „15." eingestellt, „15." soll er sehen.
         let salaryDom = salaryDay
 
-        // `LeftToPayCalculator.cycleEnd()` liefert per Kontrakt einen Tag strikt nach heute.
-        // Defensiv: falls das je anders sein sollte, Fallback auf .unknown statt divide-by-zero.
-        guard daysRaw > 0 else {
-            return BalanceSubMetrics(availableAmount: available, daysUntilSalary: daysRaw,
-                                     dailyBudget: 0, salaryDayOfMonth: salaryDom,
-                                     cycleEnd: cycleEnd, state: .unknown)
-        }
         if available < 0 {
-            return BalanceSubMetrics(availableAmount: available, daysUntilSalary: daysRaw,
+            return BalanceSubMetrics(availableAmount: available, daysUntilSalary: tage,
                                      dailyBudget: 0, salaryDayOfMonth: salaryDom,
                                      cycleEnd: cycleEnd, state: .overdrawn)
         }
 
-        let daily = Faelligkeit.proTag(available, daysRaw)
-        return BalanceSubMetrics(availableAmount: available, daysUntilSalary: daysRaw,
+        let daily = Faelligkeit.proTag(available, tage)
+        return BalanceSubMetrics(availableAmount: available, daysUntilSalary: tage,
                                  dailyBudget: daily, salaryDayOfMonth: salaryDom,
                                  cycleEnd: cycleEnd, state: .normal)
     }
@@ -93,6 +86,7 @@ struct BalanceSubMetricsLabel: View {
     let metrics: BalanceSubMetrics
     /// `true` = nur die Tages-Budget-Zeile („€ Z/Tag verfügbar") zeigen, ohne „bis zum X.".
     /// Overdrawn-Warnung bleibt unverändert (kritisch), `.unknown` rendert nichts.
+    /// Fehlt das Gehalt noch, gibt es keinen Betrag pro Tag, dann steht hier der ganze.
     var dayOnly: Bool = false
     /// `true` = Kompakt-Format für schmale Container (z.B. 348-px-Flyout): „1.234 € bis 15.05."
     /// statt „1.234 € bis zum 15. verfügbar". Der breite Transactions-Panel nutzt weiter das
@@ -127,6 +121,8 @@ struct BalanceSubMetricsLabel: View {
     }
 
     private func shortCycleEnd() -> String {
+        // Am 26. „bis 25.11." zu lesen hieße, der Termin sei verpasst.
+        if metrics.wartet { return L10n.t("Geldeingang", "income") }
         // Konsistent mit `L10n.t`: respektiert User-Override in den Settings (`appLanguage`)
         // statt nur `Locale.current.language` zu lesen — sonst zeigt der Flyout das US-Format
         // „05/15", obwohl die App-Strings auf DE stehen.
@@ -138,13 +134,13 @@ struct BalanceSubMetricsLabel: View {
     /// (Gehalt kam → neuer Zyklus → Folgemonat greift), wird der Monat numerisch
     /// ergänzt: „X € bis 15.08. verfügbar". Der ausgeschriebene Monatsname wurde
     /// im Panel abgeschnitten („…verfü…") — das Kurzdatum passt immer.
-    private func untilText() -> String {
+    func untilText() -> String {
         let cal = Calendar.current
         let amount = euro(metrics.availableAmount)
         let day = cal.component(.day, from: metrics.cycleEnd)
         let isDE = AppLanguage.resolved() == .de
         let sameMonth = cal.isDate(metrics.cycleEnd, equalTo: Date(), toGranularity: .month)
-        if sameMonth {
+        if sameMonth, !metrics.wartet {
             return isDE ? "\(amount) bis zum \(day). verfügbar"
                         : "\(amount) until \(day). available"
         }
@@ -153,7 +149,17 @@ struct BalanceSubMetricsLabel: View {
                     : "\(amount) until \(short) available"
     }
 
-    private func overdrawnText() -> String {
+    func normalText() -> String {
+        if dayOnly, !metrics.wartet {
+            let amount = euro(metrics.dailyBudget.rounded(.down))
+            return L10n.t("\(amount)/Tag verfügbar", "\(amount)/day available")
+        }
+        guard compact else { return untilText() }
+        let amount = euro(metrics.availableAmount)
+        return L10n.t("\(amount) bis \(shortCycleEnd())", "\(amount) until \(shortCycleEnd())")
+    }
+
+    func overdrawnText() -> String {
         // Kurzdatum mit Monat: beim überzogenen Konto liegt der Gehaltstag praktisch
         // immer im Folgemonat — „bis 1." wäre mehrdeutig, „01.08." ist eindeutig UND kurz.
         let amount = euro(-metrics.availableAmount)
@@ -191,33 +197,12 @@ struct BalanceSubMetricsLabel: View {
             .lineLimit(1)
 
         case .normal:
-            if dayOnly {
-                Text(L10n.t(
-                    "\(euro(metrics.dailyBudget.rounded(.down)))/Tag verfügbar",
-                    "\(euro(metrics.dailyBudget.rounded(.down)))/day available"
-                ))
-                .font(normalFont)
-                .textCase(textCase)
-                .foregroundColor(normalColor)
-                .lineLimit(1)
-            } else if compact {
-                Text(L10n.t(
-                    "\(euro(metrics.availableAmount)) bis \(shortCycleEnd())",
-                    "\(euro(metrics.availableAmount)) until \(shortCycleEnd())"
-                ))
+            Text(normalText())
                 .font(normalFont)
                 .textCase(textCase)
                 .foregroundColor(normalColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            } else {
-                Text(untilText())
-                    .font(normalFont)
-                    .textCase(textCase)
-                    .foregroundColor(normalColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
 
         case .unknown:
             EmptyView()

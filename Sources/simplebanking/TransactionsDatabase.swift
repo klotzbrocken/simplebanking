@@ -1612,7 +1612,7 @@ enum TransactionsDatabase {
     ///
     /// Gleiche echte Bankreferenz, gleicher Betrag, gleiches Buchungs- und Valutadatum
     /// heißt: dieselbe Buchung. Die Fassung, die die Bank gerade liefert, bleibt. Die
-    /// andere geht, außer sie trägt Notiz, Beleg oder Markierung. Zwei Buchungen aus
+    /// andere geht, außer sie trägt Notiz, Beleg, Markierung oder eine eigene Zuordnung. Zwei Buchungen aus
     /// **demselben** Abruf bleiben beide, egal wie ähnlich: Was die Bank jetzt liefert,
     /// ist nie überholt.
     ///
@@ -1633,7 +1633,9 @@ enum TransactionsDatabase {
                    AND COALESCE(user_note, '') = '' AND COALESCE(attachment_count, 0) = 0
                    AND COALESCE(is_flagged, 0) = 0 AND own_name IS NULL
                 """, arguments: [record.datum, slotId, record.buchungsdatum, record.betrag, ref])
-            for txID in kandidaten where !imAbruf.contains(txID) {
+            for txID in kandidaten where !imAbruf.contains(txID)
+                && !TransactionCategorizer.hasOverride(txID: txID, slotId: slotId)
+                && !MerchantResolver.hasOverride(txID: txID, slotId: slotId) {
                 try db.execute(sql: "DELETE FROM transactions WHERE slot_id = ? AND tx_id = ?",
                                arguments: [slotId, txID])
                 AppLogger.log("Überholte Fassung einer Buchung entfernt (gleiche Bankreferenz)",

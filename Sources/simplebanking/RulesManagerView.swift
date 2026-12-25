@@ -98,7 +98,7 @@ struct RulesManagerView: View {
                     onBack: { withAnimation(.easeOut(duration: 0.22)) { showAssistant = false } },
                     onSave: { rule, scope in
                         if let rule {
-                            AssignmentRules.add(rule)
+                            AssignmentRules.aendern { AssignmentRules.add(rule) }
                             if let scope { apply(rule, scope: scope) }
                         }
                         reload()
@@ -170,7 +170,7 @@ struct RulesManagerView: View {
         return HStack(alignment: .top, spacing: 12) {
             Toggle("", isOn: Binding(
                 get: { rule.enabled },
-                set: { v in var r = rule; r.enabled = v; AssignmentRules.update(r); reload() }
+                set: { v in var r = rule; r.enabled = v; AssignmentRules.aendern { AssignmentRules.update(r) }; reload() }
             ))
             .labelsHidden().toggleStyle(.switch).controlSize(.mini)
 
@@ -191,8 +191,9 @@ struct RulesManagerView: View {
                 }
             } label: { Image(systemName: "arrow.triangle.2.circlepath").foregroundColor(.secondary) }
             .menuStyle(.borderlessButton).fixedSize().help("Auf bestehende Buchungen anwenden")
+            .disabled(!rule.enabled)
 
-            Button(role: .destructive) { AssignmentRules.remove(id: rule.id); reload() } label: {
+            Button(role: .destructive) { AssignmentRules.aendern { AssignmentRules.remove(id: rule.id) }; reload() } label: {
                 Image(systemName: "trash").foregroundColor(.secondary)
             }
             .buttonStyle(.plain)
@@ -294,24 +295,8 @@ struct RulesManagerView: View {
     }
 
     private func apply(_ rule: AssignmentRule, scope: String) {
-        let txs = transactions(forScope: scope)
-        let map = AssignmentRules.cadenceMap(for: txs)
-        var count = 0
-        if let cat = rule.setCategory {
-            for tx in txs where rule.matches(tx, cadence: AssignmentRules.cadence(for: tx, map: map)) {
-                let fp = TransactionRecord.fingerprint(for: tx)
-                let slot = tx.slotId ?? TransactionsDatabase.activeSlotId
-                TransactionCategorizer.saveOverride(txID: fp, slotId: slot, category: cat)
-                try? TransactionsDatabase.updateKategorie(txID: fp, slotId: slot, kategorie: cat.displayName)
-                count += 1
-            }
-        }
-        if rule.recurring != nil {
-            let matched = AssignmentRules.matchingTransactions(rule, in: txs, cadenceMap: map)
-            AssignmentRules.applyRecurring(rule, to: matched)
-            count = max(count, matched.count)
-        }
-        applyStatus = "Auf \(count) Buchung(en) angewendet."
+        let anzahl = AssignmentRules.anwenden(rule, auf: transactions(forScope: scope))
+        applyStatus = "Auf \(anzahl) Buchung(en) angewendet."
         reload()
     }
 

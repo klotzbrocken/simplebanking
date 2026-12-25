@@ -7,9 +7,8 @@ import Foundation
 // erst, wenn die Frist vorbei ist.
 //
 // **Die Auskunft ist bewusst weich formuliert** („Ggfs. rückholbar …"). Für die
-// Firmenlastschrift zwischen Unternehmen gilt das Recht nämlich *nicht*, und ob eine
-// Belastung Basis- oder Firmenlastschrift ist, sagt der Buchungscode nicht immer eindeutig.
-// Ein „ggfs." trägt diese Unsicherheit; eine harte Zusage täte es nicht.
+// Firmenlastschrift zwischen Unternehmen gilt das Recht nämlich *nicht*, und nicht jede
+// Bank kennzeichnet sie. Ein „ggfs." trägt diese Unsicherheit; eine harte Zusage täte es nicht.
 //
 // Reine Funktionen, ohne Datum aus der Umgebung — `heute` wird übergeben, damit die
 // Grenzfälle prüfbar sind.
@@ -32,36 +31,37 @@ enum Rueckholfrist {
     // MARK: - Ist es überhaupt eine Lastschrift?
 
     /// ISO-20022: `RDDT` ist die Familie der eingezogenen Lastschriften, darunter liegen
-    /// `ESDD` (Basis), `BBDD` (Firmen), `PMDD`, `URDD`.
+    /// `ESDD` (Basis), `PMDD`, `URDD` und `BBDD`. Letztere ist die Firmenlastschrift, ohne Frist.
     static let isoLastschriftFamilie = "RDDT"
-    static let isoLastschriftUnterfamilien: Set<String> = ["ESDD", "BBDD", "PMDD", "URDD", "UPDD"]
+    static let isoLastschriftUnterfamilien: Set<String> = ["ESDD", "PMDD", "URDD", "UPDD"]
+    static let isoFirmenlastschrift = "BBDD"
 
     /// SWIFT-Transaktionsart. **Das ist der Code, den die Banken hier tatsächlich
     /// liefern:** In den Beständen dieser Installation steht durchweg
     /// `SWIFT:DDT;GVC:105` oder `SWIFT:DDT;GVC:106`, nie ein `ISO:`-Pfad. Wer nur nach
     /// ISO sucht, findet keine einzige Lastschrift.
+    ///
+    /// `DDT` steht auch an Kartenzahlungen (106) und Firmenlastschriften (104). Beide lassen
+    /// sich nicht zurückgeben, darum entscheidet der deutsche Code, sobald einer dabei ist.
     static let swiftLastschrift = "DDT"
 
-    /// Deutsche Geschäftsvorfallcodes: 005 allgemein, 105 und 106 Lastschrift,
-    /// 107 Firmenlastschrift, 171 Lastschrift.
-    static let germanLastschriftGVCs: Set<String> = ["5", "05", "005", "105", "106", "107", "171"]
+    /// Deutsche Geschäftsvorfallcodes mit acht Wochen Frist: 005 und 105 Basislastschrift,
+    /// 107 Lastschrift an der Kasse, 171 Lastschrift.
+    static let germanLastschriftGVCs: Set<String> = ["5", "05", "005", "105", "107", "171"]
 
     static func istLastschrift(code: String?) -> Bool {
-        guard let code, !code.isEmpty else { return false }
-        for teil in code.uppercased().split(separator: ";") {
+        let teile = (code ?? "").uppercased().split(separator: ";")
+        if let gvc = teile.first(where: { $0.hasPrefix("GVC:") }) {
+            return germanLastschriftGVCs.contains(String(gvc.dropFirst(4)))
+        }
+        return teile.contains { teil in
             if teil.hasPrefix("ISO:") {
                 let stufen = teil.split(separator: "/").map(String.init)
-                if stufen.contains(isoLastschriftFamilie) { return true }
-                if let letzte = stufen.last, isoLastschriftUnterfamilien.contains(letzte) { return true }
+                guard let letzte = stufen.last, letzte != isoFirmenlastschrift else { return false }
+                return stufen.contains(isoLastschriftFamilie) || isoLastschriftUnterfamilien.contains(letzte)
             }
-            if teil.hasPrefix("SWIFT:"), String(teil.dropFirst(6)) == swiftLastschrift {
-                return true
-            }
-            if teil.hasPrefix("GVC:"), germanLastschriftGVCs.contains(String(teil.dropFirst(4))) {
-                return true
-            }
+            return teil.hasPrefix("SWIFT:") && String(teil.dropFirst(6)) == swiftLastschrift
         }
-        return false
     }
 
     /// Die Frist einer Buchung — oder `nil`.

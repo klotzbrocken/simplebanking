@@ -88,6 +88,8 @@ struct TransactionDetailView: View {
     @State private var isApplyingMerchantChange: Bool = false
     @State private var selectedCategory: TransactionCategory = .sonstiges
     @State private var hasCategoryOverride: Bool = false
+    /// Was gerade gilt. `transaction` hält noch den Stand vor dem Öffnen.
+    @State private var geltendeKategorie: TransactionCategory?
     @State private var isApplyingCategoryChange: Bool = false
     @State private var categoryEditStatus: String = ""
     @State private var categorySelectionReady: Bool = false
@@ -270,6 +272,7 @@ struct TransactionDetailView: View {
     private func initializeCategorySelectionIfNeeded() {
         guard !categorySelectionReady else { return }
         selectedCategory = TransactionCategorizer.category(for: transaction)
+        geltendeKategorie = selectedCategory
         hasCategoryOverride = TransactionCategorizer.hasOverride(txID: txFingerprint, slotId: txSlotId)
         recurringMark = Self.markierung(RecurringAssignments.current().assignment(for: recurringKey))
         categorySelectionReady = true
@@ -291,22 +294,18 @@ struct TransactionDetailView: View {
         // Der stille Teil war der schlimmere: Jede angesehene Buchung bekam eine
         // **manuell gesetzte** Kategorie, die keine automatische Verbesserung mehr
         // überschreibt. Ansehen ist keine Entscheidung.
-        guard newCategory != TransactionCategorizer.category(for: transaction) else { return }
+        guard newCategory != geltendeKategorie else { return }
+        geltendeKategorie = newCategory
 
-        let autoCategory = TransactionCategorizer.autoCategory(for: transaction)
         let txID = txFingerprint
         let capturedSlotId = txSlotId
+        var buchung = transaction
+        buchung.slotId = capturedSlotId
         isApplyingCategoryChange = true
         categoryEditStatus = "Kategorie wird aktualisiert..."
 
-        Task.detached {
-            // Slot-scoped override (Composite-Key seit v19) — sonst leakt der
-            // Override auf identische Tx in anderen Slots.
-            if newCategory == autoCategory {
-                _ = TransactionCategorizer.removeOverride(txID: txID, slotId: capturedSlotId)
-            } else {
-                TransactionCategorizer.saveOverride(txID: txID, slotId: capturedSlotId, category: newCategory)
-            }
+        Task.detached { [buchung] in
+            TransactionCategorizer.waehle(newCategory, fuer: buchung)
 
             do {
                 // Update only this transaction's category row instead of rebuilding all.
@@ -332,11 +331,12 @@ struct TransactionDetailView: View {
             categoryEditStatus = "Für diese Buchung ist kein Kategorie-Override vorhanden."
             return
         }
-        let autoCategory = TransactionCategorizer.autoCategory(for: transaction)
-        if selectedCategory == autoCategory {
-            applyCategorySelection(autoCategory)
+        let standard = TransactionCategorizer.ohneWahl(transaction)
+        geltendeKategorie = nil
+        if selectedCategory == standard {
+            applyCategorySelection(standard)
         } else {
-            selectedCategory = autoCategory
+            selectedCategory = standard
         }
     }
 
@@ -425,7 +425,9 @@ struct TransactionDetailView: View {
             }
         }()
         let cond = RuleCondition(field: field, op: .contains, value: pattern)
-        AssignmentRules.add(AssignmentRules.make(conditions: [cond], setCategory: selectedCategory, recurring: nil))
+        AssignmentRules.aendern {
+            AssignmentRules.add(AssignmentRules.make(conditions: [cond], setCategory: selectedCategory, recurring: nil))
+        }
         ruleStatus = "Regel: \(pattern) → \(selectedCategory.displayName)"
     }
 
@@ -467,12 +469,9 @@ struct TransactionDetailView: View {
             return
         }
 
-        if let matchingRule = MerchantResolver.firstMatchingRule(transaction), MerchantResolver.removeRule(id: matchingRule.id) {
-            applyMerchantChange(successMessage: "Kein Einzel-Override gefunden, aber passende Regel wurde entfernt.")
-            return
-        }
-
-        merchantEditStatus = "Für diese Buchung ist kein Override gespeichert."
+        merchantEditStatus = MerchantResolver.firstMatchingRule(transaction) == nil
+            ? "Für diese Buchung ist kein Override gespeichert."
+            : "Der Name kommt aus einer Händler-Regel für alle Buchungen. Du findest sie unter „Regeln verwalten“."
     }
     
     private func saveNote() {
@@ -557,11 +556,11 @@ struct TransactionDetailView: View {
         return handled
     }
 
-    private func formatPurposeCode(_ code: String?) -> String {
+    nonisolated static func formatPurposeCode(_ code: String?) -> String {
         guard let code = code else { return "–" }
         // Common PSD2 purpose codes
         let codes: [String: String] = [
-            "RINP": "Eingehende Zahlung",
+            "RINP": "Dauerauftrag",
             "SALA": "Gehalt",
             "PENS": "Rente",
             "SSBE": "Sozialleistung",
@@ -739,7 +738,7 @@ struct TransactionDetailView: View {
 
                         if let purposeCode = transaction.purposeCode,
                            !purposeCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("Bankcode: \(formatPurposeCode(purposeCode))")
+                            Text("Bankcode: \(Self.formatPurposeCode(purposeCode))")
                                 .font(.system(size: 10))
                                 .foregroundColor(.secondary)
                         }

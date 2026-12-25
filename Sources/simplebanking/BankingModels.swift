@@ -33,6 +33,8 @@ struct BalancesResponse: Codable, Sendable {
 
     let ok: Bool
     let booked: Balance?
+    /// Der gebuchte Stand, wenn die App den verfügbaren zeigt.
+    var gebucht: Balance? = nil
     let expected: Balance?
     let session: String?
     let connectionData: String?

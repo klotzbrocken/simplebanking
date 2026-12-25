@@ -190,7 +190,9 @@ enum Glatt {
         var u = unterwegs(slotId: slot.id)
         if let x = u, istErledigt(x, buchungen: buchungen) { merke(nil, slotId: slot.id); u = nil }
         let wirksam = saldo.map { $0 - Double(u?.cents ?? 0) / 100 }
-        let verfuegbar = wirksam.map { AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen) }
+        let verfuegbar = wirksam.map {
+            AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen, enthalten: AvailableBalance.enthalten(buchungen, slotId: slot.id))
+        }
         let bisGehalt: Double? = { guard let w = wirksam, let n = nochOffen else { return nil }; return w - n }()
         return angebot(saldo: wirksam, schrittCents: s,
                        sparIban: BankSlotSettingsStore.load(slotId: slot.id).savingsAccountIban,
@@ -204,7 +206,9 @@ enum Glatt {
         guard let slot, let s = schritt(slot: slot), unterwegs(slotId: slot.id) == nil,
               let iban = BankSlotSettingsStore.load(slotId: slot.id).savingsAccountIban,
               (try? TransferRequest.validateIban(iban)) != nil else { return nil }
-        let verfuegbar = saldo.map { AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen) }
+        let verfuegbar = saldo.map {
+            AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen, enthalten: AvailableBalance.enthalten(buchungen, slotId: slot.id))
+        }
         let bisGehalt: Double? = { guard let w = saldo, let n = nochOffen else { return nil }; return w - n }()
         return zahltag(saldo: saldo, schrittCents: s, verfuegbar: verfuegbar, bisGehalt: bisGehalt,
                        gehaltEingang: AppDelegate.mostRecentSalaryArrival(in: buchungen, today: heute),

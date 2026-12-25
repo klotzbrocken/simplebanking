@@ -81,10 +81,11 @@ struct BalanceSubtitleSwitch: View {
     ///
     /// 2 (Tagesbudget) nicht bei überzogenem Konto: Ein Tagesbudget gibt es dann nicht,
     /// und das Etikett wiederholte die Zeile von 1 wörtlich („100 € überzogen bis 15.12.").
-    /// Gemeldet am 20.11.2026 als „2x überzogen".
+    /// Gemeldet am 20.11.2026 als „2x überzogen". Auch nicht, solange ein fälliges Gehalt
+    /// fehlt: Der Betrag je Tag wäre derselbe wie in 1.
     private func hatInhalt(_ stil: Int) -> Bool {
         switch stil {
-        case 2: return metriken.state != .overdrawn
+        case 2: return metriken.state != .overdrawn && !metriken.wartet
         case 3: return bankgebuehr != nil
         case 4: return verfuegbar != nil
         default: return true

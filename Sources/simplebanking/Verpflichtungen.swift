@@ -46,6 +46,8 @@ enum Verpflichtungen {
         var vonDerBank: [SubscriptionCandidate] = []
         for auftrag in dauerauftraege where laeuftNoch(auftrag, jetzt: jetzt) {
             let zwillinge = uebrig.filter { auftrag.passtZu(kandidat: $0) }
+            // Nennt die Bank kein Datum, weiß der erkannte Vertrag mehr.
+            if !auftrag.terminBekannt, !zwillinge.isEmpty { continue }
             uebrig.removeAll { auftrag.passtZu(kandidat: $0) }
             // Der Bankeintrag trägt eine eigene Kennung. Ohne diese Zeile käme ein ausgeblendeter
             // Vertrag über seinen Dauerauftrag zurück, seit dem Wochenabruf sogar von selbst.
@@ -123,13 +125,7 @@ enum Verpflichtungen {
     /// Mittelwert ergaben die Zeilen zusammen nicht die Summe darüber. Unregelmäßiges
     /// zählt 0: Ohne Takt gibt es keine Monatsrücklage, die sich belegen ließe.
     static func monatsbetrag(_ posten: SubscriptionCandidate) -> Double {
-        let betrag = abs(posten.lastAmount)
-        switch posten.cadence {
-        case .monthly:   return betrag
-        case .quarterly: return betrag / 3
-        case .yearly:    return betrag / 12
-        case .irregular: return 0
-        }
+        abs(posten.lastAmount) * (posten.cadence.proJahr / 12)
     }
 
     /// Ein Posten als `RecurringPayment`, für Statistik und Kalenderprojektion.

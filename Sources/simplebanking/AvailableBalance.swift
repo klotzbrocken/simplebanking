@@ -20,9 +20,39 @@ enum AvailableBalance {
     /// ≤ `adjustedBooked`. Returns `adjustedBooked` unchanged when there are no pending debits.
     static func compute(
         adjustedBooked: Double,
-        pendingTx: [TransactionsResponse.Transaction]
+        pendingTx: [TransactionsResponse.Transaction],
+        enthalten: Bool = false
     ) -> Double {
-        adjustedBooked + pendingDebitSum(pendingTx)
+        adjustedBooked + pendingDebitSum(pendingTx, enthalten: enthalten)
+    }
+
+    // MARK: - Schon abgezogen?
+
+    /// Steckt das Vorgemerkte schon im gezeigten Stand? Das ist belegt, wenn die Bank den gebuchten Stand daneben nennt
+    /// und beide auf den Cent um das Vorgemerkte auseinanderliegen. Manche Banken rechnen auch vorgemerkte Eingänge
+    /// schon ein. Alles andere beweist nichts, dann wird vorsichtshalber abgezogen. Dieselbe Regel wie auf dem iPhone.
+    static func enthalten(_ buchungen: [TransactionsResponse.Transaction], luecke: Int?, stand: Date = Date()) -> Bool {
+        guard let luecke, luecke != 0 else { return false }
+        func summe(_ t: [TransactionsResponse.Transaction]) -> Int { t.reduce(0) { $0 + Glatt.cents($1.parsedAmount) } }
+        let vorgemerkt = buchungen.filter(\.istVorgemerkt)
+        let ab = summe(vorgemerkt.filter { $0.parsedAmount < 0 && gehtBaldAb($0, stand: stand) })
+        return luecke == -ab || luecke == -(ab + summe(vorgemerkt.filter { $0.parsedAmount > 0 }))
+    }
+
+    static func enthalten(_ buchungen: [TransactionsResponse.Transaction], slotId: String?) -> Bool {
+        slotId.map { enthalten(buchungen, luecke: luecke(slotId: $0)) } ?? false
+    }
+
+    private static func lueckeSchluessel(_ slotId: String) -> String { "simplebanking.saldoLuecke.\(slotId)" }
+
+    /// Merkt sich zum letzten Abruf, wie viele Cent zwischen dem gebuchten und dem gezeigten Stand liegen.
+    static func merkeLuecke(_ antwort: BalancesResponse, slotId: String) {
+        let cent = antwort.gebucht.flatMap { g in antwort.booked.map { Glatt.cents(AmountParser.parse(g.amount)) - Glatt.cents(AmountParser.parse($0.amount)) } }
+        UserDefaults.standard.set(cent, forKey: lueckeSchluessel(slotId))
+    }
+
+    static func luecke(slotId: String) -> Int? {
+        UserDefaults.standard.object(forKey: lueckeSchluessel(slotId)) as? Int
     }
 
     /// Σ of all pending debit amounts (negative). `0` when there are none — callers use this to
@@ -30,17 +60,23 @@ enum AvailableBalance {
     ///
     /// Eine Terminüberweisung meldet die ING schon Wochen vorher als Vormerkung. Bis zum nächsten Banktag vor
     /// ihrer Fälligkeit ist das Geld noch da; sie zählt erst, wenn sie vor `ende` fällig ist. Wie auf dem iPhone.
+    ///
+    /// `enthalten`: Was bald abgeht, hat die Bank vom gezeigten Stand schon abgezogen.
     static func pendingDebitSum(_ pendingTx: [TransactionsResponse.Transaction],
-                                stand: Date = Date(), bis ende: Date? = nil) -> Double {
-        let abDann = tag(Self.banktag(nach: stand, plus: 1))
-        let grenze = ende.map(tag) ?? abDann
-        return pendingTx
-            .filter { $0.status == "pending" && $0.parsedAmount < 0 }
-            .filter { t in
-                let termin = [t.valueDate, t.bookingDate].compactMap { $0.map { String($0.prefix(10)) } }.max() ?? ""
-                return termin < abDann || termin < grenze
-            }
+                                stand: Date = Date(), bis ende: Date? = nil, enthalten: Bool = false) -> Double {
+        pendingTx
+            .filter { $0.istVorgemerkt && $0.parsedAmount < 0 }
+            .filter { t in gehtBaldAb(t, stand: stand) ? !enthalten : ende.map { termin(t) < tag($0) } ?? false }
             .reduce(0.0) { $0 + $1.parsedAmount }
+    }
+
+    /// Geht sie bis zum nächsten Banktag ab?
+    static func gehtBaldAb(_ t: TransactionsResponse.Transaction, stand: Date) -> Bool {
+        termin(t) < tag(banktag(nach: stand, plus: 1))
+    }
+
+    private static func termin(_ t: TransactionsResponse.Transaction) -> String {
+        [t.valueDate, t.bookingDate].compactMap { $0.map { String($0.prefix(10)) } }.max() ?? ""
     }
 
     /// Der Tag nach dem nächsten Banktag, `plus` Tage darüber hinaus.

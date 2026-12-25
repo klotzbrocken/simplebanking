@@ -30,6 +30,11 @@ struct ReportMonth: Equatable, Hashable {
 
     var fileLabel: String { id }
 
+    /// Wie viele Tage zu laden sind, damit der Vormonat ganz dabei ist. Fixkosten brauchen mindestens 90.
+    func ladetage(heute: Date = Date()) -> Int {
+        max(90, Calendar.current.tage(von: previous.dateInMonth, bis: heute) + 1)
+    }
+
     private var dateInMonth: Date {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: 1)) ?? Date()
     }

@@ -409,6 +409,8 @@ struct PaycheckRightZoneView: View {
     var balance: Double? = nil
     var dispoLimit: Int = 0
     var showRing: Bool = true
+    /// Das Gehalt ist fällig und noch nicht da.
+    var wartet: Bool = false
 
     @State private var dotsGridWidth: CGFloat = 0
 
@@ -416,7 +418,8 @@ struct PaycheckRightZoneView: View {
         SalaryProgressCalculator.progress(salaryDay: salaryDay, tolerance: salaryDayTolerance)
     }
 
-    private var salaryLabel: String {
+    static func salaryLabel(_ progress: SalaryProgressCalculator.Progress, wartet: Bool) -> String {
+        if wartet { return L10n.t("Gehalt noch nicht da", "Salary not in yet") }
         let d = progress.daysLeft
         if progress.elapsed == 0 { return L10n.t("Heute: Gehaltstag", "Payday today") }
         return L10n.t("Gehalt in \(d) Tag\(d == 1 ? "" : "en")",
@@ -426,12 +429,12 @@ struct PaycheckRightZoneView: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(salaryLabel)
+                Text(Self.salaryLabel(progress, wartet: wartet))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                     .padding(.bottom, 8)
 
-                PaycheckDotsGrid(totalDays: progress.totalDays, elapsed: progress.elapsed)
+                PaycheckDotsGrid(totalDays: progress.totalDays, elapsed: wartet ? progress.totalDays : progress.elapsed)
 
                 if let iban {
                     IBANLabel(iban: iban)

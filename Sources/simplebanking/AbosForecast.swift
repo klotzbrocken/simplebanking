@@ -36,12 +36,17 @@ enum AbosForecast {
     }()
 
     /// Month delta between consecutive charges; `nil` for `.irregular` (not projectable).
+    /// Negative means days: -7 is weekly (`Faelligkeit`).
     static func monthStep(_ frequency: PaymentFrequency) -> Int? {
         switch frequency {
-        case .monthly:   return 1
-        case .quarterly: return 3
-        case .yearly:    return 12
-        case .irregular: return nil
+        case .weekly:     return -7
+        case .biweekly:   return -14
+        case .monthly:    return 1
+        case .bimonthly:  return 2
+        case .quarterly:  return 3
+        case .halfYearly: return 6
+        case .yearly:     return 12
+        case .irregular:  return nil
         }
     }
 
@@ -67,8 +72,9 @@ enum AbosForecast {
         var d = anchor
         var n = 0
         while d <= afterDay {
-            n += step
-            d = calendar.folgetermin(tag, monate: n, nach: anchor)
+            n += 1
+            d = step < 0 ? calendar.termin(tag, takt: step, mal: n, nach: anchor)
+                         : calendar.folgetermin(tag, monate: step * n, nach: anchor)
         }
         return d
     }

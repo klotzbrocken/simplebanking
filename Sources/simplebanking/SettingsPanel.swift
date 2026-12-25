@@ -255,8 +255,6 @@ struct SettingsView: View {
     // Finanz-Einstellungen
     @AppStorage("salaryDay") private var salaryDay: Int = 1
     @AppStorage("dispoLimit") private var dispoLimit: Int = 0
-    @AppStorage("targetBuffer") private var targetBuffer: Int = 500
-    @AppStorage("targetSavingsRate") private var targetSavingsRate: Int = 20
     @AppStorage("fetchDays") private var fetchDays: Int = 60
     @AppStorage("balanceSignalDeepOverdraftThreshold") private var balanceSignalDeepOverdraftThreshold: Int = -1000
     @AppStorage("balanceSignalLowUpperBound") private var balanceSignalLowUpperBound: Int = 500
@@ -1765,46 +1763,12 @@ struct SettingsView: View {
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
 
-                        // ─── Card 2: Finanz-Ziele ──────────────────────────
+                        // ─── Card 2: Dispo und Puffer ──────────────────────
                         VStack(alignment: .leading, spacing: 14) {
                             SettingsSectionHeader(
-                                title: t("Finanz-Ziele", "Financial targets"),
+                                title: t("Dispo und Puffer", "Overdraft and buffer"),
                                 icon: "target"
                             )
-
-                            SettingsRow(
-                                title: t("Monatlicher Ziel-Puffer", "Monthly target buffer"),
-                                subtitle: t("Wie viel soll nach allen Ausgaben übrig bleiben?",
-                                            "How much should remain after all expenses?")
-                            ) {
-                                HStack(spacing: 6) {
-                                    TextField("500", value: Binding(
-                                        get: { currentSlotSettings.targetBuffer },
-                                        set: { currentSlotSettings.targetBuffer = $0; saveCurrentSlotSettings() }
-                                    ), format: .number)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                                    Text("€").font(ThemeFonts.body(size: 13)).foregroundColor(.secondary)
-                                        .frame(width: 16, alignment: .leading)
-                                }
-                                .frame(width: 185)
-                            }
-
-                            SettingsRow(
-                                title: t("Ziel-Sparrate", "Target savings rate"),
-                                subtitle: t("Ziel-Sparquote (50/30/20 Regel: 20 %)",
-                                            "Target savings ratio (50/30/20 rule: 20%)")
-                            ) {
-                                HStack(spacing: 6) {
-                                    TextField("20", value: Binding(
-                                        get: { currentSlotSettings.targetSavingsRate },
-                                        set: { currentSlotSettings.targetSavingsRate = $0; saveCurrentSlotSettings() }
-                                    ), format: .number)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                                    Text("%").font(ThemeFonts.body(size: 13)).foregroundColor(.secondary)
-                                        .frame(width: 16, alignment: .leading)
-                                }
-                                .frame(width: 185)
-                            }
 
                             SettingsRow(
                                 title: t("Dispositionskredit", "Overdraft limit"),

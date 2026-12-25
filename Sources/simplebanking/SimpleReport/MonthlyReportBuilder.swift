@@ -2,29 +2,50 @@ import Foundation
 
 struct MonthlyReportBuilder {
 
+    /// - Parameters:
+    ///   - ohneUmbuchungen: Bei „Alle Konten" stünde ein Übertrag zwischen eigenen Konten einmal als Ausgabe und einmal
+    ///     als Einnahme da. Beim einzelnen Konto zählt er (`EinAusDaten.monate`).
+    ///   - heute: Ein laufender Monat wird nur mit denselben Tagen des Vormonats verglichen.
     func build(
         slot: BankSlot,
         month: ReportMonth,
         transactions: [TransactionsResponse.Transaction],
         previousMonth: [TransactionsResponse.Transaction],
-        allTransactions: [TransactionsResponse.Transaction]
+        allTransactions: [TransactionsResponse.Transaction],
+        ohneUmbuchungen: Bool = false,
+        heute: Date = Date()
     ) -> MonthlyReport {
-        let dedupedPrev = deduplicateBoundaryTxs(current: transactions, previous: previousMonth)
-        let summary  = buildSummary(txs: transactions)
-        let prevSum  = buildSummary(txs: dedupedPrev)
-        let cats     = buildCategories(txs: transactions, prevTxs: dedupedPrev)
+        func gezaehlt(_ txs: [TransactionsResponse.Transaction]) -> [TransactionsResponse.Transaction] {
+            ohneUmbuchungen ? txs.filter { !TransactionCategorizer.istInterneUmbuchung($0) } : txs
+        }
+        let monat    = gezaehlt(transactions)
+        let vormonat = deduplicateBoundaryTxs(current: monat, previous: gezaehlt(previousMonth))
+        let bisTag   = laufenderTag(month, heute: heute)
+        let gleicheTage = bisTag.map { t in vormonat.filter { dayOfMonth($0) <= t } } ?? vormonat
+        let summary  = buildSummary(txs: monat, anzahl: transactions.count)
+        let prevSum  = buildSummary(txs: gleicheTage, anzahl: gleicheTage.count)
+        let cats     = buildCategories(txs: monat, prevTxs: gleicheTage)
 
         return MonthlyReport(
             header:          buildHeader(slot: slot, month: month),
             summary:         summary,
-            narrative:       buildNarrative(summary: summary, categories: cats, prevSummary: prevSum),
+            narrative:       buildNarrative(summary: summary, categories: cats, prevSummary: prevSum,
+                                            laeuftNoch: bisTag != nil, uebertraege: transactions.count - monat.count),
             cashflow:        buildCashflow(summary: summary),
-            insights:        buildInsights(txs: transactions, prevTxs: dedupedPrev, summary: summary, categories: cats),
+            insights:        buildInsights(txs: monat, prevTxs: vormonat, summary: summary, categories: cats),
             categories:      cats,
             recurring:       buildRecurring(current: transactions, allHistory: allTransactions),
-            highlights:      buildHighlights(txs: transactions),
+            highlights:      buildHighlights(txs: monat),
             allTransactions: transactions.sorted { ($0.bookingDate ?? $0.valueDate ?? "") < ($1.bookingDate ?? $1.valueDate ?? "") }
         )
+    }
+
+    /// Der heutige Tag, solange der Monat läuft. Ab seinem letzten Tag `nil`: Dann zählt der ganze Vormonat.
+    private func laufenderTag(_ month: ReportMonth, heute: Date) -> Int? {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: heute)
+        guard c.year == month.year, c.month == month.month, let tag = c.day,
+              tag < Calendar.current.range(of: .day, in: .month, for: heute)?.count ?? 31 else { return nil }
+        return tag
     }
 
     // MARK: - Header
@@ -51,7 +72,7 @@ struct MonthlyReportBuilder {
 
     // MARK: - Summary
 
-    private func buildSummary(txs: [TransactionsResponse.Transaction]) -> ReportSummaryData {
+    private func buildSummary(txs: [TransactionsResponse.Transaction], anzahl: Int) -> ReportSummaryData {
         var income:  Decimal = 0
         var expense: Decimal = 0
         for tx in txs {
@@ -63,7 +84,7 @@ struct MonthlyReportBuilder {
             incomeTotal:      income,
             expenseTotal:     expense,
             netTotal:         income + expense,
-            transactionCount: txs.count
+            transactionCount: anzahl
         )
     }
 
@@ -72,7 +93,9 @@ struct MonthlyReportBuilder {
     private func buildNarrative(
         summary: ReportSummaryData,
         categories: [CategoryRow],
-        prevSummary: ReportSummaryData
+        prevSummary: ReportSummaryData,
+        laeuftNoch: Bool,
+        uebertraege: Int
     ) -> NarrativeData {
         var lines: [String] = []
         let fmt = currencyFormatter()
@@ -97,7 +120,8 @@ struct MonthlyReportBuilder {
             let absDelta = abs(delta)
             if absDelta >= 5 {
                 let dir = delta > 0 ? "höher" : "niedriger"
-                lines.append("Die Gesamtausgaben lagen \(Int(absDelta))% \(dir) als im Vormonat.")
+                let bezug = laeuftNoch ? "im Vormonat bis zum gleichen Tag" : "im Vormonat"
+                lines.append("Die Gesamtausgaben lagen \(Int(absDelta))% \(dir) als \(bezug).")
             }
         }
 
@@ -105,6 +129,11 @@ struct MonthlyReportBuilder {
         if let top = categories.first, top.share > 0.25 {
             let pct = Int(top.share * 100)
             lines.append("\(top.category) war mit \(pct)% deine größte Ausgabenkategorie.")
+        }
+
+        if uebertraege > 0 {
+            lines.append(uebertraege == 1 ? "1 Übertrag zwischen eigenen Konten ist nicht mitgezählt."
+                                          : "\(uebertraege) Überträge zwischen eigenen Konten sind nicht mitgezählt.")
         }
 
         return NarrativeData(lines: lines)

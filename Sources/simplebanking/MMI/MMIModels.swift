@@ -72,10 +72,11 @@ extension TransactionsResponse.Transaction {
             if purposeCode == "XBND" || combined.contains("umbuchung") || combined.contains("übertrag") {
                 return .transfer
             }
-            // Refunds — keywords or tiny amounts
+            // Refunds
             let refundWords = ["erstattung", "rücküberweisung", "rückbuchung",
-                               "gutschrift", "refund", "storno", "cashback", "korrektur", "retoure"]
-            if refundWords.contains(where: { combined.contains($0) }) || amount < 5 {
+                               "refund", "storno", "cashback", "korrektur", "retoure"]
+            // „Gutschrift" nur im Zweck: Als Buchungstext steht es bei vielen Banken an jedem Eingang, auch am Gehalt.
+            if refundWords.contains(where: { combined.contains($0) }) || rem.contains("gutschrift") {
                 return .refund
             }
             return .income
@@ -84,11 +85,12 @@ extension TransactionsResponse.Transaction {
             if purposeCode == "XBND" || combined.contains("umbuchung") || combined.contains("übertrag") {
                 return .transfer
             }
-            // Savings / Vorsorge / Depot movements
-            let savingsWords = ["sparplan", "etf", "depot", "vorsorge",
-                                "riester", "rürup", "fondssparplan", "invest",
-                                "tagesgeld", "festgeld", "wertpapier"]
-            if savingsWords.contains(where: { combined.contains($0) }) {
+            // Savings / Vorsorge / Depot movements. Kurze Wörter nur als ganzes Wort: „etf" steckt in „Netflix".
+            let savingsWords = ["sparplan", "investment", "vorsorge", "rürup", "tagesgeld", "festgeld", "wertpapier"]
+            if WordMatch.containsAnyWord(combined, ["etf", "depot", "invest"]) || WordMatch.atWordStart(combined, "riester")
+                || savingsWords.contains(where: { combined.contains($0) }),
+               // Mit der Karte bezahlt ist es ein Einkauf, etwa im Einrichtungsgeschäft „Depot".
+               !istKartenkauf {
                 return .savings
             }
             return .expense

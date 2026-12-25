@@ -332,6 +332,10 @@ struct BisGehaltZone: View {
     private var kompakt: Bool { groesse.kompakt }
     private var sekundaer: Color { Color(NSColor.secondaryLabelColor) }
     private var primaer: Color { Color(NSColor.labelColor) }
+    /// Das Geld ist fällig und noch nicht da (`Faelligkeit.gehalt`).
+    private var wartet: Bool {
+        daten.map { $0.gehaltErkannt && $0.gehaltAm <= Calendar.current.startOfDay(for: heute) } ?? false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -362,10 +366,13 @@ struct BisGehaltZone: View {
         }
     }
 
-    private var titelLinks: String {
+    var titelLinks: String {
         // „Geldeingang" statt „Gehalt": Nicht alle bekommen Gehalt, aber fast alle
         // regelmäßig Geld (Rente, Unterhalt, Honorar). Entscheidung vom 22.11.2026.
         guard let daten else { return L10n.t("Bis Geldeingang", "Until income") }
+        if wartet {
+            return kompakt ? L10n.t("Eingang fehlt noch", "Income not in yet") : L10n.t("Geldeingang noch nicht da", "Income not in yet")
+        }
         if kompakt {
             // „Bis Geldeingang · −400 €" las sich wie der spätere Kontostand. Gemeint ist die
             // Summe, die bis dahin noch abgeht (UX-Audit 30.11.2026).
@@ -380,7 +387,8 @@ struct BisGehaltZone: View {
     private var titelRechts: String? {
         guard let daten, daten.gehaltErkannt else { return nil }
         if daten.summe < 0.5 { return L10n.t("Alles gebucht", "All paid") }
-        if kompakt { return "\(BalancebarFormat.betrag(daten.summe)) €" }
+        // Neben „Eingang fehlt noch" läse sich die nackte Summe wie das fehlende Gehalt.
+        if kompakt { return "\(BalancebarFormat.betrag(daten.summe)) €" + (wartet ? L10n.t(" offen", " due") : "") }
         let n = daten.anzahlKosten
         let wort = n == 1 ? L10n.t("Abbuchung", "payment") : L10n.t("Abbuchungen", "payments")
         return "\(n) \(wort) · \(BalancebarFormat.vorzeichen(-daten.summe, cent: true)) €"
@@ -404,7 +412,8 @@ struct BisGehaltZone: View {
                                                    "Income \(BalancebarFormat.vorzeichen($0))") }
             ?? L10n.t("Eingang", "Income")
         let heuteText = L10n.t("heute", "today")
-        let datumText = BalancebarFormat.tagMonat(daten.gehaltAm)
+        let tagText = BalancebarFormat.tagMonat(daten.gehaltAm)
+        let datumText = wartet ? L10n.t("fällig \(tagText)", "due \(tagText)") : tagText
         let schrift: CGFloat = kompakt ? 9 : 10
         let groesster = daten.punkte.filter { !$0.sparen }.max(by: { $0.betrag < $1.betrag })
         let kandidaten = daten.punkte.enumerated()
@@ -447,8 +456,8 @@ struct BisGehaltZone: View {
                 .position(x: 30, y: linie + 12)
             Text(datumText)
                 .font(.system(size: 9)).foregroundColor(sekundaer)
-                .frame(width: 60, alignment: .trailing)
-                .position(x: w - 30, y: linie + 12)
+                .frame(width: 80, alignment: .trailing)
+                .position(x: w - 40, y: linie + 12)
             if !kompakt {
                 Text(gehaltText)
                     .font(.system(size: 10, weight: .semibold)).foregroundColor(.incomeGreen)
@@ -469,11 +478,12 @@ struct BisGehaltZone: View {
         .accessibilityLabel(Text(vorlesetext(daten)))
     }
 
-    private func vorlesetext(_ daten: BisGehalt) -> String {
+    func vorlesetext(_ daten: BisGehalt) -> String {
         let posten = daten.punkte.map { "\($0.name) \(BalancebarFormat.vorzeichen($0.betrag)) Euro am \(BalancebarFormat.tagMonat($0.datum))" }
-        return L10n.t("Bis zum Gehalt am \(BalancebarFormat.tagMonat(daten.gehaltAm)): ",
-                      "Until payday on \(BalancebarFormat.tagMonat(daten.gehaltAm)): ")
-            + (posten.isEmpty ? L10n.t("nichts offen", "nothing due") : posten.joined(separator: ", "))
+        let bis = wartet ? titelLinks + ": "
+            : L10n.t("Bis zum Gehalt am \(BalancebarFormat.tagMonat(daten.gehaltAm)): ",
+                     "Until payday on \(BalancebarFormat.tagMonat(daten.gehaltAm)): ")
+        return bis + (posten.isEmpty ? L10n.t("nichts offen", "nothing due") : posten.joined(separator: ", "))
     }
 }
 
