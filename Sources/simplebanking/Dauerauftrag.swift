@@ -318,7 +318,7 @@ extension Dauerauftrag {
     /// Derselbe Posten wie dieser erkannte Kandidat?
     ///
     /// Über den Namen allein geht es bei Überträgen auf eigene Konten nicht: Der
-    /// Dauerauftrag trägt den Kontoinhaber („Maik Klotz"), der erkannte Kandidat das
+    /// Dauerauftrag trägt den Kontoinhaber („Karl Mustermann"), der erkannte Kandidat das
     /// Zielkonto („Übertrag an bunq"). Beide tragen aber dieselbe Empfänger-IBAN, und
     /// der Gruppenschlüssel endet auf deren letzten acht Stellen. Gemessen am
     /// 19.11.2026: ein Übertrag stand deshalb zweimal in „Sparen", einmal mit

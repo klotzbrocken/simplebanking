@@ -683,7 +683,7 @@ enum SubscriptionDetector {
         // Der Schlüssel trägt zwei Zusätze, die niemand lesen will: hinter „|" die
         // IBAN oder Kundennummer, hinter „#" die Vertragsnummer aus
         // `nachVertragsnummerGeteilt`. Beide gehören in die Identität, nicht in den
-        // Namen — sonst steht „Provinzial#L678912345" in der Liste.
+        // Namen — sonst steht „Versicherung#L678912345" in der Liste.
         let merchantName = String(merchantKey.prefix(while: { $0 != "|" && $0 != "#" }))
         let lowerKey = merchantName.lowercased()
 

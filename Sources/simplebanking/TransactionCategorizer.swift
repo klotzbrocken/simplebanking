@@ -529,7 +529,7 @@ enum TransactionCategorizer {
         // Eine Lastschrift ist nie eine Umbuchung, auch wenn der Name passt.
         //
         // Bei einem Darlehen trägt die Bank den **Kontoinhaber** als Gläubiger ein:
-        // „Rechnung Darl-Leist. …", Empfänger „Maik Klotz", Gegen-IBAN das Darlehens-
+        // „Rechnung Darl-Leist. …", Empfänger „Karl Mustermann", Gegen-IBAN das Darlehens-
         // konto. Über die Namensgleichheit wäre das eine Umbuchung, und die monatliche
         // Rate verschwände aus den Fixkosten. Geld zwischen eigenen Konten schiebt man
         // per Überweisung oder Dauerauftrag, nicht per Einzug.
