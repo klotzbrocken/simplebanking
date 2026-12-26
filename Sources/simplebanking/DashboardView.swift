@@ -114,7 +114,7 @@ struct DashboardView: View {
     /// Reiterleiste: Zwei Wege zur selben Auswahl nebeneinander wären einer zu viel.
     var reiterleisteSichtbar: Bool = true
 
-    private func bankLogo(for slot: BankSlot) -> NSImage? {
+    private func bankmarke(_ slot: BankSlot) -> BankMark? {
         // Alle drei Merkmale mitgeben, nicht nur den Namen.
         //
         // `resolve` geht sie der Reihe nach durch: logoID, dann Name, dann IBAN. Hier
@@ -131,7 +131,7 @@ struct DashboardView: View {
                                            logoID: slot.logoId,
                                            iban: slot.isReceiptSlot ? nil : slot.iban)
         BankLogoStore.shared.preload(brand: brand)
-        return BankLogoStore.shared.image(for: brand)
+        return BankLogoStore.shared.image(for: brand).map { BankMark(image: $0, brandId: brand?.id, size: 16, cornerRadius: 3, ohneTheme: true) }
     }
 
     /// Sagt, was die Auswertung weggelassen hat.
@@ -179,11 +179,7 @@ struct DashboardView: View {
                     Divider().frame(height: 16).padding(.trailing, 2)
                 } else if let slot = model.slot {
                     HStack(spacing: 6) {
-                        if let logo = bankLogo(for: slot) {
-                            Image(nsImage: logo).resizable().scaledToFit()
-                                .frame(width: 16, height: 16)
-                                .clipShape(RoundedRectangle(cornerRadius: 3))
-                        }
+                        bankmarke(slot)
                         Text(slot.nickname?.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? slot.displayName)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.primary)

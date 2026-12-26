@@ -1367,17 +1367,8 @@ struct SettingsView: View {
                             let slotBrand = BankLogoAssets.resolve(displayName: slot.displayName, logoID: slot.logoId, iban: slot.iban)
                             Group {
                                 if let img = logoStore.image(for: slotBrand) {
-                                    let invertSlot = colorScheme == .dark && BankLogoAssets.isDark(brandId: slotBrand?.id ?? "")
-                                    if invertSlot {
-                                        Image(nsImage: img).resizable().scaledToFit()
-                                            .frame(width: 28, height: 28)
-                                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                                            .colorInvert()
-                                    } else {
-                                        Image(nsImage: img).resizable().scaledToFit()
-                                            .frame(width: 28, height: 28)
-                                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    }
+                                    BankMark(image: img, brandId: slotBrand?.id, size: colorScheme == .dark ? 24 : 28, cornerRadius: 6, ohneTheme: true)
+                                        .frame(width: 28, height: 28)
                                 } else {
                                     RoundedRectangle(cornerRadius: 6)
                                         .fill(Color.secondary.opacity(0.12))

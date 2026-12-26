@@ -837,8 +837,7 @@ private struct TransactionsPanelView: View {
                         .frame(width: 18, height: 18)
                         .clipShape(RoundedRectangle(cornerRadius: 3))
                 } else if let img = (isPayPal ? PayPalLogoAsset.image : nil) ?? vm.connectedBankLogoImage ?? logoStore.image(for: balanceBrand) {
-                    BankMark(image: img, brandId: balanceBrand?.id, size: 18,
-                             cornerRadius: 3, dark: activeColorScheme == .dark)
+                    BankMark(image: img, brandId: balanceBrand?.id, size: 18, cornerRadius: 3)
                 } else {
                     Image(systemName: "wallet.pass")
                         .font(.system(size: 16))
@@ -1053,8 +1052,7 @@ private struct TransactionsPanelView: View {
                 if themed && !ThemeChrome.merchantLogosEnabled {
                     BTXMosaicIcon(category: .essenAlltag, side: 18)
                 } else if let logo = receiptLogo {
-                    Image(nsImage: logo).resizable().scaledToFit().frame(width: 18, height: 18)
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                    BankMark(image: logo, size: 18, cornerRadius: 3)
                 } else {
                     Image(systemName: "cart.fill").font(.system(size: 16)).foregroundColor(Color(NSColor.secondaryLabelColor))
                 }
@@ -2404,7 +2402,7 @@ private struct TransactionsPanelView: View {
                         accountNav.onSwitchToIndex?(idx)
                     } label: {
                         slotLogoTile(slot, size: KontoKachel.inaktivLogo)
-                            .opacity(KontoKachel.inaktivDeckkraft)
+                            .opacity(KontoKachel.inaktivDeckkraft(dunkel: activeColorScheme == .dark))
                             .frame(width: inaktivKante, height: inaktivKante)
                             .background(Capsule(style: .continuous).fill(inactiveFill))
                             .contentShape(Capsule())

@@ -1,9 +1,8 @@
 import AppKit
 
-/// Monochrome **Template**-Logos NUR für die Menüleiste (isTemplate → passt sich
+/// Monochrome **Template**-Logos für die Menüleiste und den Dunkelmodus (isTemplate → passt sich
 /// Hell/Dunkel an). Aus den gelieferten Schwarz-Weiß-PNGs generiert (Luminanz→Alpha:
 /// schwarze Form deckend, weiße Innenflächen als Aussparung), auf ~15 pt Höhe skaliert.
-/// Flyout/Umsatzliste nutzen weiterhin die FARBIGEN Assets (ReweLogoAsset etc.).
 enum MenuBarLogoAssets {
     static let paypal = load(paypalB64)
     static let rewe   = load(reweB64)
@@ -20,6 +19,11 @@ enum MenuBarLogoAssets {
         case .yaxi:   return nil
         }
     }
+
+    /// Das einfarbige Gegenstück zu einem dieser Farblogos, ohne den leeren Rand der Vorlage: dm wäre sonst winzig.
+    static func zu(_ farbig: NSImage) -> NSImage? { paare.first { $0.farbig === farbig }?.zeichen }
+    private static let paare = [(PayPalLogoAsset.image, paypal), (ReweLogoAsset.image, rewe), (DMLogoAsset.image, dm), (AmazonLogoAsset.image, amazon)]
+        .map { (farbig: $0.0, zeichen: $0.1?.trimmedToInk(fittingHeight: 64, maxWidth: 64)) }
 
     private static func load(_ b64: String) -> NSImage? {
         guard let data = Data(base64Encoded: b64.replacingOccurrences(of: "\n", with: "")),

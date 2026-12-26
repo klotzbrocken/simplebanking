@@ -106,18 +106,7 @@ final class BankLogoCatalogFallbackTests: XCTestCase {
     /// `isTemplate` zum massiven Block wird. Für bunq muss diese Maske existieren und
     /// als Datei ankommen — sonst landet die Menüleiste wieder beim Platzhalter.
     func test_bunq_hatEineMaskeFuerDieMenueleiste() throws {
-        XCTAssertTrue(BankLogoCache.hasMask(forLogoId: "bunq"))
         let url = try XCTUnwrap(BankLogoCache.url(forLogoId: "bunq", mask: true))
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-    }
-
-    // MARK: Dunkelmodus
-
-    /// bunq führt `primaryColor = #000000` und hat eine Maske — nach den alten Kriterien
-    /// wäre es „dunkel" und würde invertiert. Das gerenderte SVG ist aber eine bunte
-    /// Kachel mit weißer Schrift; ein `.colorInvert()` darauf färbt die Balken um.
-    /// Katalog-Marken bleiben deshalb uninvertiert.
-    func test_katalogMarkenWerdenNichtInvertiert() {
-        XCTAssertFalse(BankLogoAssets.isDark(brandId: "bunq"))
     }
 }

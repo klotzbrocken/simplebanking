@@ -71,7 +71,8 @@ extension NSImage {
                             width: inkWidth * scaleX,
                             height: inkHeight * scaleY)
 
-        let ratio = inkWidth / inkHeight
+        // Aus der Vorlage, nicht aus dem quadratischen Raster: Nicht jedes Logo liegt in einem Quadrat.
+        let ratio = source.width / source.height
         var targetHeight = height
         var targetWidth = height * ratio
         if targetWidth > maxWidth {

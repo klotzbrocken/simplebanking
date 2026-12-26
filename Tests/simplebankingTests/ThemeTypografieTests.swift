@@ -435,23 +435,10 @@ final class ThemeErweiterungenTests: XCTestCase {
         XCTAssertEqual(try parse("id=t\nbankLogoStyle=Color").bankLogoStyle, .color)
     }
 
-    /// Standard bleibt farbig: `mono` plättet bei den rund drei Vierteln der Banken ohne
-    /// Maske das Farblogo, und detailreiche Marken werden dabei zum Fleck.
+    /// Standard bleibt farbig. Dass der Dunkelmodus trotzdem einfarbig zeichnet, prüft `BankzeichenTests`.
     func test_bankmarkeIstStandardmaessigFarbig() throws {
         XCTAssertEqual(try parse("id=t").bankLogoStyle, .color)
         XCTAssertEqual(try parse("id=t\nbankLogoStyle=unsinn").bankLogoStyle, .color)
-    }
-
-    /// Ohne Maske muss eine Schablone entstehen — sonst gäbe es im Mono-Modus
-    /// überhaupt kein Bild.
-    @MainActor
-    func test_monoOhneMaske_plaettetDasFarblogo() throws {
-        let bild = NSImage(size: NSSize(width: 20, height: 20))
-        bild.lockFocus(); NSColor.systemRed.setFill()
-        NSRect(x: 0, y: 0, width: 20, height: 20).fill(); bild.unlockFocus()
-        let mono = try XCTUnwrap(BankMark.monoImage(bild, brandId: "gibtesnicht"))
-        XCTAssertTrue(mono.isTemplate)
-        XCTAssertFalse(bild.isTemplate, "Das geteilte Farbbild darf nicht verändert werden")
     }
 
     // MARK: Ringbild

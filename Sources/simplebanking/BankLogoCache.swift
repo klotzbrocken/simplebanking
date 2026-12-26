@@ -104,12 +104,6 @@ enum BankLogoCache {
         return fileURL
     }
 
-    /// Pure helper für Tests: prüft, ob für `logoId` eine Mask-Variante im
-    /// Catalog liegt.
-    static func hasMask(forLogoId logoId: String) -> Bool {
-        BankLogoCatalog.mask(forLogoId: logoId) != nil
-    }
-
     // MARK: - Test-Hooks
 
     #if DEBUG

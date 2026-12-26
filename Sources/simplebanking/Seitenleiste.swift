@@ -265,8 +265,7 @@ struct Seitenleistenansicht: View {
                                            iban: slot.isReceiptSlot ? nil : slot.iban)
         Group {
         if let bild = slot.brandLogoImage ?? logoStore.image(for: marke) {
-            BankMark(image: bild, brandId: marke?.id, size: 18, cornerRadius: 5,
-                     dark: farbschema == .dark)
+            BankMark(image: bild, brandId: marke?.id, size: 18, cornerRadius: 5)
         } else {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(Color.secondary.opacity(0.25))

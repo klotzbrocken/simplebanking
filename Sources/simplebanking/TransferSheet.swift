@@ -2157,10 +2157,7 @@ private struct SenderLogo: View {
     var body: some View {
         Group {
             if let brand, let img = store.image(for: brand) {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size, height: size)
+                BankMark(image: img, brandId: brand.id, size: size, cornerRadius: 0, ohneTheme: true)
             } else {
                 Image(systemName: "creditcard.fill")
                     .font(.system(size: size * 0.55, weight: .medium))
@@ -2181,10 +2178,7 @@ private struct BankBrandIcon: View {
     var body: some View {
         Group {
             if let img = store.image(for: brand) {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size, height: size)
+                BankMark(image: img, brandId: brand.id, size: size, cornerRadius: 0, ohneTheme: true)
             } else {
                 Image(systemName: "building.columns.fill")
                     .font(.system(size: size * 0.65))

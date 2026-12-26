@@ -23,7 +23,8 @@ enum KontoKachel {
     /// Weitere Konten — kleiner und gedämpft.
     static let inaktivKante: CGFloat = 26
     static let inaktivLogo: CGFloat = 16
-    static let inaktivDeckkraft: Double = 0.42
+    /// Im Dunkeln brauchen auch dünne Zeichen wie bunq mehr als 3:1 gegen die Kachel. Mit 0,42 waren sie kaum zu erkennen.
+    static func inaktivDeckkraft(dunkel: Bool) -> Double { dunkel ? 0.7 : 0.42 }
 
     /// Abstand zwischen den Kacheln.
     static let abstand: CGFloat = 10

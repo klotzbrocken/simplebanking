@@ -330,6 +330,12 @@ enum BankLogoAssets {
         return hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
     }
 
+    /// Unter diesem Namen führt der Katalog die Marke, `commerzbank` etwa als `commerz`.
+    static func katalogId(_ brandId: String) -> String {
+        if brandId == "norisbank" { return "noris" }   // ihr Farblogo kommt nicht aus dem Katalog
+        return brandsByID[brandId]?.logoURL.deletingPathExtension().lastPathComponent ?? brandId
+    }
+
     static func find(byLogoID logoID: String) -> BankBrand? {
         let key = normalize(logoID).replacingOccurrences(of: " ", with: "")
         for (needle, brandID) in logoIDMapping {
@@ -404,65 +410,6 @@ enum BankLogoAssets {
             .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
-    }
-
-    // MARK: - Dark Mode Detection
-
-    /// Gibt true zurück wenn das Logo dieser Bank im Dark Mode invertiert werden soll.
-    /// Kriterien (seit Catalog-Migration 2026-05-22):
-    /// 1. YAXI-Catalog stellt für diese logoId eine `svg-mask`-Variante bereit
-    ///    (= Bank gibt einen Single-Color-Silhouette-Asset an, „maskable").
-    /// 2. Lineare Rec.709-Luminanz der `primaryColor` < 0.10 (= Brand ist so
-    ///    dunkel, dass es auf Dark-Mode-Hintergrund untergeht).
-    static func isDark(brandId: String) -> Bool {
-        return darkBrandIDs.contains(brandId)
-    }
-
-    /// Bewusst nur über `brands`, nicht über den ganzen Catalog: `primaryColor` beschreibt
-    /// die Wortmarke, nicht das gerenderte SVG. bunq etwa führt `#000000`, zeigt aber eine
-    /// bunte Kachel mit weißer Schrift — ein `.colorInvert()` darauf färbt die Balken um.
-    /// Katalog-Marken (siehe `find(inCatalog:displayName:)`) bleiben deshalb uninvertiert;
-    /// wer das ändern will, muss die Tinte aus dem SVG lesen, nicht aus `primaryColor`.
-    private static let darkBrandIDs: Set<String> = {
-        var result: Set<String> = []
-        for brand in brands {
-            // 1. Maskable?
-            guard BankLogoCache.hasMask(forLogoId: brand.id) else { continue }
-            // 2. Brand-Hauptfarbe dunkel?
-            guard let hex = BankLogoCatalog.primaryColor(forLogoId: brand.id) else { continue }
-            if isHexColorDark(hex) { result.insert(brand.id) }
-        }
-        return result
-    }()
-
-    /// Liefert true wenn die Brandfarbe so dunkel ist, dass das Logo auf einem dunklen
-    /// Hintergrund untergehen würde. Gerechnet mit korrekter Gamma-Linearisierung
-    /// (sRGB → linear) + Rec.709-Luminanz, sonst überschätzt rot/blau die Helligkeit
-    /// und Banken wie Deutsche Bank (#1e2a78) fallen knapp über die Schwelle, obwohl
-    /// sie offensichtlich dunkel sind.
-    static func isHexColorDark(_ hex: String) -> Bool {
-        let h = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        // 6-stellig RGB oder 8-stellig RGBA — Alpha wird für Luminanz ignoriert.
-        // Auch 3-stellig (Shortcut „#000" = „#000000") akzeptieren.
-        let normalized: String
-        if h.count == 3 {
-            normalized = h.map { "\($0)\($0)" }.joined()
-        } else if h.count == 6 || h.count == 8 {
-            normalized = String(h.prefix(6))
-        } else {
-            return false
-        }
-        guard let n = UInt64(normalized, radix: 16) else { return false }
-        let r = sRGBToLinear(Double((n >> 16) & 0xFF) / 255)
-        let g = sRGBToLinear(Double((n >> 8)  & 0xFF) / 255)
-        let b = sRGBToLinear(Double(n         & 0xFF) / 255)
-        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        return luminance < 0.10
-    }
-
-    /// IEC 61966-2-1 sRGB-Decoding zu linearem Wert für korrekte Luminanzberechnung.
-    private static func sRGBToLinear(_ c: Double) -> Double {
-        c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
     }
 
     /// Returns a file URL to an SVG extracted from the YAXI catalog into the

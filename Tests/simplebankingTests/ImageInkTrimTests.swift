@@ -54,6 +54,12 @@ final class ImageInkTrimTests: XCTestCase {
         XCTAssertEqual(out.size.height, 16, accuracy: 1.5)
     }
 
+    /// PayPal liegt in einem hohen Rechteck. Das Verhältnis kommt aus der Vorlage, nicht aus dem quadratischen Raster.
+    func test_vorlageOhneQuadratWirdNichtVerzerrt() {
+        let out = image(size: NSSize(width: 100, height: 50), ink: NSRect(x: 0, y: 0, width: 100, height: 50)).trimmedToInk(fittingHeight: 16, maxWidth: 32)
+        XCTAssertEqual(out.size.width / out.size.height, 2, accuracy: 0.1)
+    }
+
     /// Randlose Logos dürfen sich nicht verändern — der Zuschnitt ist für sie ein no-op.
     func test_randlosesLogo_bleibtWieEsIst() {
         let img = image(size: NSSize(width: 250, height: 250),

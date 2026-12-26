@@ -96,11 +96,13 @@ enum Kontostandwidget {
             return
         }
         let slots = MultibankingStore.shared.slots
-        var logos: [String: NSImage] = [:]
+        var logos: [String: (farbig: NSImage, zeichen: NSImage)] = [:]
         for slot in slots where !slot.isReceiptSlot {
             let brand = BankLogoAssets.resolve(displayName: slot.displayName, logoID: slot.logoId, iban: slot.iban)
             BankLogoStore.shared.preload(brand: brand)
-            logos[slot.id] = slot.brandLogoImage ?? BankLogoStore.shared.image(for: brand)
+            if let bild = slot.brandLogoImage ?? BankLogoStore.shared.image(for: brand) {
+                logos[slot.id] = (bild, BankMark.zeichen(bild, brandId: brand?.id))
+            }
         }
         let neu = schnappschuss(
             slots: slots,
@@ -123,8 +125,11 @@ enum Kontostandwidget {
         do {
             // Logos zuerst, damit das Widget beim Neuladen keine Datei vermisst.
             for k in neu.konten {
-                if let name = k.logo, let bild = logos[k.id], let png = png(bild), let url = WidgetDaten.logoURL(name) {
-                    try png.write(to: url, options: .atomic)
+                guard let name = k.logo, let logo = logos[k.id] else { continue }
+                for (bild, dunkel) in [(logo.farbig, false), (logo.zeichen, true)] {
+                    if let png = png(bild), let url = WidgetDaten.logoURL(name, dunkel: dunkel) {
+                        try png.write(to: url, options: .atomic)
+                    }
                 }
             }
             try WidgetDaten.schreiben(neu)

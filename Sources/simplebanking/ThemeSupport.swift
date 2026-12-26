@@ -22,13 +22,9 @@ enum IconStyle: String, Equatable {
 
 /// Darstellung der Bankmarke.
 enum LogoStyle: String, Equatable {
-    /// Das Marken-SVG in seinen Farben.
+    /// Das Marken-SVG in seinen Farben. Im Dunkelmodus gilt trotzdem `mono`, siehe `BankMark`.
     case color
-    /// Einfarbige Silhouette in der Textfarbe des Themes — passt sich damit Hell und
-    /// Dunkel an. Bevorzugt die Maske aus dem YAXI-Katalog; für die rund drei Viertel
-    /// der Banken ohne Maske wird das Farblogo über seinen Alphakanal geplättet. Bei
-    /// detailreichen Marken wird daraus ein Fleck — das ist der Preis der Einheitlichkeit
-    /// und der Grund, warum `color` der Standard bleibt.
+    /// Einfarbige Silhouette in der Textfarbe des Themes, auch im Hellen.
     case mono
 
     static func parse(_ raw: String?) -> LogoStyle {
@@ -116,9 +112,8 @@ struct AppTheme: Identifiable, Equatable {
     /// (BTX) bleibt es also beim Mosaik-Block. Ein Schalter, der einen anderen
     /// aushebelt, wäre schwer erklärbar.
     var logoFileName: String? = nil
-    /// Optionale Variante für den Dunkelmodus. Bei Banken weiß
-    /// `BankLogoAssets.isDark(brandId:)`, wie die Marke gebaut ist — bei einem fremden
-    /// Bild weiß das niemand, deshalb wird nichts automatisch invertiert.
+    /// Optionale Variante für den Dunkelmodus. Banken stehen dort einfarbig, ein fremdes
+    /// Bild bleibt, wie es ist.
     var logoDarkFileName: String? = nil
 
     /// Hintergrundbild für Flyout und Umsatzliste, **relativ zum Theme-Ordner**.
@@ -1352,62 +1347,49 @@ struct ThemeWallpaper: View {
 
 // MARK: - Bankmarke nach Theme-Stil
 
-/// Zeichnet die Bankmarke in Flyout und Umsatzliste — farbig oder einfarbig.
-///
-/// `bankLogoStyle=mono` macht daraus eine Silhouette in der Textfarbe des Themes und
-/// passt sich damit Hell und Dunkel von selbst an. Bevorzugt wird die einfarbige Maske
-/// aus dem YAXI-Katalog; wo es keine gibt — und das ist bei rund drei Vierteln der
-/// Banken so —, wird das Farblogo über seinen Alphakanal geplättet. Bei detailreichen
-/// Marken wird daraus ein Fleck. Genau deshalb bleibt `color` der Standard.
+/// Zeichnet die Bankmarke: im Hellen farbig, im Dunkelmodus einfarbig wie in der Menüleiste. Ein blaues Logo auf
+/// dunkelgrünem Grund ist nicht zu lesen (gemeldet am 26.12.2026). `bankLogoStyle=mono` gilt auch im Hellen.
 struct BankMark: View {
     let image: NSImage
     var brandId: String? = nil
     var size: CGFloat = 20
     var cornerRadius: CGFloat = 5
-    /// Für die Invertierung im Dunkelmodus (nur im Farbmodus relevant).
-    var dark: Bool = false
+    /// Themes gelten nur in Flyout und Umsatzliste.
+    var ohneTheme = false
+    @Environment(\.colorScheme) private var schema
 
     var body: some View {
-        if ThemeChrome.bankLogoStyle == .mono, let mono = Self.monoImage(image, brandId: brandId) {
-            Image(nsImage: mono)
+        if schema == .dark || (!ohneTheme && ThemeChrome.bankLogoStyle == .mono) {
+            Image(nsImage: Self.zeichen(image, brandId: brandId))
                 .resizable()
                 .renderingMode(.template)
+                .interpolation(.high)
                 .scaledToFit()
                 .frame(width: size, height: size)
-                .foregroundColor(.themedInk)
-        } else if dark, BankLogoAssets.isDark(brandId: brandId ?? "") {
-            farbig.colorInvert()
+                .foregroundColor(ohneTheme ? .primary : .themedInk)
         } else {
-            farbig
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
     }
 
-    private var farbig: some View {
-        Image(nsImage: image)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-    }
-
-    /// Liefert ein Bild, das als Schablone gezeichnet werden kann.
+    /// Das einfarbige Zeichen. YAXI liefert eins für die Banken, deren Farblogo eine volle Kachel ist und als Umriss ein
+    /// Klotz wäre. Bei allen anderen ist der Umriss das Zeichen (alle 191 angesehen am 26.12.2026).
     ///
-    /// Der Maskenzugriff geht über `brandId`. Für zehn der gepflegten Marken weicht die
-    /// id vom Katalogschlüssel ab (`commerzbank` lädt unter `commerz`) — dort schlägt der
-    /// Zugriff fehl und es wird geplättet. Das ist bekannt und hier bewusst nicht
-    /// repariert: Der Versatz gehört in die Markenauflösung, nicht hierher.
-    @MainActor
-    static func monoImage(_ original: NSImage, brandId: String?) -> NSImage? {
-        if let id = brandId, BankLogoCache.hasMask(forLogoId: id),
-           let url = BankLogoCache.url(forLogoId: id, mask: true),
-           let maske = NSImage(contentsOf: url) {
-            maske.isTemplate = true
-            return maske
-        }
-        // Kopie, damit das geteilte Farbbild nicht dauerhaft zur Schablone wird — es
-        // wird an anderer Stelle weiterhin farbig gebraucht.
-        guard let kopie = original.copy() as? NSImage else { return nil }
-        kopie.isTemplate = true
-        return kopie
+    /// Beschnitten wie in der Menüleiste: bunqs Schriftzug füllt von seiner Maske nur ein flaches Band.
+    static func zeichen(_ logo: NSImage, brandId: String?) -> NSImage {
+        if let haendler = MenuBarLogoAssets.zu(logo) { return haendler }
+        if let brandId, let schon = fertig[brandId] { return schon }
+        let bild = (brandId.flatMap(maske) ?? logo).trimmedToInk(fittingHeight: 64, maxWidth: 64)
+        if let brandId { fertig[brandId] = bild }
+        return bild
+    }
+    private static var fertig: [String: NSImage] = [:]
+
+    static func maske(brandId: String) -> NSImage? {
+        BankLogoCache.url(forLogoId: BankLogoAssets.katalogId(brandId), mask: true).flatMap { NSImage(contentsOf: $0) }
     }
 }

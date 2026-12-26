@@ -354,7 +354,7 @@ zurück — dieselbe Haltung wie bei `parseBool` und den Icon-Namen.
 | Schlüssel | Werte | Standard | Wirkung |
 |---|---|---|---|
 | `categoryIconStyle` | `auto` · `ink` · `color` | `auto` | Einfärbung der Kategorie-Symbole in den Umsatzzeilen. `auto`: ohne Theme Systemgrau wie bisher, **mit Theme die Ink-Farbe**. `ink` erzwingt die Ink-Farbe, `color` nimmt die Farbe der Kategorie (dieselbe wie Mosaik-Blöcke und Ringe). |
-| `bankLogoStyle` | `color` · `mono` | `color` | Bank-Icons im **Konto-Umschalter**: die Pillen in Flyout und Listenkopf, mit denen man zwischen den Konten wechselt. `mono` zeichnet sie einfarbig in der Ink-Farbe und passt sich damit Hell/Dunkel von selbst an. **Nicht betroffen:** die große Bildmarke über dem Kontostand — die setzt ein Theme mit `logo`, und die bleibt farbig. |
+| `bankLogoStyle` | `color` · `mono` | `color` | Bank-Icons im **Konto-Umschalter**: die Pillen in Flyout und Listenkopf, mit denen man zwischen den Konten wechselt. `mono` zeichnet sie einfarbig in der Ink-Farbe. **Gilt nur im Hellen:** Im Dunkelmodus sind Bankmarken immer einfarbig, weil farbige dort kaum zu lesen sind. **Nicht betroffen:** die große Bildmarke über dem Kontostand — die setzt ein Theme mit `logo`, und die bleibt farbig. |
 
 **Warum `auto` und nicht einfach immer Ink:** Die Symbole standen auf Systemgrau. Auf
 einer hellen Fläche ist das richtig, auf einer dunklen Theme-Fläche oder einem dunklen

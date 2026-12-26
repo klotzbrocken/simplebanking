@@ -70,41 +70,6 @@ final class BankLogoCatalogTests: XCTestCase {
         XCTAssertFalse(dkb.hasPrefix("#"))
         XCTAssertEqual(dkb.count, 6, "Hex ohne # = 6 Zeichen")
     }
-
-    // MARK: - isHexColorDark (pure)
-
-    func test_isHexColorDark_black_isDark() {
-        XCTAssertTrue(BankLogoAssets.isHexColorDark("#000000"))
-        XCTAssertTrue(BankLogoAssets.isHexColorDark("000000"))
-        XCTAssertTrue(BankLogoAssets.isHexColorDark("#000"))    // 3-stelliger Shortcut
-    }
-
-    func test_isHexColorDark_white_isLight() {
-        XCTAssertFalse(BankLogoAssets.isHexColorDark("#FFFFFF"))
-        XCTAssertFalse(BankLogoAssets.isHexColorDark("FFFFFF"))
-    }
-
-    func test_isHexColorDark_deutscheBlue_isDark() {
-        // Deutsche Bank #1e2a78 — knapp aber dunkel laut Rec.709-Luminanz
-        XCTAssertTrue(BankLogoAssets.isHexColorDark("#1e2a78"))
-    }
-
-    func test_isHexColorDark_ingOrange_isLight() {
-        // ING #FF6200 — gesättigtes Orange, klar nicht dunkel
-        XCTAssertFalse(BankLogoAssets.isHexColorDark("#FF6200"))
-    }
-
-    func test_isHexColorDark_accepts_rgba() {
-        // 8-stelliges Hex (RGBA) — Alpha wird für Luminanz ignoriert
-        XCTAssertTrue(BankLogoAssets.isHexColorDark("#000000FF"))
-        XCTAssertFalse(BankLogoAssets.isHexColorDark("#FFFFFFFF"))
-    }
-
-    func test_isHexColorDark_invalid_returnsFalse() {
-        XCTAssertFalse(BankLogoAssets.isHexColorDark(""))
-        XCTAssertFalse(BankLogoAssets.isHexColorDark("#XYZ"))
-        XCTAssertFalse(BankLogoAssets.isHexColorDark("12345"))  // ungültige Länge
-    }
 }
 
 // MARK: - BankLogoCache Tests
@@ -155,13 +120,5 @@ final class BankLogoCacheTests: XCTestCase {
         }
         XCTAssertNotEqual(regular, masked, "Regular und Mask-File müssen unterschiedliche Pfade haben")
         XCTAssertTrue(masked.lastPathComponent.contains("-mask"))
-    }
-
-    func test_hasMask_truForBranchesWithMaskInCatalog() {
-        XCTAssertTrue(BankLogoCache.hasMask(forLogoId: "comdirect"))
-    }
-
-    func test_hasMask_falseForUnknown() {
-        XCTAssertFalse(BankLogoCache.hasMask(forLogoId: "nonsense-bank"))
     }
 }

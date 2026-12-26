@@ -132,10 +132,11 @@ public enum WidgetDaten {
             .appendingPathComponent(dateiname)
     }
 
-    public static func logoURL(_ name: String) -> URL? {
+    /// `dunkel`: das einfarbige Zeichen für den Dunkelmodus, sonst das Farblogo.
+    public static func logoURL(_ name: String, dunkel: Bool) -> URL? {
         FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: gruppe)?
-            .appendingPathComponent(name)
+            .appendingPathComponent(dunkel ? "dunkel-" + name : name)
     }
 
     private static var kodierer: JSONEncoder {

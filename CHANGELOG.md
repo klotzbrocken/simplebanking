@@ -42,6 +42,7 @@
 - **Der freie Betrag bis zum Gehalt rechnet ohne deinen persönlichen Puffer.** Das gilt auch für den Vorschlag, aufzurunden.
 - **Beim Einrichten holt die App ein halbes Jahr Umsätze und speichert sie gleich.** Für mehr als 90 Tage verlangen Banken eine eigene Freigabe. Lehnst du sie ab, werden es 90 Tage. Bisher waren es 60, und gespeichert wurden sie erst beim Öffnen der Umsatzliste.
 - **Kategorien entstehen nach denselben Regeln wie auf dem iPhone.** Beide Apps lesen dieselbe Händlerliste und zuerst den Code, den die Bank mitschickt, dann den Text. Die Liste kennt jetzt mehr Alltagswörter, etwa Friseur, Reifen oder Deutschlandticket. Unbekannte Zahlungen mit Apple Pay stehen wie unbekannte Kartenzahlungen unter „Essen & Alltag“ statt unter „Sonstiges“. Was du selbst gewählt hast, bleibt.
+- **Im Dunkelmodus sind Bankzeichen einfarbig, wie in der Menüleiste.** Farbige Logos waren dort kaum zu lesen, etwa ein blaues auf Dunkelgrün. Im hellen Modus bleiben sie farbig. Das gilt überall, wo ein Konto steht, auch im Widget. Die Zeichen liefert YAXI, sonst ist es der Umriss des Logos.
 - **Die KI-Kategorisierung fragt nur noch nach Händlern, die die App nicht kennt,** und nach jedem nur einmal. Die Antwort bleibt eine Vermutung mit Fragezeichen, deine Wahl und deine Regeln gehen vor. Bisher ging jede Buchung unter „Sonstiges“ einzeln an den Anbieter, und beim nächsten Start war das Ergebnis wieder weg. Sie bleibt freiwillig und ab Werk aus.
 - **OpenAI antwortet mit GPT-6 Luna.** Das bisherige Modell GPT-4o mini schaltet OpenAI am 14. Januar 2027 ab.
 - **„Als Regel übernehmen“ ist aus den Buchungsdetails verschwunden,** dafür gibt es jetzt den Haken für alle Buchungen des Händlers. Deine Regeln bleiben und gehen vor.
@@ -61,6 +62,7 @@
 - **Eine unlesbare Regel reißt die anderen nicht mehr mit.** Kam eine aus einer neueren Version, waren alle Regeln weg, und die nächste Änderung überschrieb sie.
 - **„Override entfernen“ löscht keine Händlerregel mehr,** die für alle Buchungen gilt, sondern sagt, wo sie steht.
 - **„Gehaltseingang noch nicht erkannt“ kommt nur noch, wenn ein Gehalt fehlt:** Es kam zuletzt dreimal im Monatsabstand und ist seit mehr als drei Banktagen überfällig. Bisher sah den Hinweis jeden Monat, wer gar kein Gehalt bekommt.
+- **Das Widget für ein einzelnes Konto ist im Dunkelmodus lesbar.** Bisher stand dort helle Schrift auf hellem Grund.
 - **Weggeklickte Hinweise belegen keinen der fünf Plätze mehr.**
 - **Der Kategorie-Hinweis nennt „das 1,7-Fache des Üblichen“** statt „1,7× mehr als üblich“.
 - **Die Rückgabefrist steht nur noch an Lastschriften, für die sie gilt,** nicht mehr an Kartenzahlungen und Firmenlastschriften.

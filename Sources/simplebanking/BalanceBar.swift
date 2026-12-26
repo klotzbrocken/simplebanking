@@ -684,10 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Block, weil macOS bei Template-Bildern nur den Alpha-Kanal auswertet
         // und die voll deckende Karte komplett einfärbt. Die Mask ist
         // hintergrundlos und rendert als sauberes, hell/dunkel-adaptives Symbol.
-        if let brandId = brand?.id,
-           BankLogoCache.hasMask(forLogoId: brandId),
-           let maskURL = BankLogoCache.url(forLogoId: brandId, mask: true),
-           let maskImg = NSImage(contentsOf: maskURL) {
+        if let maskImg = brand.flatMap({ BankMark.maske(brandId: $0.id) }) {
             let sized = maskImg.trimmedToInk(fittingHeight: 16, maxWidth: 32)
             sized.isTemplate = true
             return sized
@@ -8858,7 +8855,7 @@ private struct FlyoutSlotSegmentedControl: View {
     /// Weitere Konten: kleinere Kachel, gedämpft.
     private func iconPill(_ item: FlyoutSlotItem) -> some View {
         logoTile(item, size: KontoKachel.inaktivLogo)
-            .opacity(KontoKachel.inaktivDeckkraft)
+            .opacity(KontoKachel.inaktivDeckkraft(dunkel: colorScheme == .dark))
             .frame(width: KontoKachel.inaktivKante, height: KontoKachel.inaktivKante)
             .background(Capsule(style: .continuous).fill(inactiveFill))
     }
@@ -9688,9 +9685,7 @@ private struct StatusBalanceFlyoutCardView: View {
                 if themed && !ThemeChrome.merchantLogosEnabled {
                     BTXMosaicIcon(category: .essenAlltag)
                 } else if let img = bankLogoImage {
-                    Image(nsImage: img).resizable().scaledToFit()
-                        .frame(width: 20, height: 20)
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    BankMark(image: img, size: 20)
                 } else {
                     Image(systemName: "cart.fill").font(.system(size: 16))
                         .foregroundColor(Color(NSColor.secondaryLabelColor))
@@ -9867,8 +9862,7 @@ private struct StatusBalanceFlyoutCardView: View {
                         .frame(width: 20, height: 20)
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 } else if let img = bankLogoImage {
-                    BankMark(image: img, brandId: bankLogoBrandId, size: 20,
-                             cornerRadius: 5, dark: dark)
+                    BankMark(image: img, brandId: bankLogoBrandId, size: 20, cornerRadius: 5)
                 } else {
                     Image(systemName: "wallet.pass")
                         .font(.system(size: 16))

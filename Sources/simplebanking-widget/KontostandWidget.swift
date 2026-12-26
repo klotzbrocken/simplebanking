@@ -102,6 +102,19 @@ struct Wasch {
     }
 }
 
+/// Eigene Ansicht, weil `containerBackground` den Hintergrund von außen holt: Dort liest `@Environment` immer „hell“.
+private struct Hintergrund: View {
+    @Environment(\.colorScheme) private var schema
+    let stimmung: WidgetSchnappschuss.Stimmung?
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.background)
+            if let w = Wasch(stimmung, dunkel: schema == .dark) { w.verlauf }
+        }
+    }
+}
+
 struct KontostandAnsicht: View {
     @Environment(\.widgetFamily) private var familie
     @Environment(\.colorScheme) private var schema
@@ -131,12 +144,7 @@ struct KontostandAnsicht: View {
     }
 
     /// Ein Konto: ganze Fläche in seiner Money-Heat. Alle Konten: neutral, die Zeilen färben sich.
-    var hintergrund: some View {
-        ZStack {
-            Rectangle().fill(.background)
-            if let k = einzel, let w = wasch(k) { w.verlauf }
-        }
-    }
+    var hintergrund: some View { Hintergrund(stimmung: einzel?.stimmung) }
 
     // MARK: Ein Konto
 
@@ -242,10 +250,11 @@ struct KontostandAnsicht: View {
     @ViewBuilder
     private func logobild(_ k: WidgetSchnappschuss.Konto, seite: CGFloat) -> some View {
         let form = RoundedRectangle(cornerRadius: seite * 0.24, style: .continuous)
-        if let name = k.logo, let url = WidgetDaten.logoURL(name), let bild = NSImage(contentsOf: url) {
-            Image(nsImage: bild).resizable().scaledToFit()
+        let dunkel = schema == .dark
+        if let name = k.logo, let url = WidgetDaten.logoURL(name, dunkel: dunkel), let bild = NSImage(contentsOf: url) {
+            Image(nsImage: bild).resizable().renderingMode(dunkel ? .template : .original).scaledToFit()
                 .frame(width: seite, height: seite)
-                .clipShape(form)
+                .clipShape(RoundedRectangle(cornerRadius: dunkel ? 0 : seite * 0.24, style: .continuous))
         } else {
             Text(String(k.name.prefix(1)).uppercased())
                 .font(.system(size: seite * 0.55, weight: .bold, design: .rounded))
