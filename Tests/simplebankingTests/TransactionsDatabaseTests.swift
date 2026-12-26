@@ -134,6 +134,8 @@ final class TransactionsDatabaseTests: XCTestCase {
         XCTAssertEqual(try beginn(), "2026-03-01", "lange Pause: nicht weiter als die Umsatzliste")
         try TransactionsDatabase.upsert(transactions: [buchung("B", tag: "2026-04-10")], slotId: "s", bankId: testBankId)
         XCTAssertEqual(try beginn(), "2026-04-10", "kurze Pause: ab der letzten Buchung")
+        try TransactionsDatabase.upsert(transactions: [buchung("T", tag: "2026-05-20", status: "pending")], slotId: "s", bankId: testBankId)
+        XCTAssertEqual(try beginn(), "2026-04-10", "eine Vormerkung für später verkürzt den Abruf nicht")
         try TransactionsDatabase.upsert(transactions: [buchung("C", tag: "2026-04-29")], slotId: "s", bankId: testBankId)
         XCTAssertEqual(try beginn(), "2026-04-23", "aktueller Stand: sieben Tage")
     }

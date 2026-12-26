@@ -847,11 +847,12 @@ enum TransactionsDatabase {
     /// Feste sieben Tage ließen nach einer Pause eine Lücke. Bei einem leeren Konto lägen
     /// dann nur sieben Tage vor, und die Naht des MoneyMoney-Imports (`aeltesteBuchung`)
     /// stünde falsch. Alle Daten als yyyy-MM-dd, der Textvergleich ist der Datumsvergleich.
+    /// Vormerkungen zählen nicht: Eine Terminüberweisung liegt in der Zukunft und verdeckte die Pause.
     static func abrufBeginn(slotId: String, vor7Tagen: String, fenster: String,
                             bankId: String = "primary") throws -> String {
         try migrate(bankId: bankId)
         let juengste = try makeQueue(bankId: bankId).read { db in
-            try String.fetchOne(db, sql: "SELECT max(buchungsdatum) FROM transactions WHERE slot_id = ?",
+            try String.fetchOne(db, sql: "SELECT max(buchungsdatum) FROM transactions WHERE slot_id = ? AND status <> 'pending'",
                                 arguments: [slotId])
         }
         return max(fenster, min(vor7Tagen, juengste ?? ""))
