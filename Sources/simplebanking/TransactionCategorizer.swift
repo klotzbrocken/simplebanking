@@ -239,6 +239,7 @@ enum TransactionCategorizer {
     private static func ohneRegel(_ transaction: TransactionsResponse.Transaction, _ b: Regelbuchung) -> Einordnung {
         let e = regeln.einordnen(b, eigen: istEigeneSeite(b))
         if let k = gemerkt(transaction, b, sicher: !e.beleg.fraglich) { return Einordnung(kategorie: k, beleg: .gemerkt) }
+        if e.beleg.fraglich, let k = kiVermutung(b) { return Einordnung(kategorie: k, beleg: .vermutet) }
         return Einordnung(kategorie: TransactionCategory.from(jsonKey: e.kategorie) ?? .sonstiges, beleg: e.beleg)
     }
 
@@ -328,6 +329,40 @@ enum TransactionCategorizer {
         }
     }
 
+    // MARK: - Vermutungen der KI
+
+    private static let kiSchluessel = "kiKategorien"
+
+    /// Je Schlüssel eines Händlers, was der KI-Anbieter dazu sagte (`AICategorizationService`), leer für „unbekannt“.
+    private(set) static var kiVermutungen: [String: String] {
+        get { defaults.dictionary(forKey: kiSchluessel + ablage) as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: kiSchluessel + ablage) }
+    }
+
+    /// Gilt nur, solange der Nutzer die KI eingeschaltet hat.
+    private static func kiVermutung(_ b: Regelbuchung) -> TransactionCategory? {
+        guard UserDefaults.standard.bool(forKey: AICategorizationService.enabledKey) else { return nil }
+        return kiVermutungen.gemerkt(Haendlerschluessel(b), sicher: false).flatMap(TransactionCategory.from(displayName:))
+    }
+
+    static func merkeKI(_ antworten: [(Regelbuchung, String)]) {
+        var alle = kiVermutungen
+        for (b, kategorie) in antworten { alle.merke(kategorie, Haendlerschluessel(b)) }
+        kiVermutungen = alle
+    }
+
+    /// Händler ohne sichere Kategorie, nach denen die App die KI noch nicht gefragt hat, je mit einer Ausgabe. Bargeld sagt auch ihr nichts.
+    static func offenFuerKI(_ transactions: [TransactionsResponse.Transaction]) -> [Regelbuchung] {
+        let schon = kiVermutungen
+        var dabei: Set = [Haendlerschluessel.bargeld]
+        return transactions.filter { $0.parsedAmount < 0 }.compactMap { tx in
+            let b = mitHaendler(tx), s = Haendlerschluessel(b)
+            guard let name = s.name, !dabei.contains(name), schon.gemerkt(s, sicher: false) == nil, einordnung(tx, b).beleg.fraglich else { return nil }
+            dabei.insert(name)
+            return b
+        }
+    }
+
     // MARK: - Zehn Händler
 
     /// Eine `Fragerunde.Frage` in den Begriffen dieser App.
@@ -348,7 +383,8 @@ enum TransactionCategorizer {
             return Fragerunde.Ausgabe(buchung: b, kategorie: e.kategorie.rawValue, fraglich: e.beleg.fraglich)
         }
         return Fragerunde.fragen(ausgaben, ohne: ohneAntwort, liste: { TransactionCategory.from(jsonKey: $0)?.rawValue ?? $0 }).map { f in
-            Haendlerfrage(id: f.haendler, buchung: ab[f.buchungen[0]], anzahl: f.buchungen.count, vorschlaege: f.vorschlaege.compactMap(TransactionCategory.from(displayName:)))
+            let ki = kiVermutung(ausgaben[f.buchungen[0]].buchung), sonst = f.vorschlaege.compactMap(TransactionCategory.from(displayName:)).filter { $0 != ki }
+            return Haendlerfrage(id: f.haendler, buchung: ab[f.buchungen[0]], anzahl: f.buchungen.count, vorschlaege: Array(([ki].compactMap(\.self) + sonst).prefix(3)))
         }
     }
 
@@ -456,7 +492,7 @@ enum TransactionCategorizer {
             geaendert = true
         }
         if geaendert { persistOverrides(overrides) }
-        for ort in [gemerktSchluessel, gemerktSchluessel + ".demo"] {
+        for ort in [gemerktSchluessel, kiSchluessel].flatMap({ [$0, $0 + ".demo"] }) {
             guard let alle = defaults.dictionary(forKey: ort) as? [String: String] else { continue }
             defaults.set(alle.mapValues { Kategorienamen.normalisiert($0) == ziel ? neu : $0 }, forKey: ort)
         }

@@ -6463,6 +6463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Mit `displayDays`, damit nach einem Deep-Sync-Import auch Buchungen außerhalb der
         // `fetchDays`-Range in der Liste auftauchen.
         umsaetzeNeuLesen()
+        if let activeKey { Task { await AICategorizationService.nachAbruf(provider: activeProvider, apiKey: activeKey) } }
     }
 
     /// Die Umsatzliste neu aus der Datenbank, ohne Bankabruf: nach allem, was die Kategorie-Spalte ändert.

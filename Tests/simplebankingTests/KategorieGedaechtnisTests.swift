@@ -13,18 +13,19 @@ final class KategorieGedaechtnisTests: XCTestCase {
 
     override func tearDown() {
         UserDefaults.standard.set(regeln, forKey: AssignmentRules.storageKey)
-        for k in ["gemerkteKategorien", "gemerkteKategorien.demo", "haendlerOhneAntwort", "haendlerOhneAntwort.demo", TransactionCategorizer.overridesStorageKey] {
+        for k in ["gemerkteKategorien", "gemerkteKategorien.demo", "haendlerOhneAntwort", "haendlerOhneAntwort.demo", "kiKategorien", "kiKategorien.demo", TransactionCategorizer.overridesStorageKey] {
             TransactionCategorizer.defaults.removeObject(forKey: k)
         }
+        UserDefaults.standard.removeObject(forKey: AICategorizationService.enabledKey)
     }
 
     /// Mit Karte bei einem Laden, den keine Liste kennt: vermutet „Essen & Alltag“.
-    private func einkauf(_ e2e: String, bei name: String = "Kramsladen Fabelow", betrag: String = "-12.30", text: String = "Kartenzahlung") -> TransactionsResponse.Transaction {
+    private func einkauf(_ e2e: String, bei name: String = "Kramsladen Fabelow", betrag: String = "-12.30", text: String = "Kartenzahlung", zweck: String = "Einkauf") -> TransactionsResponse.Transaction {
         var tx = TransactionsResponse.Transaction(
             bookingDate: "2026-11-0\(e2e.count)", valueDate: nil, status: "booked", endToEndId: e2e,
             amount: .init(currency: "EUR", amount: betrag),
             creditor: .init(name: name, iban: nil, bic: nil), debtor: nil,
-            remittanceInformation: ["Einkauf"], additionalInformation: text, purposeCode: nil)
+            remittanceInformation: [zweck], additionalInformation: text, purposeCode: nil)
         tx.slotId = slot
         return tx
     }
@@ -157,9 +158,122 @@ final class KategorieGedaechtnisTests: XCTestCase {
         XCTAssertEqual(TransactionCategorizer.offeneHaendler(alle).count, 6)
     }
 
+    // MARK: - KI-Anbieter, wenn der Nutzer ihn einschaltet
+
+    /// Steht für den Anbieter und merkt sich, was hinausging.
+    private actor Anbieter {
+        private(set) var fragen: [String] = []
+        let antwort: @Sendable (Int) throws -> String
+        init(_ antwort: @escaping @Sendable (Int) throws -> String) { self.antwort = antwort }
+        func frage(_ text: String) throws -> String {
+            fragen.append(text)
+            return try antwort(fragen.count)
+        }
+    }
+
+    private func schalteKI(_ an: Bool = true) { UserDefaults.standard.set(an, forKey: AICategorizationService.enabledKey) }
+
+    private func frageKI(_ buchungen: [TransactionsResponse.Transaction], _ anbieter: Anbieter) async -> Int {
+        await AICategorizationService.einordnen({ buchungen }) { try await anbieter.frage($0) }
+    }
+
+    func test_kiFragtNurWennEingeschaltet() async {
+        let a = einkauf("a"), anbieter = Anbieter { _ in #"[{"id": 0, "category": "Freizeit"}]"# }
+        var beantwortet = await frageKI([a], anbieter)
+        XCTAssertEqual(beantwortet, 0)
+        let demo = UserDefaults.standard.object(forKey: "demoMode")
+        defer { UserDefaults.standard.set(demo, forKey: "demoMode") }
+        schalteKI()
+        UserDefaults.standard.set(true, forKey: "demoMode")
+        beantwortet = await frageKI([a], anbieter)
+        XCTAssertEqual(beantwortet, 0, "erfundene Buchungen gehen nicht hinaus")
+        let fragen = await anbieter.fragen
+        XCTAssertTrue(fragen.isEmpty)
+    }
+
+    func test_kiAntwortBleibtEineVermutung() async throws {
+        schalteKI()
+        let a = einkauf("a", zweck: "Kauf 4711 DE89 3704 0044 0532 0130 00"), b = einkauf("bb", betrag: "-99.00")
+        let anbieter = Anbieter { _ in #"[{"id": 0, "category": "Freizeit"}]"# }
+        let beantwortet = await frageKI([a, b, einkauf("ccc", bei: "REWE Markt"), einkauf("dddd", betrag: "20.00")], anbieter)
+        XCTAssertEqual(beantwortet, 1, "ein Händler, nur Ausgaben, nur was die App nicht kennt")
+        let gefragt = await anbieter.fragen
+        let frage = try XCTUnwrap(gefragt.first)
+        XCTAssertTrue(frage.contains("Kramsladen Fabelow"), frage)
+        XCTAssertFalse(frage.contains("0532"), frage)
+        XCTAssertFalse(frage.contains("REWE"), frage)
+
+        for tx in [a, b] { XCTAssertEqual(einordnung(tx), .init(kategorie: .freizeit, beleg: .vermutet)) }
+        // Die Fragerunde beginnt erst bei fünf Händlern.
+        let weitere = (1...4).flatMap { i in ["a", "bb"].map { einkauf($0, bei: "Laden \(i) Fabelow") } }
+        let runde = TransactionCategorizer.offeneHaendler([a, b] + weitere)
+        XCTAssertEqual(runde.first { $0.buchung.creditor?.name == "Kramsladen Fabelow" }?.vorschlaege.first, .freizeit)
+        _ = await frageKI([a, b], anbieter)
+        let anzahl = await anbieter.fragen.count
+        XCTAssertEqual(anzahl, 1, "je Händler nur einmal")
+
+        schalteKI(false)
+        XCTAssertEqual(einordnung(a), .init(kategorie: .essenAlltag, beleg: .vermutet), "aus heißt: wieder die Automatik")
+        schalteKI()
+        XCTAssertEqual(einordnung(a).kategorie, .freizeit)
+        AssignmentRules.save([AssignmentRules.make(conditions: [.init(field: .empfaenger, op: .contains, value: "kramsladen")], setCategory: .gesundheit, recurring: nil)])
+        XCTAssertEqual(einordnung(a), .init(kategorie: .gesundheit, beleg: .gewaehlt))
+        AssignmentRules.save([])
+        waehle(.shopping, a)
+        XCTAssertEqual(einordnung(b), .init(kategorie: .shopping, beleg: .gemerkt), "die eigene Wahl geht vor")
+    }
+
+    /// Eine Kategorie, die es nicht gibt oder die keine Ausgabe sein kann, ändert nichts, und gefragt wird auch dann nur einmal.
+    func test_kiErfindetKeineKategorie() async {
+        schalteKI()
+        let alle = ["a", "bb", "ccc"].map { einkauf($0, bei: "Laden \($0) Fabelow") }
+        let anbieter = Anbieter { _ in #"[{"id": 0, "category": "Raumfahrt"}, {"id": 1, "category": "Gehalt"}, {"id": 2, "category": "unbekannt"}]"# }
+        _ = await frageKI(alle, anbieter)
+        for tx in alle { XCTAssertEqual(einordnung(tx), .init(kategorie: .essenAlltag, beleg: .vermutet)) }
+        _ = await frageKI(alle, anbieter)
+        let anzahl = await anbieter.fragen.count
+        XCTAssertEqual(anzahl, 1)
+    }
+
+    /// Nach einem Fehler ist Schluss, das Beantwortete bleibt, und der nächste Abruf macht mit dem Rest weiter.
+    func test_kiFehlerBrichtAb() async {
+        schalteKI()
+        struct Fehler: Error {}
+        let alle = (10..<55).map { einkauf("a", bei: "Laden \($0) Fabelow") }
+        let anbieter = Anbieter { nr in
+            if nr == 2 { throw Fehler() }
+            return #"[{"id": 0, "category": "Freizeit"}]"#
+        }
+        var beantwortet = await frageKI(alle, anbieter)
+        XCTAssertEqual(beantwortet, 20)
+        var anzahl = await anbieter.fragen.count
+        XCTAssertEqual(anzahl, 2)
+        beantwortet = await frageKI(alle, anbieter)
+        XCTAssertEqual(beantwortet, 25)
+        anzahl = await anbieter.fragen.count
+        XCTAssertEqual(anzahl, 4)
+    }
+
+    func test_kiAntwortLesen() {
+        XCTAssertEqual(AICategorizationService.antworten("```json\n[{\"id\": \"1\", \"category\": \"Freizeit\"}, {\"id\": 7, \"category\": \"Shopping\"}]\n```", anzahl: 2), ["", TransactionCategory.freizeit.rawValue])
+        for unlesbar in ["", "Das weiß ich nicht.", "[]", "[1, 2]", "][", #"[{"id": 9, "category": "Freizeit"}]"#] { XCTAssertNil(AICategorizationService.antworten(unlesbar, anzahl: 2), unlesbar) }
+    }
+
+    func test_kiKenntDieUmbenannteKategorie() async {
+        schalteKI()
+        XCTAssertNil(Eigenkategorien.anlegen(name: "Hund", symbol: "pawprint"))
+        defer { Eigenkategorien.loeschen(name: "Haustier") }
+        XCTAssertTrue(AICategorizationService.auftrag.contains("\"Hund\""))
+        let a = einkauf("a")
+        _ = await frageKI([a], Anbieter { _ in #"[{"id": 0, "category": "Hund"}]"# })
+        XCTAssertEqual(einordnung(a).kategorie.rawValue, "Hund")
+        XCTAssertNil(Eigenkategorien.umbenennen(eigene: "Hund", auf: "Haustier"))
+        XCTAssertEqual(einordnung(a).kategorie.rawValue, "Haustier")
+    }
+
     // MARK: - Zusagen am Quelltext
 
-    /// Kategorien entstehen auf dem Mac. Bis 2.5.2 konnte ein KI-Anbieter sie vergeben.
+    /// Die Automatik kommt ohne Netz aus. Einen KI-Anbieter fragt nur `AICategorizationService`, und nur auf Wunsch.
     func test_einordnenBrauchtKeinNetz() throws {
         for datei in ["Zahlungsart", "Kategorieregeln", "Haendlerschluessel", "Fragerunde", "Erstattungen", "Faelligkeit", "MerchantNames", "Saldoauswahl", "Vorschau", "Eingaenge", "Hinweisregeln",
                       "TransactionCategorizer", "Fragerundenblatt"] {

@@ -72,7 +72,8 @@ enum AIProviderService {
             return try await openAICompatibleComplete(
                 providerName: "OpenAI",
                 url: URL(string: "https://api.openai.com/v1/chat/completions")!,
-                model: "gpt-4o-mini",
+                // Nachfolger von gpt-4o-mini, das OpenAI am 14.01.2027 abschaltet.
+                model: "gpt-6-luna",
                 apiKey: apiKey, systemPrompt: systemPrompt, userMessage: userMessage,
                 maxTokens: maxTokens, temperature: temperature)
         }
@@ -136,13 +137,19 @@ enum AIProviderService {
 
         struct Msg: Encodable { let role: String; let content: String }
         struct Payload: Encodable {
-            let model: String; let max_tokens: Int; let temperature: Double
-            let messages: [Msg]
+            let model: String; let messages: [Msg]
+            let max_tokens: Int?; let temperature: Double?
+            let max_completion_tokens: Int?; let reasoning_effort: String?
         }
+        // OpenAIs neue Modelle lehnen `max_tokens` ab, `temperature` je nach Einstellung auch, und sie denken sonst auf
+        // Kosten der Antwort nach.
+        let openAI = providerName == "OpenAI"
         req.httpBody = try JSONEncoder().encode(Payload(
-            model: model, max_tokens: maxTokens, temperature: temperature,
+            model: model,
             messages: [Msg(role: "system", content: systemPrompt),
-                       Msg(role: "user", content: userMessage)]))
+                       Msg(role: "user", content: userMessage)],
+            max_tokens: openAI ? nil : maxTokens, temperature: openAI ? nil : temperature,
+            max_completion_tokens: openAI ? maxTokens : nil, reasoning_effort: openAI ? "none" : nil))
 
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

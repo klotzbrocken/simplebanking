@@ -109,3 +109,45 @@ final class AIHTTPErrorTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Was an OpenAI und Mistral geht
+
+/// Fängt die Anfrage ab, bevor sie den Mac verlässt.
+private final class Abfang: URLProtocol {
+    nonisolated(unsafe) static var koerper: [String: Any] = [:]
+
+    override class func canInit(with request: URLRequest) -> Bool { ["api.openai.com", "api.mistral.ai"].contains(request.url?.host) }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var daten = Data()
+        if let strom = request.httpBodyStream {
+            strom.open()
+            var puffer = [UInt8](repeating: 0, count: 4096)
+            while case let n = strom.read(&puffer, maxLength: puffer.count), n > 0 { daten.append(contentsOf: puffer[..<n]) }
+            strom.close()
+        }
+        Self.koerper = (try? JSONSerialization.jsonObject(with: daten) as? [String: Any]) ?? [:]
+        if let url = request.url, let antwort = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
+            client?.urlProtocol(self, didReceive: antwort, cacheStoragePolicy: .notAllowed)
+        }
+        client?.urlProtocol(self, didLoad: Data(#"{"choices": [{"message": {"content": "ja"}}]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+final class AIAnfrageTests: XCTestCase {
+    /// OpenAIs neue Modelle weisen `max_tokens` ab. Mistral kennt nur das.
+    func test_jederAnbieterBekommtSeineFelder() async throws {
+        URLProtocol.registerClass(Abfang.self)
+        defer { URLProtocol.unregisterClass(Abfang.self) }
+        for (anbieter, da, weg) in [(AIProvider.openai, "max_completion_tokens", "max_tokens"), (.mistral, "max_tokens", "max_completion_tokens")] {
+            let antwort = try await AIProviderService.complete(provider: anbieter, apiKey: "test", systemPrompt: "s", userMessage: "u", maxTokens: 300, temperature: 0)
+            XCTAssertEqual(antwort, "ja")
+            XCTAssertEqual(Abfang.koerper[da] as? Int, 300, anbieter.displayName)
+            XCTAssertNil(Abfang.koerper[weg], anbieter.displayName)
+            XCTAssertEqual(Abfang.koerper["temperature"] == nil, anbieter == .openai)
+            XCTAssertEqual(Abfang.koerper["reasoning_effort"] as? String, anbieter == .openai ? "none" : nil)
+        }
+    }
+}

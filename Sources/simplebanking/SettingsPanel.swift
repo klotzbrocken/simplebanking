@@ -313,6 +313,7 @@ struct SettingsView: View {
     /// Opt-in für die Freitext-Chat-Funktion (default aus). Der Chat sendet
     /// Ergebniszeilen an den KI-Anbieter, darum reicht ein hinterlegter Key nicht.
     @AppStorage("aiChatEnabled") private var aiChatEnabled: Bool = false
+    @AppStorage(AICategorizationService.enabledKey) private var aiCategorizationEnabled = false
     @ObservedObject private var licenseManager = LicenseManager.shared
     @State private var licenseKeyInput: String = ""
     @State private var licenseStatusMessage: String = ""
@@ -1185,11 +1186,11 @@ struct SettingsView: View {
 
     private var aiAssistantSettings: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SettingsSectionHeader(title: t("AI-Assistent (experimentell)", "AI assistant (experimental)"), icon: "cpu")
+            SettingsSectionHeader(title: t("KI-Assistent (experimentell)", "AI assistant (experimental)"), icon: "cpu")
 
             Text(t(
-                "Mit einem API‑Key beantwortet der KI-Chat auch freie Fragen zu deinen Umsätzen. Kategorien vergibt die App ohne KI-Anbieter, direkt auf deinem Mac. Der API‑Key wird verschlüsselt lokal gespeichert.",
-                "With an API key, the AI chat also answers free-form questions about your transactions. Categories are assigned on your Mac, without any AI provider. The API key is stored encrypted locally."
+                "Mit einem API‑Key beantwortet der KI-Chat auch freie Fragen zu deinen Umsätzen, und auf Wunsch ordnet die KI unbekannte Händler ein. Beides ist aus, bis du es einschaltest. Der API‑Key wird verschlüsselt lokal gespeichert.",
+                "With an API key, the AI chat also answers free-form questions about your transactions, and if you like, the AI categorizes unknown merchants. Both are off until you turn them on. The API key is stored encrypted locally."
             ))
                 .font(ThemeFonts.body(size: 12))
                 .foregroundColor(.secondary)
@@ -3837,6 +3838,19 @@ struct SettingsView: View {
 
             // AI Assistant
             aiAssistantSettings
+
+            Divider()
+
+            SettingsToggleRow(
+                title: t("KI-Kategorisierung", "AI categorization"),
+                subtitle: t(
+                    "Nach jedem Abruf ordnet dein KI-Anbieter die Händler des aktiven Kontos ein, die die App nicht kennt. Er bekommt je Händler einmal Name, Verwendungszweck und Betrag, dazu die Namen deiner Kategorien, aber keine IBAN. Seine Antwort bleibt eine Vermutung mit Fragezeichen, deine eigene Wahl und deine Regeln gehen vor.",
+                    "After each refresh, your AI provider categorizes the merchants of the active account that the app doesn't know. For each merchant it gets name, reference and amount once, plus the names of your categories, but no IBAN. Its answer stays a guess with a question mark; your own choice and your rules come first."
+                ),
+                isOn: $aiCategorizationEnabled
+            )
+            .disabled(!activeProviderHasKey && !aiCategorizationEnabled)
+            .onChange(of: aiCategorizationEnabled) { _ in AssignmentRules.aendern {} }
 
             Divider()
 
