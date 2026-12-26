@@ -17,7 +17,8 @@
 - **„Gemerkte Händler“ in „Regeln & Zuordnungen“** zeigt, was du so festgelegt hast, und nimmt es auf Klick zurück.
 - **simplesend sagt, wenn eine Überweisung das Urteil kippt,** etwa „Danach: Knapp bis 24.11.“
 - **Den Gehaltstag lernt die App aus den Umsätzen,** solange du keinen eingestellt hast.
-- **Die Einstellungen sind so groß wie die breite Umsatzliste und die Auswertungen.** Die Bereiche stehen links in einer Leiste statt in einer Reihe oben.
+- **Die Einstellungen sind so groß wie die breite Umsatzliste und die Auswertungen.** Die Bereiche stehen links in einer Leiste mit roten Symbolen, jede Seite hat einen Kopf mit ihrem Namen.
+- **Suche in den Einstellungen.** Sie findet jeden Schalter und jeden Abschnitt in allen Bereichen. Ein Treffer springt hin und hebt die Stelle kurz hervor.
 - **„Unterstützen“ in den Einstellungen:** ein Kaffee über Ko-fi oder ein Stern auf GitHub. Den Stern bietet auch das „Neu in simplebanking“-Fenster nach einem Update an.
 - **simplesend ist so groß wie die schmale Umsatzliste.** Es ist genauso hoch, und die Größe bleibt beim Suchen und Aufklappen gleich. Für eine Überweisung reichen Empfänger und Betrag. Echtzeit, Termin und Beleg stehen hinter der aufklappbaren Zeile „Ausführung“.
 - **Echtzeit ist ein Schalter.** An versucht Echtzeit und weicht auf die normale Überweisung aus, wenn die Bank es nicht kann. Aus sendet normal. Die Wahl „Nur Echtzeit“ entfällt.

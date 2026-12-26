@@ -11,10 +11,13 @@ struct KIVerbindenView: View {
     @State private var sonstige: [MCPClientStore.Client] = []
 
     private func t(_ de: String, _ en: String) -> String { L10n.t(de, en) }
+    private static var titel: String { L10n.t("Mit KI verbinden", "Connect to AI") }
+
+    init() { Einstellungssuche.titel(Self.titel, dazu: "MCP " + KIClient.allCases.map(\.titel).joined(separator: " ")) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SettingsSectionHeader(title: t("Mit KI verbinden", "Connect to AI"), icon: "sparkles")
+            SettingsSectionHeader(title: Self.titel, icon: "sparkles")
 
             Text(t(
                 "Ein Klick legt für den Client einen eigenen Zugang an und trägt ihn dort ein. Lesend, bis Du es änderst. Ein getrennter Zugang ist sofort ungültig; ein Programm auf diesem Mac kann die Daten aber weiterhin direkt lesen.",

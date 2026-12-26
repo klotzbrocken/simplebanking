@@ -275,6 +275,9 @@ struct SettingsView: View {
     /// Sprung zur Kategorienkarte — sie steht unten im Finanzen-Reiter, und das „+"
     /// in der Buchungsansicht meint genau sie, nicht den Reiter.
     @State private var scrollToKategorien: Bool = false
+    @State private var suche = ""
+    /// Titel, zu dem die Suche gerade springt.
+    @State private var suchziel: String?
 
     // Kategorien (global, nicht pro Konto — siehe Eigenkategorien)
     @State private var neueKategorie: String = ""
@@ -364,7 +367,9 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private func t(_ de: String, _ en: String) -> String {
-        L10n.t(de, en)
+        let text = L10n.t(de, en)
+        Einstellungssuche.text(text)
+        return text
     }
 
     private var normalizedBalanceSignalThresholds: BalanceSignalThresholds {
@@ -827,35 +832,132 @@ struct SettingsView: View {
     }
     
     /// Die Leiste links. Die Zahlen stehen in `settingsLastTab`, darum bleibt jede bei ihrem Bereich.
-    private var bereiche: [(nummer: Int, titel: String, symbol: String)] {
-        [(0, t("Allgemein", "General"), "gearshape"),
-         (1, t("Konten", "Accounts"), "building.columns"),
-         (2, t("Finanzen", "Finance"), "chart.pie"),
-         (3, t("Verhalten", "Behavior"), "cursorarrow.click.2"),
-         (4, t("Sicherheit", "Security"), "lock.shield"),
-         (7, t("Erweiterungen", "Extensions"), "puzzlepiece.extension"),
-         (6, "Labs", "flask"),
-         (8, t("Unterstützen", "Support the project"), "heart"),
-         (5, t("Über", "About"), "info.circle")]
+    /// Auch in `inhalt` wird gesucht.
+    private var bereiche: [(nummer: Int, titel: String, inhalt: String, symbol: String)] {
+        [(0, t("Allgemein", "General"), t("Start, Mitteilungen, Kurzbefehle und Updates", "Startup, notifications, shortcuts and updates"), "gearshape"),
+         (1, t("Konten", "Accounts"), t("Verbundene Konten, Abruf, Dispo, Puffer und Sicherung", "Connected accounts, refresh, overdraft, buffer and backup"), "building.columns"),
+         (2, t("Finanzen", "Finance"), t("Kontoring, Money Mass Index und Kategorien", "Account Ring, Money Mass Index and categories"), "chart.pie"),
+         (3, t("Verhalten", "Behavior"), t("Hinweise, Menüleiste, Dock, Sprache und Aussehen", "Hints, menu bar, Dock, language and appearance"), "cursorarrow.click.2"),
+         (4, t("Sicherheit", "Security"), t("Touch ID, App-Passwort und Zurücksetzen", "Touch ID, app password and reset"), "lock.shield"),
+         (7, t("Erweiterungen", "Extensions"), t("KI-Programme, Kommandozeile, simplesend und Raycast", "AI apps, command line, simplesend and Raycast"), "puzzlepiece.extension"),
+         (6, "Labs", t("KI-Assistent, Händler-Logos und Experimentelles", "AI assistant, merchant logos and experiments"), "flask"),
+         (8, t("Unterstützen", "Support the project"), t("Ein Kaffee über Ko-fi oder ein Stern auf GitHub", "A coffee on Ko-fi or a star on GitHub"), "heart"),
+         (5, t("Über", "About"), t("Version, Neuigkeiten, Lizenz und Protokoll", "Version, news, license and log"), "info.circle")]
     }
 
     private var bereichsleiste: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            ForEach(bereiche, id: \.nummer) { bereich in
-                Seitenleistenzeile(aktiv: selectedTab == bereich.nummer, beschriftung: bereich.titel, mitTheme: false) {
-                    Image(systemName: bereich.symbol)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .frame(width: 18, height: 18)
-                } aktion: {
-                    selectedTab = bereich.nummer
+        let sucht = !suche.allSatisfy(\.isWhitespace)
+        let funde = sucht ? suchindex(konto: selectedSlotIfStillPresent ?? multibankingStore.slots.first).filter { Einstellungssuche.passt(suche, auf: $0.texte) } : []
+        return VStack(alignment: .leading, spacing: 8) {
+            // Enter öffnet, was im Titel passt, sonst den ersten Fund.
+            suchfeld { (funde.first { Einstellungssuche.passt(suche, auf: [$0.titel]) } ?? funde.first).map(springe) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(bereiche.filter { b in !sucht || funde.contains { $0.bereich == b.nummer } }, id: \.nummer) { bereich in
+                        Seitenleistenzeile(aktiv: selectedTab == bereich.nummer, beschriftung: bereich.titel, einstellungen: true) {
+                            Image(systemName: bereich.symbol)
+                                .font(.system(size: 15))
+                                .foregroundColor(selectedTab == bereich.nummer ? .primary : .logoRot)
+                                .frame(width: 24, height: 20)
+                                .accessibilityHidden(true)
+                        } aktion: {
+                            selectedTab = bereich.nummer
+                        }
+                        ForEach(funde.filter { $0.bereich == bereich.nummer && $0.titel != bereich.titel }) { fund in
+                            Button { springe(zu: fund) } label: {
+                                Text(fund.titel)
+                                    .font(ThemeFonts.body(size: 13))
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.leading, 38)
+                                    .padding(.trailing, 8)
+                                    .padding(.vertical, 5)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    if sucht && funde.isEmpty {
+                        Text(t("Nichts gefunden", "Nothing found"))
+                            .font(ThemeFonts.body(size: 13))
+                            .foregroundColor(.secondary)
+                            .padding(8)
+                    }
                 }
             }
-            Spacer(minLength: 0)
         }
         .padding(8)
         .frame(width: Seitenleiste.breite)
         .background(Color.primary.opacity(0.05).ignoresSafeArea(.all, edges: .top))
+    }
+
+    private func suchfeld(oeffnen: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+                .accessibilityHidden(true)
+            TextField(t("Einstellungen durchsuchen", "Search settings"), text: $suche,
+                      prompt: Text(t("Einstellungen durchsuchen", "Search settings")).foregroundStyle(.secondary))
+                .textFieldStyle(.plain)
+                .font(ThemeFonts.body(size: 13))
+                .onSubmit(oeffnen)
+                .onExitCommand { suche = "" }
+            if !suche.isEmpty {
+                Button { suche = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                    .buttonStyle(.plain)
+                    .beschriftet(t("Suche löschen", "Clear search"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
+    }
+
+    /// Alles, was die Suche finden kann. Die Seiten der Konten sind gleich aufgebaut, darum steht eines für alle.
+    func suchindex(konto: BankSlot?) -> [Einstellungssuche.Fund] {
+        bereiche.flatMap { bereich in
+            Einstellungssuche.sammle(bereich.nummer, bereich.titel, dazu: bereich.inhalt) {
+                if bereich.nummer == 1 { _ = accountsGeneralSection; _ = sicherungSettings } else { _ = seite(bereich.nummer) }
+            }
+        } + (konto.map { konto in
+            // Der Bereich selbst ist oben schon dabei.
+            Einstellungssuche.sammle(1, "", imKonto: true) { _ = accountsPerSlotSection(slot: konto) }.dropFirst()
+        } ?? [])
+    }
+
+    private func springe(zu fund: Einstellungssuche.Fund) {
+        if fund.bereich == 1 {
+            selectedSettingsSlotId = fund.imKonto ? (selectedSlotIfStillPresent ?? multibankingStore.slots.first)?.id : nil
+            loadSlotSettings()
+        }
+        selectedTab = fund.bereich
+        suchziel = fund.titel
+    }
+
+    @ViewBuilder
+    private func seite(_ nummer: Int) -> some View {
+        switch nummer {
+        case 0: generalSettings
+        case 1: accountsSettings
+        case 2: financeSettings
+        case 3: behaviorSettings
+        case 4: securitySettings
+        case 5: aboutSection
+        case 6: labsSettings
+        case 7: erweiterungenSettings
+        case 8: UnterstuetzenAnsicht()
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var kopf: some View {
+        if let bereich = bereiche.first(where: { $0.nummer == selectedTab }) {
+            TabHeader(bereich.titel, subtitle: bereich.inhalt)
+            Divider()
+        }
     }
 
     var body: some View {
@@ -863,31 +965,12 @@ struct SettingsView: View {
             bereichsleiste
 
             // Content
+            VStack(alignment: .leading, spacing: 0) {
+            kopf
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        switch selectedTab {
-                        case 0:
-                            generalSettings
-                        case 1:
-                            accountsSettings
-                        case 2:
-                            financeSettings
-                        case 3:
-                            behaviorSettings
-                        case 4:
-                            securitySettings
-                        case 5:
-                            aboutSection
-                        case 6:
-                            labsSettings
-                        case 7:
-                            erweiterungenSettings
-                        case 8:
-                            UnterstuetzenAnsicht()
-                        default:
-                            EmptyView()
-                        }
+                        seite(selectedTab)
                     }
                     // Ohne diese Zeile bestimmt das **breiteste** Element die Breite des
                     // gesamten Inhalts. Passt es nicht ins Fenster, zentriert SwiftUI den
@@ -932,7 +1015,21 @@ struct SettingsView: View {
                         scrollToQuickSend = false
                     }
                 }
+                .task(id: suchziel) {
+                    guard let ziel = suchziel else { return }
+                    do {
+                        // Wie oben: erst die Seite aufbauen lassen, dann springen.
+                        try await Task.sleep(for: .milliseconds(180))
+                        withAnimation { proxy.scrollTo(ziel, anchor: .center) }
+                        try await Task.sleep(for: .seconds(1.5))
+                        suchziel = nil
+                    } catch {}   // Ein neuerer Fund hat diesen abgelöst.
+                }
+                .environment(\.suchziel, suchziel)
             }
+            }
+            // Der Kopf steht oben in der Titelleiste neben der Ampel.
+            .ignoresSafeArea(.container, edges: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.panelBackground.ignoresSafeArea())
@@ -1048,8 +1145,7 @@ struct SettingsView: View {
             
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Mitteilungen bei neuen Kontobewegungen", "Notifications for new bookings"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Mitteilungen bei neuen Kontobewegungen", "Notifications for new bookings"))
                     Text(t("Benachrichtigung anzeigen, wenn neue Umsätze erkannt werden", "Show a notification when new transactions are detected"))
                         .font(ThemeFonts.body(size: 11))
                         .foregroundColor(.secondary)
@@ -1079,8 +1175,7 @@ struct SettingsView: View {
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Kurzbefehl: Flyout", "Shortcut: Flyout"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Kurzbefehl: Flyout", "Shortcut: Flyout"))
                     Text(t("Flyout oder Kontostand ein-/ausblenden", "Show flyout or toggle balance"))
                         .font(ThemeFonts.body(size: 11))
                         .foregroundColor(.secondary)
@@ -1101,8 +1196,7 @@ struct SettingsView: View {
             // Hold-to-Show: zentriertes Flyout mit Dim-Overlay
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Zentriert anzeigen (Halten)", "Centered (hold-to-show)"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Zentriert anzeigen (Halten)", "Centered (hold-to-show)"))
                     Text(t(
                         "Statt am Status-Item aufzupoppen erscheint das Flyout solange der Hotkey gedrückt wird zentriert auf dem Bildschirm. Hintergrund wird abgedunkelt; Loslassen schließt.",
                         "Instead of popping up at the status item, the flyout appears centered on screen while the hotkey is held. Background dims; release closes."
@@ -1121,8 +1215,7 @@ struct SettingsView: View {
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Kurzbefehl: Aktualisieren", "Shortcut: Refresh"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Kurzbefehl: Aktualisieren", "Shortcut: Refresh"))
                     Text(t("Bank-Refresh systemweit auslösen (auch wenn die App im Hintergrund ist)",
                            "Trigger bank refresh system-wide (also when the app is in background)"))
                         .font(ThemeFonts.body(size: 11))
@@ -1585,8 +1678,7 @@ struct SettingsView: View {
             // --- Abfrage-Intervall ---
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Abfrage-Intervall", "Refresh interval"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Abfrage-Intervall", "Refresh interval"))
                     Text(t("Wie oft soll der Kontostand automatisch abgefragt werden?", "How often should the balance be refreshed automatically?"))
                         .font(ThemeFonts.body(size: 11)).foregroundColor(.secondary)
                 }
@@ -1694,8 +1786,7 @@ struct SettingsView: View {
 
                             // Gehaltseingang — mehrzeilig (chip buttons + optional day picker)
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(t("Gehaltseingang", "Salary incoming day"))
-                                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                                Einstellungstitel(t("Gehaltseingang", "Salary incoming day"))
                                 HStack(spacing: 6) {
                                     ForEach([
                                         (0, t("Anfang", "Start")),
@@ -1836,151 +1927,148 @@ struct SettingsView: View {
                         .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
 
                         // ─── Card 2b: Bankfarben-Tönung (pro Slot) ──────────
-                        if let slotId = selectedSettingsSlotId {
-                            VStack(alignment: .leading, spacing: 10) {
-                                SettingsSectionHeader(
-                                    title: t("Anzeige", "Display"),
-                                    icon: "paintpalette"
-                                )
-                                SettingsRow(
-                                    title: t("Diese Bank in Bankfarbe einfärben",
-                                             "Tint this bank's transaction list"),
-                                    subtitle: t("Aus = neutraler Hintergrund nur für diesen Slot. Globaler Schalter unter Verhalten → Darstellung.",
-                                                "Off = neutral background for this slot only. Global switch under Behavior → Appearance.")
-                                ) {
-                                    Toggle("", isOn: Binding(
-                                        get: { BankTintProvider.slotEnabled(slotId: slotId) },
-                                        set: { newValue in
-                                            UserDefaults.standard.set(
-                                                newValue,
-                                                forKey: BankTintProvider.perSlotKey(slotId)
-                                            )
-                                            NotificationCenter.default.post(name: .bankTintChanged, object: nil)
-                                        }
-                                    ))
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                                }
+                        let slotId = slot.id
+                        VStack(alignment: .leading, spacing: 10) {
+                            SettingsSectionHeader(
+                                title: t("Anzeige", "Display"),
+                                icon: "paintpalette"
+                            )
+                            SettingsRow(
+                                title: t("Diese Bank in Bankfarbe einfärben",
+                                         "Tint this bank's transaction list"),
+                                subtitle: t("Aus = neutraler Hintergrund nur für diesen Slot. Globaler Schalter unter Verhalten → Darstellung.",
+                                            "Off = neutral background for this slot only. Global switch under Behavior → Appearance.")
+                            ) {
+                                Toggle("", isOn: Binding(
+                                    get: { BankTintProvider.slotEnabled(slotId: slotId) },
+                                    set: { newValue in
+                                        UserDefaults.standard.set(
+                                            newValue,
+                                            forKey: BankTintProvider.perSlotKey(slotId)
+                                        )
+                                        NotificationCenter.default.post(name: .bankTintChanged, object: nil)
+                                    }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
                             }
-                            .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
                         }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
 
                         // ─── Card 2c: Aufrunden (pro Slot) ───────
-                        if selectedSettingsSlotId != nil {
-                            VStack(alignment: .leading, spacing: 10) {
-                                SettingsSectionHeader(
-                                    title: t("Aufrunden", "Round-up"),
-                                    icon: "arrow.down.to.line.compact"
-                                )
-                                Text(t("Der Kontostand wird abgerundet angezeigt, Buchungen in ganzen Euro. Was über dem glatten Betrag liegt, schickst du über Senden aufs Sparkonto. ⌥ gedrückt halten zeigt alles exakt.",
-                                       "The balance is shown rounded down, transactions in whole euros. Send what's above the even amount to your savings account via Send. Hold ⌥ to see exact amounts."))
-                                    .font(ThemeFonts.body(size: 11))
-                                    .foregroundColor(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 10) {
+                            SettingsSectionHeader(
+                                title: t("Aufrunden", "Round-up"),
+                                icon: "arrow.down.to.line.compact"
+                            )
+                            Text(t("Der Kontostand wird abgerundet angezeigt, Buchungen in ganzen Euro. Was über dem glatten Betrag liegt, schickst du über Senden aufs Sparkonto. ⌥ gedrückt halten zeigt alles exakt.",
+                                   "The balance is shown rounded down, transactions in whole euros. Send what's above the even amount to your savings account via Send. Hold ⌥ to see exact amounts."))
+                                .font(ThemeFonts.body(size: 11))
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                                SettingsRow(title: t("Aufrunden aktivieren", "Enable round-up")) {
-                                    Toggle("", isOn: Binding(
-                                        get: { currentSlotSettings.roundupEnabled },
+                            SettingsRow(title: t("Aufrunden aktivieren", "Enable round-up")) {
+                                Toggle("", isOn: Binding(
+                                    get: { currentSlotSettings.roundupEnabled },
+                                    set: { newValue in
+                                        currentSlotSettings.roundupEnabled = newValue
+                                        saveCurrentSlotSettings()
+                                    }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                            }
+
+                            if currentSlotSettings.roundupEnabled {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(t("Schrittweite", "Step size"))
+                                        .font(ThemeFonts.body(size: 12))
+                                        .foregroundColor(.secondary)
+                                        // Die Beschriftungsspalte ist hier **nicht**
+                                        // fest: Die Segmentsteuerung daneben kann nicht
+                                        // schmaler als 336 pt, und 185 + 8 + 336 = 529
+                                        // passt in keine 480 pt. Genau diese Zeile hat
+                                        // die ganze Seite auseinandergedrückt.
+                                        .frame(maxWidth: 185, alignment: .leading)
+                                    Picker("", selection: Binding(
+                                        get: { currentSlotSettings.glattSchrittCents },
                                         set: { newValue in
-                                            currentSlotSettings.roundupEnabled = newValue
+                                            currentSlotSettings.glattSchrittCents = newValue
+                                            saveCurrentSlotSettings()
+                                        }
+                                    )) {
+                                        ForEach(Glatt.schrittOptionen, id: \.cents) { option in
+                                            Text(option.label).tag(option.cents)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .labelsHidden()
+                                }
+
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(t("Sparkonto-Name", "Savings account name"))
+                                        .font(ThemeFonts.body(size: 12))
+                                        .foregroundColor(.secondary)
+                                        .frame(width: 185, alignment: .leading)
+                                    TextField(t("z.B. Tagesgeld DKB", "e.g. DKB Savings"), text: Binding(
+                                        get: { currentSlotSettings.savingsAccountName ?? "" },
+                                        set: { newValue in
+                                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            currentSlotSettings.savingsAccountName = trimmed.isEmpty ? nil : trimmed
                                             saveCurrentSlotSettings()
                                         }
                                     ))
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
                                 }
 
-                                if currentSlotSettings.roundupEnabled {
+                                VStack(alignment: .leading, spacing: 4) {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        Text(t("Schrittweite", "Step size"))
-                                            .font(ThemeFonts.body(size: 12))
-                                            .foregroundColor(.secondary)
-                                            // Die Beschriftungsspalte ist hier **nicht**
-                                            // fest: Die Segmentsteuerung daneben kann nicht
-                                            // schmaler als 336 pt, und 185 + 8 + 336 = 529
-                                            // passt in keine 480 pt. Genau diese Zeile hat
-                                            // die ganze Seite auseinandergedrückt.
-                                            .frame(maxWidth: 185, alignment: .leading)
-                                        Picker("", selection: Binding(
-                                            get: { currentSlotSettings.glattSchrittCents },
-                                            set: { newValue in
-                                                currentSlotSettings.glattSchrittCents = newValue
-                                                saveCurrentSlotSettings()
-                                            }
-                                        )) {
-                                            ForEach(Glatt.schrittOptionen, id: \.cents) { option in
-                                                Text(option.label).tag(option.cents)
-                                            }
-                                        }
-                                        .pickerStyle(.segmented)
-                                        .labelsHidden()
-                                    }
-
-                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        Text(t("Sparkonto-Name", "Savings account name"))
+                                        Text(t("Sparkonto-IBAN", "Savings IBAN"))
                                             .font(ThemeFonts.body(size: 12))
                                             .foregroundColor(.secondary)
                                             .frame(width: 185, alignment: .leading)
-                                        TextField(t("z.B. Tagesgeld DKB", "e.g. DKB Savings"), text: Binding(
-                                            get: { currentSlotSettings.savingsAccountName ?? "" },
+                                        TextField("DE...", text: Binding(
+                                            get: { currentSlotSettings.savingsAccountIban ?? "" },
                                             set: { newValue in
-                                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                                                currentSlotSettings.savingsAccountName = trimmed.isEmpty ? nil : trimmed
+                                                let normalized = TransferRequest.normalizeIban(newValue)
+                                                currentSlotSettings.savingsAccountIban = normalized.isEmpty ? nil : normalized
                                                 saveCurrentSlotSettings()
                                             }
                                         ))
                                         .textFieldStyle(RoundedBorderTextFieldStyle())
                                     }
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                            Text(t("Sparkonto-IBAN", "Savings IBAN"))
-                                                .font(ThemeFonts.body(size: 12))
+                                    if let iban = currentSlotSettings.savingsAccountIban, !iban.isEmpty {
+                                        let isValid = (try? TransferRequest.validateIban(iban)) != nil
+                                        HStack(spacing: 4) {
+                                            Image(systemName: isValid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                            Text(isValid
+                                                ? t("IBAN gültig", "IBAN valid")
+                                                : t("IBAN ungültig", "Invalid IBAN"))
+                                        }
+                                        .font(ThemeFonts.body(size: 11))
+                                        .foregroundColor(isValid ? .green : .orange)
+                                        .padding(.leading, 193)
+                                        if isValid, Glatt.gleicheBank(iban, glattKontoIban) {
+                                            Text(t("Gleiche Bank: Übertrag meist ohne Freigabe.",
+                                                   "Same bank: transfer usually without approval."))
+                                                .font(ThemeFonts.body(size: 11))
                                                 .foregroundColor(.secondary)
-                                                .frame(width: 185, alignment: .leading)
-                                            TextField("DE...", text: Binding(
-                                                get: { currentSlotSettings.savingsAccountIban ?? "" },
-                                                set: { newValue in
-                                                    let normalized = TransferRequest.normalizeIban(newValue)
-                                                    currentSlotSettings.savingsAccountIban = normalized.isEmpty ? nil : normalized
-                                                    saveCurrentSlotSettings()
-                                                }
-                                            ))
-                                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                                                .padding(.leading, 193)
                                         }
-                                        if let iban = currentSlotSettings.savingsAccountIban, !iban.isEmpty {
-                                            let isValid = (try? TransferRequest.validateIban(iban)) != nil
-                                            HStack(spacing: 4) {
-                                                Image(systemName: isValid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                                Text(isValid
-                                                    ? t("IBAN gültig", "IBAN valid")
-                                                    : t("IBAN ungültig", "Invalid IBAN"))
-                                            }
-                                            .font(ThemeFonts.body(size: 11))
-                                            .foregroundColor(isValid ? .green : .orange)
-                                            .padding(.leading, 193)
-                                            if isValid, Glatt.gleicheBank(iban, glattKontoIban) {
-                                                Text(t("Gleiche Bank: Übertrag meist ohne Freigabe.",
-                                                       "Same bank: transfer usually without approval."))
-                                                    .font(ThemeFonts.body(size: 11))
-                                                    .foregroundColor(.secondary)
-                                                    .padding(.leading, 193)
-                                            }
-                                        }
-                                    }
-
-                                    if let gespart = glattGespart, gespart.cents > 0 {
-                                        Text(t("Mit Aufrunden gespart: \(Glatt.euroCent(gespart.cents))\(gespart.seit.map { " seit \(Self.glattSeit($0))" } ?? "")",
-                                               "Saved with round-up: \(Glatt.euroCent(gespart.cents))\(gespart.seit.map { " since \(Self.glattSeit($0))" } ?? "")"))
-                                            .font(ThemeFonts.body(size: 12))
                                     }
                                 }
+
+                                if let gespart = glattGespart, gespart.cents > 0 {
+                                    Text(t("Mit Aufrunden gespart: \(Glatt.euroCent(gespart.cents))\(gespart.seit.map { " seit \(Self.glattSeit($0))" } ?? "")",
+                                           "Saved with round-up: \(Glatt.euroCent(gespart.cents))\(gespart.seit.map { " since \(Self.glattSeit($0))" } ?? "")"))
+                                        .font(ThemeFonts.body(size: 12))
+                                }
                             }
-                            .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
-                            .task(id: "\(selectedSettingsSlotId ?? "")|\(currentSlotSettings.savingsAccountIban ?? "")") { ladeGlattGespart() }
                         }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
+                        .task(id: "\(selectedSettingsSlotId ?? "")|\(currentSlotSettings.savingsAccountIban ?? "")") { ladeGlattGespart() }
 
                         // ─── Card 3: Kontostand-Schwellen (was "Money Mood") ─
                         VStack(alignment: .leading, spacing: 10) {
@@ -2491,8 +2579,7 @@ struct SettingsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "info.circle")
                         .foregroundColor(.sbBlueStrong)
-                    Text(t("Wie wird der Kontoring berechnet?", "How is the Account Ring calculated?"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Wie wird der Kontoring berechnet?", "How is the Account Ring calculated?"))
                 }
                 Text(t(
                     "Der Kontoring zeigt, wie dein aktueller Kontostand im Verhältnis zu deinem monatlichen Referenzwert steht. Ein voller Ring bedeutet: Du hast genug Puffer bis zum nächsten Eingang. Bei negativem Kontostand wechselt der Ring in den Dispo-Modus.",
@@ -2522,8 +2609,7 @@ struct SettingsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "info.circle")
                         .foregroundColor(.sbBlueStrong)
-                    Text(t("Wie wird der MMI berechnet?", "How is the MMI calculated?"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Wie wird der MMI berechnet?", "How is the MMI calculated?"))
                 }
                 Text(t(
                     "Der MMI ist ein normierter Wert zwischen 0 und 1. Er verbindet zwei Fragen: Sparst du im betrachteten Zeitraum Geld, und wie groß ist dein aktueller Puffer gemessen an deinen Ausgaben?",
@@ -2656,7 +2742,7 @@ struct SettingsView: View {
                 Divider().padding(.vertical, 2)
 
                 SettingsToggleRow(
-                    title: t("„Vorgemerkt\" als Pille anzeigen", "Show “Pending” as a pill"),
+                    title: t("„Vorgemerkt“ als Pille anzeigen", "Show “Pending” as a pill"),
                     subtitle: t(
                         "Markiert vorgemerkte Buchungen in der Umsatzliste mit einer eigenen Kapsel. Aus: Die Zeile bleibt gedimmt, aber ohne Kapsel – ruhiger, wenn viele Buchungen noch nicht gebucht sind.",
                         "Marks pending transactions in the list with their own pill. Off: the row stays dimmed but without the pill – calmer when many transactions are still pending."
@@ -2698,8 +2784,7 @@ struct SettingsView: View {
 
             // Language
             HStack {
-                Text(t("Sprache", "Language"))
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                Einstellungstitel(t("Sprache", "Language"))
                 Spacer()
                 Picker("", selection: $appLanguage) {
                     ForEach(AppLanguage.allCases, id: \.rawValue) { language in
@@ -2716,8 +2801,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(t("Theme", "Theme"))
-                            .font(ThemeFonts.body(size: 13, weight: .medium))
+                        Einstellungstitel(t("Theme", "Theme"))
                         Text(t(
                             "Wähle ein Theme aus .cfg-Dateien (Farben + Typografie).",
                             "Choose a theme from .cfg files (colors + typography)."
@@ -2757,8 +2841,7 @@ struct SettingsView: View {
 
             // Appearance
             HStack {
-                Text(t("Darstellung", "Appearance"))
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                Einstellungstitel(t("Darstellung", "Appearance"))
                 Spacer()
                 Picker("", selection: $appearanceMode) {
                     ForEach(AppearanceMode.allCases, id: \.rawValue) { mode in
@@ -2773,8 +2856,7 @@ struct SettingsView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Money-Mood Emoji in Menüleiste", "Money-mood emoji in menu bar"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Money-Mood Emoji in Menüleiste", "Money-mood emoji in menu bar"))
                     Text(t("Zeigt zusätzlich zum Bank-Logo ein Emoji passend zum aktuellen Saldo: 💀 🥵 🙃 🙂 😎. Im Unified-Mode (mehrere Konten zusammen) ausgeblendet.",
                            "Shows an emoji matching the current balance next to the bank logo: 💀 🥵 🙃 🙂 😎. Hidden in unified mode (multiple accounts combined)."))
                         .font(ThemeFonts.body(size: 11))
@@ -2800,8 +2882,7 @@ struct SettingsView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Kontostand-Widget", "Balance widget"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Kontostand-Widget", "Balance widget"))
                     Text(t("Zeigt deine Kontostände als Widget auf dem Schreibtisch und in der Mitteilungszentrale, auch wenn simplebanking gesperrt ist. Die Zahlen bleiben auf diesem Mac. Hinzufügen: Rechtsklick auf den Schreibtisch → „Widgets bearbeiten …“.",
                            "Shows your balances as a widget on the desktop and in Notification Center, even while simplebanking is locked. The numbers stay on this Mac. To add it: right-click the desktop → “Edit Widgets…”."))
                         .font(ThemeFonts.body(size: 11))
@@ -2827,9 +2908,8 @@ struct SettingsView: View {
             // nur der Bankfarben-Seitenstreifen als optionale Ergänzung.
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Bank-Farbstreifen in der Umsatzliste",
+                    Einstellungstitel(t("Bank-Farbstreifen in der Umsatzliste",
                            "Bank color stripe in the transaction list"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
                     Text(t("Schmaler Streifen in der Bankfarbe am linken Rand – hilft, die aktive Bank sofort zu erkennen. Die Liste selbst bleibt in der Money-Heat-Temperaturfarbe. Im Aufrunden-Modus aus.",
                            "Thin stripe in the bank color on the left edge – helps you spot the active bank. The list itself keeps the money-heat temperature color. Off in round-up mode."))
                         .font(ThemeFonts.body(size: 11))
@@ -2856,8 +2936,7 @@ struct SettingsView: View {
                 SettingsSectionHeader(title: t("Effekte", "Effects"), icon: "sparkles")
 
                 HStack(spacing: 8) {
-                    Text(t("Ripple bei Einnahme ab", "Ripple from income of"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Ripple bei Einnahme ab", "Ripple from income of"))
                     TextField("50", value: $confettiIncomeThreshold, format: .number)
                         .textFieldStyle(RoundedBorderTextFieldStyle())
                         .frame(width: 80)
@@ -2870,7 +2949,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
 
                 SettingsToggleRow(
-                    title: t("Dauerhaft", "Always on"),
+                    title: t("Ripple dauerhaft", "Ripple always on"),
                     subtitle: t("Ripple bei jedem Öffnen – nicht nur bei neuen Einnahmen.",
                                 "Ripple on every open – not only on new income."),
                     isOn: $rippleAlwaysOn
@@ -2884,14 +2963,8 @@ struct SettingsView: View {
 
     private var transferDelaySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SettingsSectionHeader(
-                title: t("simplesend", "simplesend"),
-                icon: "paperplane.fill"
-            )
-
             HStack(spacing: 8) {
-                Text(t("Verzögert ausführen", "Delay execution"))
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                Einstellungstitel(t("Verzögert ausführen", "Delay execution"))
                 Spacer()
                 Picker("", selection: $transferDelaySeconds) {
                     Text(t("Aus", "Off")).tag(0)
@@ -3717,9 +3790,6 @@ struct SettingsView: View {
 
     private var erweiterungenSettings: some View {
         VStack(alignment: .leading, spacing: 18) {
-            SettingsSectionHeader(title: t("Erweiterungen", "Extensions"),
-                                  icon: "puzzlepiece.extension")
-
             HStack(spacing: 8) {
                 Image(systemName: "info.circle")
                     .font(.system(size: 14, weight: .medium))
@@ -3746,8 +3816,7 @@ struct SettingsView: View {
             DisclosureGroup {
                 cliSettings.padding(.top, 8)
             } label: {
-                Label(t("Kommandozeile (CLI)", "Command line (CLI)"), systemImage: "terminal")
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                Label { Einstellungstitel(t("Kommandozeile (CLI)", "Command line (CLI)")) } icon: { Image(systemName: "terminal") }
             }
 
             if FeatureFlags.transferMoneyEnabled {
@@ -3878,8 +3947,7 @@ struct SettingsView: View {
             // Logo Cache löschen
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Logo-Cache löschen", "Clear Logo Cache"))
-                        .font(ThemeFonts.body(size: 13, weight: .medium))
+                    Einstellungstitel(t("Logo-Cache löschen", "Clear Logo Cache"))
                     Text(t(
                         "Alle gespeicherten Logos werden gelöscht und beim nächsten Anzeigen neu geladen.",
                         "All cached logos are deleted and reloaded on next display."
@@ -4336,6 +4404,12 @@ struct SettingsSectionHeader: View {
     let title: String
     let icon: String
 
+    init(title: String, icon: String) {
+        self.title = title
+        self.icon = icon
+        Einstellungssuche.titel(title)
+    }
+
     var body: some View {
         Label {
             Text(title)
@@ -4343,8 +4417,9 @@ struct SettingsSectionHeader: View {
         } icon: {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.accentColor)
+                .foregroundColor(.logoRot)
         }
+        .fundstelle(title)
         .padding(.bottom, 2)
     }
 }
@@ -4354,11 +4429,17 @@ private struct SettingsToggleRow: View {
     let subtitle: String
     @Binding var isOn: Bool
 
+    init(title: String, subtitle: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.subtitle = subtitle
+        _isOn = isOn
+        Einstellungssuche.titel(title)
+    }
+
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                Einstellungstitel(title)
                 Text(subtitle)
                     .font(ThemeFonts.body(size: 11))
                     .foregroundColor(.secondary)
@@ -4377,14 +4458,20 @@ private struct SettingsToggleRow: View {
 /// at the top of a multi-line label block.
 private struct SettingsRow<Trailing: View>: View {
     let title: String
-    var subtitle: String? = nil
-    @ViewBuilder let trailing: () -> Trailing
+    let subtitle: String?
+    let trailing: () -> Trailing
+
+    init(title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing
+        Einstellungssuche.titel(title)
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(ThemeFonts.body(size: 13, weight: .medium))
+                Einstellungstitel(title)
                 if let subtitle {
                     Text(subtitle)
                         .font(ThemeFonts.body(size: 11))

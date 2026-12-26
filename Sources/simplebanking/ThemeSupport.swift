@@ -1298,6 +1298,9 @@ extension Color {
     static var sbRedMid: Color    { dynamicHex(light: "#D98A8A", dark: "#E39A9A") }
     static var sbRedSoft: Color   { dynamicHex(light: "#F8E9E9", dark: "#402222") }
 
+    /// Das Rot aus dem App-Symbol, nur als Farbe der Marke. Eine Warnung nimmt `sbRedStrong`.
+    static var logoRot: Color { dynamicHex(light: "#F01828", dark: "#F83038") }
+
     // Burgundy — deep overdraft (Stufe unter Red, „stark im Minus")
     static var sbBurgundyStrong: Color { dynamicHex(light: "#7A2A2A", dark: "#B05050") }
 

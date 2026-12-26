@@ -397,13 +397,13 @@ struct Seitenleistenzeile<Symbol: View>: View {
     var kante = false
     let beschriftung: String
     var betrag: Double?
-    /// Themes färben nur Flyout und Umsatzliste, nicht die Einstellungen.
-    var mitTheme = true
+    /// In den Einstellungen ist die Leiste größer, und Themes färben sie nicht.
+    var einstellungen = false
     @ViewBuilder let symbol: () -> Symbol
     let aktion: () -> Void
 
     @Environment(\.colorScheme) private var farbschema
-    private var themed: Bool { mitTheme && !ThemeManager.shared.currentTheme.isDefault }
+    private var themed: Bool { !einstellungen && !ThemeManager.shared.currentTheme.isDefault }
 
     var body: some View {
         let gewicht: Font.Weight = aktiv ? .semibold : .regular
@@ -411,7 +411,7 @@ struct Seitenleistenzeile<Symbol: View>: View {
             HStack(spacing: 6) {
                 symbol()
                 Text(beschriftung)
-                    .font(mitTheme ? ThemeFonts.flyoutBody(size: 12, weight: gewicht) : ThemeFonts.body(size: 12, weight: gewicht))
+                    .font(einstellungen ? ThemeFonts.body(size: 14, weight: gewicht) : ThemeFonts.flyoutBody(size: 12, weight: gewicht))
                     .foregroundColor(themed ? Color.themedInk : .primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -425,7 +425,7 @@ struct Seitenleistenzeile<Symbol: View>: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.vertical, einstellungen ? 7 : 5)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(aktiv ? (farbschema == .dark ? Color.white.opacity(0.11)
