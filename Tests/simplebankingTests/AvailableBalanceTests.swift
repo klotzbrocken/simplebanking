@@ -1,4 +1,5 @@
 import XCTest
+import RoutexClient
 @testable import simplebanking
 
 final class AvailableBalanceTests: XCTestCase {
@@ -94,6 +95,21 @@ final class AvailableBalanceTests: XCTestCase {
         XCTAssertEqual(AvailableBalance.pendingDebitSum(tx, stand: datum("2026-12-22")), -10, accuracy: 0.001)
         XCTAssertEqual(AvailableBalance.pendingDebitSum(tx, stand: datum("2026-12-22"), bis: datum("2027-01-20")), -510, accuracy: 0.001)
         XCTAssertEqual(AvailableBalance.pendingDebitSum(tx, stand: datum("2027-01-14")), -510, accuracy: 0.001)
+    }
+
+    /// Für eine vorgemerkte Kartenzahlung nennt die ING einen Buchungstag 14 Tage nach dem Kauf.
+    func test_kartenzahlungStehtAmKauftagUndZaehltSofort() throws {
+        func tx(_ status: TransactionStatus, iban: String? = nil) throws -> TransactionsResponse.Transaction {
+            try XCTUnwrap(YaxiService.makeTransactionsResponse([
+                Transaction(bookingDate: ISODate("2026-11-24"), valueDate: ISODate("2026-11-10"), status: status,
+                            amount: .init(amount: -12.50, currency: "EUR"), creditor: Party(name: "Beispielmarkt", iban: iban)),
+            ], session: nil, connectionData: nil).transactions?.first)
+        }
+        let karte = try tx(.pending)
+        XCTAssertEqual(karte.bookingDate, "2026-11-10")
+        XCTAssertEqual(AvailableBalance.pendingDebitSum([karte], stand: datum("2026-11-12")), -12.50, accuracy: 0.001)
+        XCTAssertEqual(try tx(.pending, iban: "DE02120300000000202051").bookingDate, "2026-11-24", "eine Terminüberweisung behält ihren Tag")
+        XCTAssertEqual(try tx(.booked).bookingDate, "2026-11-24", "gebucht ist gebucht")
     }
 
     // MARK: - Verfügbarer Betrag: Vorgemerktes steckt schon drin

@@ -63,6 +63,7 @@
 - **Eine unlesbare Regel reißt die anderen nicht mehr mit.** Kam eine aus einer neueren Version, waren alle Regeln weg, und die nächste Änderung überschrieb sie.
 - **„Override entfernen“ löscht keine Händlerregel mehr,** die für alle Buchungen gilt, sondern sagt, wo sie steht.
 - **„Gehaltseingang noch nicht erkannt“ kommt nur noch, wenn ein Gehalt fehlt:** Es kam zuletzt dreimal im Monatsabstand und ist seit mehr als drei Banktagen überfällig. Bisher sah den Hinweis jeden Monat, wer gar kein Gehalt bekommt.
+- **Vorgemerkte Kartenzahlungen der ING stehen am Tag des Kaufs.** Die Bank nennt für sie einen Buchungstag 14 Tage später, und danach richtete sich bisher die Umsatzliste.
 - **Das Widget für ein einzelnes Konto ist im Dunkelmodus lesbar.** Bisher stand dort helle Schrift auf hellem Grund.
 - **Weggeklickte Hinweise belegen keinen der fünf Plätze mehr.**
 - **Der Kategorie-Hinweis nennt „das 1,7-Fache des Üblichen“** statt „1,7× mehr als üblich“.

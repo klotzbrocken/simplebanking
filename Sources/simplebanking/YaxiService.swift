@@ -2633,7 +2633,7 @@ enum YaxiService {
     }
 
     /// Gegenstück zu `makeBalancesResponse` für die reine Nutzlast.
-    private static func makeTransactionsResponse(
+    static func makeTransactionsResponse(
         _ nutzlast: [RoutexModels.Transaction]?,
         session: Data?,
         connectionData: Data?
@@ -2649,13 +2649,18 @@ enum YaxiService {
             let amountVal = (tx.amount.amount as NSDecimalNumber).doubleValue
             // Keep German comma format for stableIdentifier compatibility with existing DB entries
             let amountStr = String(format: "%.2f", amountVal).replacingOccurrences(of: ".", with: ",")
+            // Für eine vorgemerkte Kartenzahlung nennt die ING einen Buchungstag 14 Tage nach dem Kauf, wohl das Ende der
+            // Reservierung. Eine Terminüberweisung hat eine IBAN, ihr späterer Tag stimmt. Dieselbe Regel wie auf dem iPhone.
+            var buchungstag = tx.bookingDate
+            if tx.status == .pending, (amountVal < 0 ? tx.creditor : tx.debtor)?.iban == nil,
+               let kauf = tx.valueDate, let b = buchungstag, kauf.rawValue < b.rawValue { buchungstag = kauf }
 
             return TransactionsResponse.Transaction(
                 // `ISODate` ist seit SDK 0.5 ein Kalendertag ohne Uhrzeit und trägt die
                 // Zeichenkette von der Leitung unverändert in `rawValue`. Genau die
                 // wollen wir: Ein Umweg über `Date` würde in einer anderen Zeitzone
                 // gelegentlich auf den Vortag rutschen.
-                bookingDate: tx.bookingDate?.rawValue,
+                bookingDate: buchungstag?.rawValue,
                 valueDate:   tx.valueDate?.rawValue,
                 status:      statusString(tx.status),
                 endToEndId:  tx.endToEndID,
