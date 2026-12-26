@@ -314,6 +314,25 @@ struct SubscriptionsView: View {
                 Divider()
             }
 
+            // Der Weg zu `ZuvielBlock`. Hinter dem Symbol der Statistik allein war er nicht zu finden.
+            if !isLoading {
+                let summe = Zuviel.summe(fixkostenPosten, belege)
+                Button { viewMode = .stats } label: {
+                    HStack(spacing: 8) {
+                        Text(L10n.t("Wo zahle ich zu viel?", "Where am I paying too much?")).fontWeight(.semibold)
+                        Spacer()
+                        if summe > 0 { Text(L10n.t("Zusammen \(Self.fmt(cent: summe))", "\(Self.fmt(cent: summe)) in total")).monospacedDigit() }
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
+                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Divider()
+            }
+
             let conf = confirmed(for: activeTab)
             let poss = possible(for: activeTab)
 

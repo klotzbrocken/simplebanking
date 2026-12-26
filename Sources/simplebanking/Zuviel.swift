@@ -38,6 +38,11 @@ enum Zuviel {
         posten.compactMap { p in p.preis.flatMap { $0.teurer && $0.bestaetigt ? (p, $0) : nil } }.sorted { $0.preis.imJahr > $1.preis.imJahr }
     }
 
+    /// Neue Preise aufs Jahr gerechnet, dazu Gebühren, Zinsen und doppelt Abgebuchtes.
+    static func summe(_ posten: [SubscriptionCandidate], _ belege: Belege) -> Int {
+        teurer(posten).reduce(0) { $0 + $1.preis.imJahr } + belege.gebuehren.reduce(0, +) + belege.doppelt.reduce(0) { $0 + $1.cent }
+    }
+
     /// Verträge derselben Art. Ob einer davon zu viel ist, weiß nur der Nutzer.
     static func mehrere(_ posten: [SubscriptionCandidate]) -> [Mehrere] {
         let arten = Dictionary(grouping: posten.filter { $0.cadence.proJahr > 0 }) { p in
@@ -96,7 +101,7 @@ struct ZuvielBlock: View {
     var body: some View {
         let teurer = Zuviel.teurer(posten), mehrere = Zuviel.mehrere(posten), gebuehren = belege.gebuehren.reduce(0, +)
         let minus = konten.compactMap { k in reichweite.lagen[k.id]?.minus.flatMap { $0.tage > 0 ? (k, $0) : nil } }
-        let summe = teurer.reduce(0) { $0 + $1.preis.imJahr } + gebuehren + belege.doppelt.reduce(0) { $0 + $1.cent }
+        let summe = Zuviel.summe(posten, belege)
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
