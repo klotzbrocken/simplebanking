@@ -1187,10 +1187,20 @@ enum YaxiService {
         }
     }
 
+    /// Ob nach einem abgelehnten langen Zeitraum der kürzere zur Bank darf. Auch, wenn der Nutzer nur die Freigabe
+    /// dafür abgelehnt hat.
+    nonisolated static func darfKuerzer(nach fehler: any Error) -> Bool {
+        if case .canceled? = fehler as? RoutexError { return true }
+        return !(fehler is CancellationError) && darfMitDenselbenZugangsdatenWiederholen(fehler)
+    }
+
+    /// `tief`: mehr als 90 Tage zurück. Das darf die Bank ablehnen, ohne dass der Zugang darunter leidet:
+    /// ein einziger Versuch, und nichts Gespeichertes wird verworfen.
     static func fetchTransactions(
         userId: String,
         password: String,
         from: String,
+        tief: Bool = false,
         alwaysTrace: Bool = false,
         callSource: ErrorReportStore.CallSource = .normal,
         ausloeser: Freigabeausloeser = .hintergrund
@@ -1204,6 +1214,7 @@ enum YaxiService {
                 userId: userId,
                 password: password,
                 from: from,
+                tief: tief,
                 alwaysTrace: alwaysTrace,
                 callSource: callSource,
                 ausloeser: ausloeser
@@ -1225,6 +1236,7 @@ enum YaxiService {
         userId: String,
         password: String,
         from: String,
+        tief: Bool,
         alwaysTrace: Bool,
         callSource: ErrorReportStore.CallSource,
         ausloeser: Freigabeausloeser
@@ -1288,6 +1300,7 @@ enum YaxiService {
                 // Rohfehler vor der Einordnung — wie bei fetchBalances, aus demselben Grund.
                 AppLogger.log("fetchTransactions: Rohfehler vor Einordnung: \(String(reflecting: error))",
                               category: "YaxiService", level: "WARN")
+                guard !tief else { throw error }
                 // Einmal ermittelt, weil die Deutung im zweistufigen Wiederanlauf
                 // ein zweites Mal gebraucht wird.
                 let cdAlter = await sessionStore.connectionDataAge(slotId: slotSnapshot)
@@ -1457,6 +1470,8 @@ enum YaxiService {
             await writeTrace(client: client, label: "fetchTransactions", ticket: ticket,
                              error: error, traceId: traceId)
             AppLogger.log("fetchTransactions error: \(error.localizedDescription)", category: "YaxiService", level: "ERROR")
+            // Abgelehnt ist nur der lange Zeitraum: Zustimmung und Sitzungen bleiben für den kürzeren.
+            guard !tief else { throw error }
             await captureUnexpectedErrorIfNeeded(
                 error: error, client: client, ticket: ticket,
                 slotSnapshot: slotSnapshot, callName: "fetchTransactions",
@@ -2013,8 +2028,8 @@ enum YaxiService {
             // `Authenticated<T>` ist der JWT, nicht das Ergebnis. Signatur prüfen könnte
             // nur ein Backend mit dem HMAC-Schlüssel; für die Anzeige genügt laut SDK
             // das unverifizierte Auslesen.
-            let auftraege = try result.decodeUnverified().data.map { Dauerauftrag.aus($0) }
-            AppLogger.log("fetchStandingOrders: \(auftraege.count) Aufträge slot=\(slotSnapshot.prefix(8))",
+            let liste = try result.decodeUnverified().data, auftraege = liste.map { Dauerauftrag.aus($0) }
+            AppLogger.log("fetchStandingOrders: \(auftraege.count) Aufträge, mit Ende \(liste.count { $0.endDate != nil }), slot=\(slotSnapshot.prefix(8))",
                           category: "YaxiService")
             return DauerauftragsAbruf(auftraege: auftraege)
 
@@ -2624,6 +2639,11 @@ enum YaxiService {
         connectionData: Data?
     ) -> TransactionsResponse {
         let transactions = nutzlast ?? []
+        // Nur Anzahlen. Auf diese Felder wird erst gebaut, wenn genug Banken sie füllen.
+        AppLogger.log("Felder von \(transactions.count) Umsätzen: Kaufdatum \(transactions.count { $0.transactionDate != nil }), "
+                      + "Fremdwährung \(transactions.count { $0.originalAmount != nil }), Kurs \(transactions.count { !$0.exchanges.isEmpty }), "
+                      + "Entgelt \(transactions.count { !$0.fees.isEmpty }), Sammelbuchung \(transactions.count { $0.batch != nil })",
+                      category: "YaxiService")
 
         let mapped = transactions.map { tx -> TransactionsResponse.Transaction in
             let amountVal = (tx.amount.amount as NSDecimalNumber).doubleValue

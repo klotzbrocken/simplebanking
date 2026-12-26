@@ -27,19 +27,22 @@ enum Kontostandwidget {
                                           saldo: (String) -> Double?,
                                           abgerufen: (String) -> Date?,
                                           stufe: (String, Double) -> BalanceSignalLevel = { _, _ in .unknown },
-                                          logo: (String) -> String? = { _ in nil })
+                                          logo: (String) -> String? = { _ in nil },
+                                          urteil: (String) -> (text: String, bis: Date)? = { _ in nil })
         -> WidgetSchnappschuss {
         var konten: [WidgetSchnappschuss.Konto] = []
         var zeiten: [Date] = []
         for slot in slots where !slot.isReceiptSlot {
             guard let s = saldo(slot.id) else { continue }
+            let u = urteil(slot.id)
             konten.append(.init(id: slot.id,
                                 name: slot.nickname?.nilIfEmpty ?? slot.displayName.nilIfEmpty ?? "Konto",
                                 saldo: s,
                                 waehrung: slot.currency?.nilIfEmpty ?? "EUR",
                                 farbe: farbe(slot),
                                 stimmung: stimmung(stufe(slot.id, s)),
-                                logo: logo(slot.id)))
+                                logo: logo(slot.id),
+                                urteil: u?.text, urteilBis: u?.bis))
             if let z = abgerufen(slot.id) { zeiten.append(z) }
         }
         return WidgetSchnappschuss(konten: konten, stand: zeiten.min())
@@ -114,7 +117,8 @@ enum Kontostandwidget {
                     medium: cfg.balanceSignalMediumUpperBound,
                     veryGood: cfg.balanceSignalVeryGoodLowerBound))
             },
-            logo: { logos[$0] == nil ? nil : "logo-\($0).png" })
+            logo: { logos[$0] == nil ? nil : "logo-\($0).png" },
+            urteil: { ReichweiteStand.shared.lagen[$0]?.kurz })
         guard zuletzt != .an(neu) else { return }
         do {
             // Logos zuerst, damit das Widget beim Neuladen keine Datei vermisst.

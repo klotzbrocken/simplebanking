@@ -1,3 +1,4 @@
+import GRDB
 import XCTest
 @testable import simplebanking
 
@@ -45,9 +46,24 @@ final class KategorieKorrekturTests: XCTestCase {
         try TransactionsDatabase.upsert(transactions: [rewe(), rewe()], slotId: slot)
         let zwei = try gespeichert()
         let zweite = try XCTUnwrap(zwei.first { $0.anreicherungsSchluessel.hasSuffix("#2") })
-        TransactionCategorizer.waehle(.freizeit, fuer: zweite)
+        TransactionCategorizer.waehle(.freizeit, fuer: zweite, immer: false, vorher: nil)
         XCTAssertEqual(TransactionCategorizer.category(for: zweite), .freizeit)
         XCTAssertEqual(zwei.map { TransactionCategorizer.category(for: $0) }.filter { $0 == .freizeit }.count, 1, "die erste bleibt")
+    }
+
+    /// Dieselbe Wahl steht auch in der Spalte, die CLI und MCP lesen, je Buchung und Konto. Vom Abruf kommt kein Konto mit.
+    func test_spalteTraegtDieWahlJederBuchung() throws {
+        var vonDerBank = rewe()
+        vonDerBank.slotId = nil
+        try TransactionsDatabase.upsert(transactions: [vonDerBank, vonDerBank], slotId: slot)
+        for tx in try gespeichert() {
+            TransactionCategorizer.waehle(tx.anreicherungsSchluessel.hasSuffix("#2") ? .freizeit : .gesundheit, fuer: tx, immer: false, vorher: nil)
+        }
+        try TransactionsDatabase.upsert(transactions: [vonDerBank, vonDerBank], slotId: slot)
+        let spalte = try TransactionsDatabase.makeQueue().read { [slot] in
+            try String.fetchAll($0, sql: "SELECT kategorie FROM transactions WHERE slot_id = ? ORDER BY tx_id", arguments: [slot])
+        }
+        XCTAssertEqual(spalte, [TransactionCategory.gesundheit, .freizeit].map(\.displayName))
     }
 
     // MARK: K2
@@ -57,10 +73,10 @@ final class KategorieKorrekturTests: XCTestCase {
         let tx = rewe()
         AssignmentRules.save([regel(.freizeit)])
         XCTAssertEqual(TransactionCategorizer.category(for: tx), .freizeit)
-        TransactionCategorizer.waehle(.essenAlltag, fuer: tx)
+        TransactionCategorizer.waehle(.essenAlltag, fuer: tx, immer: false, vorher: nil)
         XCTAssertEqual(TransactionCategorizer.category(for: tx), .essenAlltag)
         // Zurück zu dem, was die Regel sagt: Dann braucht es keinen Einzelwert mehr.
-        TransactionCategorizer.waehle(.freizeit, fuer: tx)
+        TransactionCategorizer.waehle(.freizeit, fuer: tx, immer: false, vorher: nil)
         XCTAssertFalse(TransactionCategorizer.hasOverride(txID: tx.anreicherungsSchluessel, slotId: slot))
     }
 

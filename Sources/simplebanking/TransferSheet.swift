@@ -172,10 +172,13 @@ struct TransferSheet: View {
         return Spielraum(stand: Spielraum.cent(availableBalance), dispo: max(0, cfg.dispoLimit) * 100, puffer: max(0, cfg.pufferCent))
     }
 
-    /// Hinweis zu Puffer oder Dispo, solange der Betrag erlaubt ist. Über dem Rahmen spricht `hinweis`.
+    /// Hinweis zu Puffer oder Dispo, sonst wenn das Geld danach nicht mehr bis zum Gehalt reicht. Über dem Rahmen
+    /// spricht `hinweis`.
     private var spielraumHinweis: String? {
         guard phase == .idle, amountValue > 0, !amountExceedsDispoLimit, let s = spielraum else { return nil }
-        return Spielraum.hinweis(s.lage(Spielraum.cent(amountValue))) { formatEUR(Decimal($0) / 100) + " €" }
+        let cent = Spielraum.cent(amountValue)
+        return Spielraum.hinweis(s.lage(cent)) { formatEUR(Decimal($0) / 100) + " €" }
+            ?? ReichweiteStand.shared.lagen[slotId]?.danach(cent, am: scheduledDate)
     }
 
     /// Liegt ein gecachter Saldo vor? Gate für die Hard-Limit-Prüfung.

@@ -19,6 +19,8 @@ enum Auswertung {
         let offen: Double
         let posten: [[String: Any]]
         let abos: [[String: Any]]
+        /// „Reicht mein Geld?“ bis zum Gehalt und für 30 Tage, so wie die App es zeigt. Fehlt ohne Urteil.
+        let vorschau: [(feld: String, urteil: [String: Any])]
     }
 
     enum Fehler: Error, CustomStringConvertible {
@@ -63,7 +65,8 @@ enum Auswertung {
                 monatlich: (k["monthly_total_eur"] as? NSNumber)?.doubleValue ?? 0,
                 offen: (k["open_total_eur"] as? NSNumber)?.doubleValue ?? 0,
                 posten: k["fixed_costs"] as? [[String: Any]] ?? [],
-                abos: k["subscriptions"] as? [[String: Any]] ?? []))
+                abos: k["subscriptions"] as? [[String: Any]] ?? [],
+                vorschau: ["forecast_until_salary", "forecast_30_days"].compactMap { f in (k[f] as? [String: Any]).map { (f, $0) } }))
         }
         if konten.isEmpty, let slot { throw Fehler.keinKonto(slot) }
         return konten
@@ -80,6 +83,18 @@ enum Auswertung {
         if s < 3600 { return "vor \(s / 60) Min." }
         if s < 86_400 { return "vor \(s / 3600) Std." }
         return "vor \(s / 86_400) Tagen"
+    }
+
+    /// „Reicht bis 2026-11-24  üblich gehen 330 bis 490 € weg, verfügbar 520 €“
+    static func urteilszeile(_ u: [String: Any]) -> String {
+        func euro(_ feld: String) -> Int { Int(((u[feld] as? NSNumber)?.doubleValue ?? 0).rounded(.down)) }
+        let wort = switch u["verdict"] as? String {
+        case "enough": ANSIColor.green("Reicht")
+        case "tight": ANSIColor.yellow("Knapp")
+        default: ANSIColor.red("Reicht wohl nicht")
+        }
+        return "\(wort) bis \(u["until"] as? String ?? "?")"
+            + ANSIColor.dim("  üblich gehen \(euro("usual_spending_from_eur")) bis \(euro("usual_spending_to_eur")) € weg, verfügbar \(euro("available_eur")) €")
     }
 
     private static func betrag(_ e: [String: Any]) -> Double {
@@ -105,6 +120,7 @@ enum Auswertung {
             }
             print("Monatlich:  \(Format.padRightANSI(Format.colorMoney(-k.monatlich), to: 14))")
             print("Noch offen: \(Format.padRightANSI(Format.colorMoney(-k.offen), to: 14))")
+            for v in k.vorschau { print(urteilszeile(v.urteil)) }
             if posten.isEmpty {
                 print(ANSIColor.dim(nurOffene ? "  (nichts mehr offen)" : "  (keine Fixkosten erkannt)"))
             } else {
@@ -203,6 +219,7 @@ enum Auswertung {
                 block["cycle_end"] = k.zyklusEnde ?? NSNull()
                 block["monthly_total_eur"] = k.monatlich
                 block["open_total_eur"] = k.offen
+                for v in k.vorschau { block[v.feld] = v.urteil }
             }
             return block
         }

@@ -24,6 +24,17 @@ final class BalanceSubMetricsTests: XCTestCase {
         XCTAssertEqual(m.salaryDayOfMonth, 1)
     }
 
+    /// Der Puffer soll auf dem Konto bleiben. Überzogen ist erst, wer auch ohne ihn im Minus landet.
+    func test_pufferIstNichtFrei_aberNieUeberzogen() {
+        func m(_ saldo: Double) -> BalanceSubMetrics {
+            .compute(balance: saldo, leftToPay: 200, salaryDay: 1, toleranceBefore: 0, toleranceAfter: 0, puffer: 320, today: date(2026, 4, 15))
+        }
+        XCTAssertEqual([m(1000).availableAmount, m(1000).dailyBudget], [480, 30])
+        XCTAssertEqual([m(400).availableAmount, m(400).dailyBudget], [0, 0])
+        XCTAssertEqual([m(400).state, m(150).state], [.normal, .overdrawn])
+        XCTAssertEqual(m(150).availableAmount, -50)
+    }
+
     // MARK: - Gehalt fällig und noch nicht da
 
     /// Das Ziel bleibt bis zu fünf Tage auf dem Gehaltstag. Ohne Resttage fiel die Zeile vorher ganz weg.

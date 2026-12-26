@@ -68,16 +68,21 @@ struct RulesManagerView: View {
 
     @State private var rules: [AssignmentRule] = []
     @State private var merchantRules: [MerchantUserRule] = []
+    @State private var gemerkt: [String: String] = [:]
+    @State private var fragt = false
     @State private var assignments: RecurringAssignments = .init()
     @State private var showAssistant = false
     @State private var applyStatus: String = ""
     @State private var expandRules = true
+    @State private var expandGemerkt = false
     @State private var expandMerchant = false
     @State private var expandMarks = false
 
     private func reload() {
         rules = AssignmentRules.all()
         merchantRules = MerchantResolver.userRules()
+        // Unter IBAN und Gläubiger-ID steht dieselbe Wahl noch einmal.
+        gemerkt = TransactionCategorizer.gemerkte.filter { !$0.key.dropFirst().hasPrefix("id:") && !$0.key.dropFirst().hasPrefix("iban:") }
         assignments = RecurringAssignments.current()
     }
 
@@ -114,6 +119,9 @@ struct RulesManagerView: View {
         .frame(maxWidth: embedded ? .infinity : nil, maxHeight: embedded ? .infinity : nil)
         .background(Color.panelBackground)
         .onAppear { reload() }
+        .sheet(isPresented: $fragt, onDismiss: reload) {
+            Fragerundenblatt(konten: MultibankingStore.shared.slots.map(\.id), geladen: transactions)
+        }
     }
 
     private var listBody: some View {
@@ -140,6 +148,7 @@ struct RulesManagerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     rulesSection
+                    gemerktSection
                     merchantSection
                     markSection
                 }
@@ -208,7 +217,34 @@ struct RulesManagerView: View {
         return transactions.filter { rule.matches($0, cadence: AssignmentRules.cadence(for: $0, map: map)) }.count
     }
 
-    // MARK: Section 2 — Händler-Namen
+    // MARK: Section 2 — Gemerkte Händler
+
+    private var gemerktSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            collapsibleHeader("Gemerkte Händler", systemImage: "tag", count: gemerkt.count, isOpen: $expandGemerkt,
+                              hint: "Kategorien, die du für alle Buchungen eines Händlers gewählt hast. Deine Regeln gehen vor.",
+                              color: .sbGreenStrong)
+            if expandGemerkt {
+                ForEach(gemerkt.sorted { $0.key.dropFirst() < $1.key.dropFirst() }, id: \.key) { key, kategorie in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(key.dropFirst().prefix(1).uppercased() + key.dropFirst(2)).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            Text((TransactionCategory.from(displayName: kategorie)?.displayName ?? kategorie) + (key.hasPrefix("+") ? " · Eingänge" : ""))
+                                .font(.system(size: 11)).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button(role: .destructive) { AssignmentRules.aendern { TransactionCategorizer.vergiss(haendler: key) }; reload() } label: {
+                            Image(systemName: "trash").foregroundColor(.secondary)
+                        }.buttonStyle(.plain).help("Zurück zur Automatik").accessibilityLabel(Text("Zurück zur Automatik"))
+                    }
+                    .padding(14).accentCard(.sbGreenStrong)
+                }
+                Button("Offene Händler einordnen…") { fragt = true }.padding(.top, 2)
+            }
+        }
+    }
+
+    // MARK: Section 3 — Händler-Namen
 
     private var merchantSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -238,7 +274,7 @@ struct RulesManagerView: View {
         }
     }
 
-    // MARK: Section 3 — Eigene Regeln (manuelle Markierungen)
+    // MARK: Section 4 — Eigene Regeln (manuelle Markierungen)
 
     private var markSection: some View {
         VStack(alignment: .leading, spacing: 8) {

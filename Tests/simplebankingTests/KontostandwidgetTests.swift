@@ -48,6 +48,15 @@ final class KontostandwidgetTests: XCTestCase {
         XCTAssertEqual(s.konten.map(\.id), ["giro", "usd"])
     }
 
+    /// „Reicht bis 24.11.“ steht nur da, solange es gilt. Das Widget rechnet nicht selbst und zeichnet sich zu `urteilBis` neu.
+    func test_urteilStattStimmung_solangeEsGilt() {
+        let bis = Date(timeIntervalSince1970: 2_000)
+        let s = Kontostandwidget.schnappschuss(slots: [giro, usd], saldo: { ["giro": 500, "usd": 900][$0] }, abgerufen: { _ in nil },
+                                               stufe: { _, _ in .veryGood }, urteil: { $0 == "giro" ? ("Reicht bis 24.11.", bis) : nil })
+        XCTAssertEqual([0, 1].map { s.konten[$0].zeile(bis.addingTimeInterval(-1)) }, ["Reicht bis 24.11.", WidgetSchnappschuss.Stimmung.sehrGut.text])
+        XCTAssertEqual([0, 1].map { s.konten[$0].zeile(bis) }, [WidgetSchnappschuss.Stimmung.sehrGut.text, WidgetSchnappschuss.Stimmung.sehrGut.text])
+    }
+
     func test_dateiRundreise_undLoeschen() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("widgettest-\(UUID().uuidString)/kontostand.json")

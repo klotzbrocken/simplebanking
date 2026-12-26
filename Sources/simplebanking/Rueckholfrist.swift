@@ -30,37 +30,12 @@ enum Rueckholfrist {
 
     // MARK: - Ist es überhaupt eine Lastschrift?
 
-    /// ISO-20022: `RDDT` ist die Familie der eingezogenen Lastschriften, darunter liegen
-    /// `ESDD` (Basis), `PMDD`, `URDD` und `BBDD`. Letztere ist die Firmenlastschrift, ohne Frist.
-    static let isoLastschriftFamilie = "RDDT"
-    static let isoLastschriftUnterfamilien: Set<String> = ["ESDD", "PMDD", "URDD", "UPDD"]
-    static let isoFirmenlastschrift = "BBDD"
-
-    /// SWIFT-Transaktionsart. **Das ist der Code, den die Banken hier tatsächlich
-    /// liefern:** In den Beständen dieser Installation steht durchweg
-    /// `SWIFT:DDT;GVC:105` oder `SWIFT:DDT;GVC:106`, nie ein `ISO:`-Pfad. Wer nur nach
-    /// ISO sucht, findet keine einzige Lastschrift.
-    ///
-    /// `DDT` steht auch an Kartenzahlungen (106) und Firmenlastschriften (104). Beide lassen
-    /// sich nicht zurückgeben, darum entscheidet der deutsche Code, sobald einer dabei ist.
-    static let swiftLastschrift = "DDT"
-
-    /// Deutsche Geschäftsvorfallcodes mit acht Wochen Frist: 005 und 105 Basislastschrift,
-    /// 107 Lastschrift an der Kasse, 171 Lastschrift.
-    static let germanLastschriftGVCs: Set<String> = ["5", "05", "005", "105", "107", "171"]
-
+    /// Nur was die Bank mit einem Code sagt (`Zahlungsart.lautBank`), nie der Text. Firmenlastschrift und Karte
+    /// lassen sich nicht zurückgeben, auch wenn beide als `SWIFT:DDT` kommen: Der deutsche Code entscheidet.
     static func istLastschrift(code: String?) -> Bool {
-        let teile = (code ?? "").uppercased().split(separator: ";")
-        if let gvc = teile.first(where: { $0.hasPrefix("GVC:") }) {
-            return germanLastschriftGVCs.contains(String(gvc.dropFirst(4)))
-        }
-        return teile.contains { teil in
-            if teil.hasPrefix("ISO:") {
-                let stufen = teil.split(separator: "/").map(String.init)
-                guard let letzte = stufen.last, letzte != isoFirmenlastschrift else { return false }
-                return stufen.contains(isoLastschriftFamilie) || isoLastschriftUnterfamilien.contains(letzte)
-            }
-            return teil.hasPrefix("SWIFT:") && String(teil.dropFirst(6)) == swiftLastschrift
+        switch Zahlungsart.lautBank(Regelbuchung(cent: -1, code: code)) {
+        case .lastschrift, .kasse: true
+        default: false
         }
     }
 

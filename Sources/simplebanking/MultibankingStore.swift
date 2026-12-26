@@ -268,6 +268,9 @@ final class MultibankingStore: ObservableObject {
             "simplebanking.cachedBalance.\(slotId)",
             "simplebanking.lastSeenTxSig.\(slotId)",
             "simplebanking.saldoLuecke.\(slotId)",
+            "simplebanking.saldoart.\(slotId)",
+            Reichweite.umsaetzeBis(slotId),
+            Reichweite.lueckenlosAb(slotId),
         ] {
             defaults.removeObject(forKey: key)
         }
@@ -453,6 +456,7 @@ final class MultibankingStore: ObservableObject {
         let d = Self.defaults
         if let data = try? JSONEncoder().encode(slots) {
             d.set(data, forKey: slotsKey)
+            OwnPartyRegistry.geaendert()
         }
         d.set(activeIndex, forKey: activeIndexKey)
     }

@@ -62,6 +62,7 @@ enum YaxiDeepSyncImporter {
 
         do {
             try TransactionsDatabase.upsert(transactions: txs, slotId: slotId, purgeStalePending: false)
+            Reichweite.abgerufen(slotId: slotId, ab: from)
         } catch {
             throw ImportError.databaseFailed(error.localizedDescription)
         }

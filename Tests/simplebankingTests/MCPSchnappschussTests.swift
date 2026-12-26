@@ -77,12 +77,12 @@ final class MCPSchnappschussTests: XCTestCase {
         let netflix = try XCTUnwrap(posten.first { $0["merchant"] as? String == "Netflix" })
         XCTAssertEqual(netflix["open_this_cycle"] as? Bool, true)
         // Fälligkeit, nicht letzte Buchung, und zwar die nächste ab heute: Ein Datum in
-        // der Vergangenheit nützt als „nächste Fälligkeit" niemandem.
+        // der Vergangenheit nützt als „nächste Fälligkeit" niemandem. Am Wochenende bucht keine Bank.
         let tag = DateFormatter()
         tag.locale = Locale(identifier: "en_US_POSIX")
         tag.dateFormat = "yyyy-MM-dd"
         XCTAssertEqual(netflix["next_due"] as? String,
-                       tag.string(from: Calendar.current.date(byAdding: .month, value: 1, to: vorZehnTagen)!))
+                       tag.string(from: Calendar.current.banktag(ab: Calendar.current.date(byAdding: .month, value: 1, to: vorZehnTagen)!)))
         let versicherung = try XCTUnwrap(posten.first { $0["merchant"] as? String == "Musterversicherung" })
         XCTAssertEqual(versicherung["open_this_cycle"] as? Bool, false)
     }

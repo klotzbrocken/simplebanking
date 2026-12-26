@@ -79,12 +79,16 @@ struct BankSlotSettings: Codable {
         max(fetchDays > 0 ? fetchDays : 60, lastImportedDays ?? 0)
     }
 
+    /// Der Tag, an dem das Gehalt zuletzt kam. Lernt die App aus den Umsätzen (`Reichweite.erkannterTag`).
+    var erkannterGehaltstag: Int?
+
     /// Effective center day for the salary period, derived from preset.
+    /// Steht der Tag noch auf der Vorgabe 1, gilt der erkannte.
     var effectiveSalaryDay: Int {
         switch salaryDayPreset {
         case 0: return 1
         case 1: return 15
-        default: return salaryDay
+        default: return salaryDay == 1 ? erkannterGehaltstag ?? 1 : salaryDay
         }
     }
 
@@ -147,6 +151,7 @@ struct BankSlotSettings: Codable {
         tanVerfahrenName             = try? c.decodeIfPresent(String.self, forKey: .tanVerfahrenName)
         tanVerfahrenAngebote         = (try? c.decodeIfPresent([String: String].self, forKey: .tanVerfahrenAngebote)) ?? [:]
         pufferCent                   = (try? c.decodeIfPresent(Int.self, forKey: .pufferCent)) ?? 0
+        erkannterGehaltstag          = try? c.decodeIfPresent(Int.self, forKey: .erkannterGehaltstag)
     }
 }
 

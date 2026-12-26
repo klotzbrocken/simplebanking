@@ -230,35 +230,3 @@ final class KategorieUmzugTests: XCTestCase {
         XCTAssertEqual(TransactionCategorizer.overrideCategory(txID: txID, slotId: slot), .freizeit)
     }
 }
-
-/// Die Weißliste der KI-Zuordnung muss halten: Ohne sie schriebe jedes Wort, das das
-/// Modell erfindet, als Kategorie in die Datenbank.
-final class KIKategorieschluesselTests: XCTestCase {
-
-    func testEingebauterSchluesselWirdUebersetzt() {
-        XCTAssertEqual(AICategorizationService.kategorie(fuerSchluessel: "gastronomie", eigene: []),
-                       .gastronomie)
-    }
-
-    func testEigeneKategorieWirdAnDerListeGeprueft() {
-        XCTAssertEqual(AICategorizationService.kategorie(fuerSchluessel: "hund", eigene: ["Hund"])?.rawValue,
-                       "Hund")
-    }
-
-    func testErfundeneKategorieWirdVerworfen() {
-        XCTAssertNil(AICategorizationService.kategorie(fuerSchluessel: "Trinkgeld", eigene: ["Hund"]))
-    }
-
-    /// Ohne eigene Kategorien bleibt der Prompt wortgleich — die KI-Zuordnung soll sich
-    /// für niemanden ändern, der nichts angelegt hat.
-    func testPromptBleibtUnveraendertOhneEigeneKategorien() {
-        XCTAssertEqual(AIProviderService.categorizationSystemPrompt(eigeneKategorien: []),
-                       AIProviderService.CATEGORIZATION_SYSTEM_PROMPT)
-    }
-
-    func testEigeneKategorienStehenImPrompt() {
-        let prompt = AIProviderService.categorizationSystemPrompt(eigeneKategorien: ["Hund", "Kita"])
-        XCTAssertTrue(prompt.contains("\"Hund\""))
-        XCTAssertTrue(prompt.contains("\"Kita\""))
-    }
-}

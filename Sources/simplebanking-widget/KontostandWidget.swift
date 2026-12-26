@@ -64,7 +64,10 @@ struct Lieferant: AppIntentTimelineProvider {
         return Eintrag(date: .now, daten: context.isPreview && d == nil ? beispiel : d, auswahl: c.konto?.id)
     }
     func timeline(for c: KontoEinstellung, in context: Context) async -> Timeline<Eintrag> {
-        Timeline(entries: [Eintrag(date: .now, daten: WidgetDaten.lesen(), auswahl: c.konto?.id)], policy: .never)
+        // Danach nur noch, wenn ein Urteil abläuft.
+        let daten = WidgetDaten.lesen(), jetzt = Date.now
+        let zeiten = [jetzt] + Set((daten?.konten ?? []).compactMap(\.urteilBis)).filter { $0 > jetzt }.sorted()
+        return Timeline(entries: zeiten.map { Eintrag(date: $0, daten: daten, auswahl: c.konto?.id) }, policy: .never)
     }
 }
 
@@ -146,9 +149,10 @@ struct KontostandAnsicht: View {
             .foregroundStyle(w?.betrag ?? (k.saldo < 0 ? .red : .primary))
             .minimumScaleFactor(0.4).lineLimit(1)
             .privacySensitive()
-        let stimmung = Text(k.stimmung?.text ?? "")
+        let stimmung = Text(k.zeile(eintrag.date) ?? "")
             .font(.system(size: g == .systemSmall ? 12 : g == .systemMedium ? 14 : 17, weight: .medium))
-            .foregroundStyle(.secondary).lineLimit(1)
+            .foregroundStyle(.secondary).minimumScaleFactor(0.75).lineLimit(1)
+            .privacySensitive(k.urteil != nil)
         let logo: CGFloat = g == .systemSmall ? 22 : g == .systemMedium ? 24 : 30
 
         VStack(alignment: .leading, spacing: 2) {
@@ -272,8 +276,9 @@ struct KontostandAnsicht: View {
             if mitName {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(k.name).font(.system(size: schrift, weight: .medium)).lineLimit(1)
-                    if mitStimmung, let st = k.stimmung {
-                        Text(st.text).font(.system(size: schrift * 0.75)).foregroundStyle(.secondary).lineLimit(1)
+                    if mitStimmung, let zeile = k.zeile(eintrag.date) {
+                        Text(zeile).font(.system(size: schrift * 0.75)).foregroundStyle(.secondary).lineLimit(1)
+                            .privacySensitive(k.urteil != nil)
                     }
                 }
             }

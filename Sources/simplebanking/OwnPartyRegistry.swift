@@ -23,6 +23,11 @@ enum OwnPartyRegistry {
 
     private static let sperre = NSLock()
     nonisolated(unsafe) private static var eintraege: [String: Eintrag] = [:]
+    nonisolated(unsafe) private static var aenderungen = 0
+    /// Steigt mit jeder Änderung. `MerchantResolver` merkt sich Namen nur, solange er gleich bleibt.
+    static var stand: Int { sperre.lock(); defer { sperre.unlock() }; return aenderungen }
+    /// Auch ein neuer Kontoname zählt: Überträge heißen nach dem Konto.
+    static func geaendert() { sperre.lock(); aenderungen += 1; sperre.unlock() }
     /// Inhabernamen, die aus den Buchungen gelernt wurden.
     ///
     /// `BankSlot.ownerName` füllt sich erst bei einem **Kontenabruf**, und den macht
@@ -67,6 +72,7 @@ enum OwnPartyRegistry {
     static func registrieren(slotId: String, iban: String?, inhaber: String?) {
         sperre.lock(); defer { sperre.unlock() }
         eintraege[slotId] = Eintrag(iban: normalisierteIban(iban), inhaber: normalisierterName(inhaber))
+        aenderungen += 1
     }
 
     /// Ersetzt den gesamten Bestand — für den Aufruf beim Laden der Slots.
@@ -75,6 +81,7 @@ enum OwnPartyRegistry {
         eintraege = Dictionary(uniqueKeysWithValues: konten.map {
             ($0.slotId, Eintrag(iban: normalisierteIban($0.iban), inhaber: normalisierterName($0.inhaber)))
         })
+        aenderungen += 1
     }
 
     static func leeren() {
@@ -82,6 +89,7 @@ enum OwnPartyRegistry {
         eintraege = [:]
         gelernteInhaber = []
         gelernteBics = [:]
+        aenderungen += 1
         sperre.unlock()
         // Nie unter der Sperre schreiben, siehe `lerneInhaber`.
         speicher.removeObject(forKey: speicherschluessel)
@@ -138,6 +146,7 @@ enum OwnPartyRegistry {
                gelernteInhaber.insert(name).inserted {
                 namenNeu = gelernteInhaber.sorted()
             }
+            if bicsNeu != nil || namenNeu != nil { aenderungen += 1 }
         }
         sperre.unlock()
         // Erst nach `unlock` schreiben. `UserDefaults.set` benachrichtigt SwiftUI synchron,

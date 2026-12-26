@@ -51,7 +51,9 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
         case slotId = "slot_id"
     }
 
-    init(transaction: TransactionsResponse.Transaction, updatedAt: String) throws {
+    /// `txID` und `slotId`: der endgültige Schlüssel, falls er vom Fingerprint abweicht (zweimal dieselbe
+    /// Buchung), und das Konto, falls es nicht das aktive ist.
+    init(transaction: TransactionsResponse.Transaction, updatedAt: String, txID: String? = nil, slotId: String? = nil) throws {
         let encoder = JSONEncoder()
         let rawData = try encoder.encode(transaction)
         let rawJSON = String(data: rawData, encoding: .utf8) ?? "{}"
@@ -59,7 +61,7 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
         let valueDate = Self.normalizedDate(transaction.valueDate) ?? Self.normalizedDate(transaction.bookingDate) ?? "1970-01-01"
         let bookingDate = Self.normalizedDate(transaction.bookingDate) ?? valueDate
 
-        self.txID = Self.fingerprint(for: transaction)
+        self.txID = txID ?? Self.fingerprint(for: transaction)
         self.endToEndID = Self.clean(transaction.endToEndId)
         self.datum = valueDate
         self.buchungsdatum = bookingDate
@@ -77,30 +79,12 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
                                       debtorName: transaction.debtor?.fullName ?? transaction.debtor?.name,
                                       debtorIban: transaction.debtor?.iban,
                                       debtorBic: transaction.debtor?.bic)
-        let resolution = MerchantResolver.resolve(transaction: transaction)
-        let slotIdForCategory = transaction.slotId ?? TransactionsDatabase.activeSlotId
-        let category = TransactionCategorizer.category(
-            txID: self.txID,
-            slotId: slotIdForCategory,
-            amount: transaction.parsedAmount,
-            empfaenger: self.empfaenger,
-            absender: self.absender,
-            verwendungszweck: self.verwendungszweck,
-            additionalInformation: self.additionalInformation,
-            effectiveMerchant: resolution.effectiveMerchant,
-            // Die Gegen-IBAN muss mit, sonst erkennt der Schreibweg beim Abruf keine
-            // Umbuchung — und überschreibt beim nächsten Abruf still, was die
-            // Neuberechnung richtig gestellt hat. `self.iban` taugt dafür nicht: Die
-            // Spalte hält `creditor ?? debtor`, bei fehlendem Creditor also die eigene.
-            gegenseiteIban: transaction.parsedAmount < 0
-                ? transaction.creditor?.iban
-                : transaction.debtor?.iban,
-            istLastschrift: TransactionCategorizer.istLastschrift(
-                bankTransactionCode: transaction.bankTransactionCode,
-                additionalInformation: self.additionalInformation),
-            empfaengerNamen: MerchantResolver.gegenseitenNamen(transaction)
-        )
-        self.kategorie = category.displayName
+        // Händler und Kategorie, die der Nutzer gewählt hat, liegen unter Schlüssel und Konto.
+        var zeile = transaction
+        zeile.dbTxId = self.txID
+        if let slotId { zeile.slotId = slotId }
+        let resolution = MerchantResolver.resolve(transaction: zeile)
+        self.kategorie = TransactionCategorizer.neu(zeile).displayName
         self.effectiveMerchant = resolution.effectiveMerchant
         self.normalizedMerchant = resolution.normalizedMerchant
         self.merchantSource = resolution.source

@@ -59,11 +59,22 @@ public struct WidgetSchnappschuss: Codable, Equatable, Sendable {
         public var stimmung: Stimmung?
         /// Dateiname des Banklogos im gemeinsamen Ordner (`WidgetDaten.logoURL`).
         public var logo: String?
+        /// „Reicht bis 24.11.“, fertig aus der App, und bis wann das gilt.
+        public var urteil: String?
+        public var urteilBis: Date?
+
+        /// Das Urteil, solange es gilt, sonst die Stimmung.
+        public func zeile(_ jetzt: Date) -> String? {
+            urteilBis.map { $0 > jetzt } == true ? urteil ?? stimmung?.text : stimmung?.text
+        }
 
         public init(id: String, name: String, saldo: Double, waehrung: String,
-                    farbe: String? = nil, stimmung: Stimmung? = nil, logo: String? = nil) {
+                    farbe: String? = nil, stimmung: Stimmung? = nil, logo: String? = nil,
+                    urteil: String? = nil, urteilBis: Date? = nil) {
             self.id = id
             self.logo = logo
+            self.urteil = urteil
+            self.urteilBis = urteilBis
             self.name = name
             self.saldo = saldo
             self.waehrung = waehrung

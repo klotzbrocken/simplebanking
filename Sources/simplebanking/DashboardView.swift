@@ -240,7 +240,8 @@ struct DashboardView: View {
                     // Verpflichtung, auch wenn er keine Ausgabe ist. Überträge landen
                     // über `istUmbuchung` im Reiter „Sparen".
                     SubscriptionsView(transactions: model.transactions, embedded: true,
-                                      reloadToken: model.snapshotID)
+                                      reloadToken: model.snapshotID,
+                                      konten: model.isUnified ? MultibankingStore.shared.slots : model.slot.map { [$0] } ?? [])
                 case .calendar:
                     // `reloadToken` (= snapshotID) deckt Slot-Wechsel UND Same-Slot-Refresh ab;
                     // ersetzt das frühere `.id(slot)`, das nur den Slot-Wechsel erfasste.

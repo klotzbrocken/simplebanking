@@ -36,59 +36,52 @@ final class UmbuchungTests: XCTestCase {
 
     /// Ausgang auf ein eigenes Konto. Die Gegenseite ist der Empfänger.
     func test_ausgangAufEigenesKonto() {
-        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -1200, empfaenger: "Karl Mustermann", absender: nil, gegenseiteIban: zweiteIban, istLastschrift: false))
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -120000, gegenseite: "Karl Mustermann", iban: zweiteIban)))
     }
 
     /// Eingang vom eigenen Konto. Die Gegenseite ist der Absender.
     func test_eingangVomEigenenKonto() {
-        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: 1200, empfaenger: nil, absender: "Karl Mustermann", gegenseiteIban: eigeneIban, istLastschrift: false))
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: 120000, gegenseite: "Karl Mustermann", iban: eigeneIban)))
     }
 
     /// Der Fall, den die IBAN-Liste nicht fangen kann: ein Konto bei einer Bank, die
     /// nicht in der App steht. Nur der Name verrät ihn.
     func test_nurNamensgleichheit() {
-        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -500, empfaenger: "Karl Mustermann", absender: nil,
-            gegenseiteIban: "DE99999999999999999999", istLastschrift: false))
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -50000, gegenseite: "Karl Mustermann", iban: "DE99999999999999999999")))
     }
 
     /// Der Fall, den die Namensgleichheit nicht fangen kann: „Haushaltsgeld" ohne Namen.
     func test_nurIban() {
-        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -1200, empfaenger: nil, absender: nil, gegenseiteIban: zweiteIban, istLastschrift: false))
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -120000, iban: zweiteIban)))
     }
 
     /// Die eigene Seite darf nicht zählen. Bei einer Ausgabe sind wir der Absender —
     /// würde die geprüft, wäre **jede** Ausgabe eine Umbuchung.
     func test_eigeneSeiteMachtKeineUmbuchung() {
-        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
-            amount: -42.00, empfaenger: "Rewe", absender: "Karl Mustermann", gegenseiteIban: nil, istLastschrift: false))
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -4200, gegenseite: "Rewe")))
     }
 
     func test_fremdeZahlungBleibtFremd() {
-        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
-            amount: -42.00, empfaenger: "Rewe", absender: nil,
-            gegenseiteIban: "DE02120300000000202051", istLastschrift: false))
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -4200, gegenseite: "Rewe", iban: "DE02120300000000202051")))
     }
 
     /// Ohne eingetragene Konten verhält sich alles wie vorher.
     func test_ohneRegisterKeineUmbuchung() {
         OwnPartyRegistry.leeren()
-        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
-            amount: -1200, empfaenger: "Karl Mustermann", absender: nil, gegenseiteIban: zweiteIban, istLastschrift: false))
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -120000, gegenseite: "Karl Mustermann", iban: zweiteIban)))
     }
 
     // MARK: Kategorie
 
     private func kategorie(_ betrag: Double, empfaenger: String?, absender: String?,
                            iban: String?, zweck: String = "Haushaltsgeld") -> TransactionCategory {
-        TransactionCategorizer.category(
-            txID: "test-\(UUID().uuidString)", slotId: "a", amount: betrag,
-            empfaenger: empfaenger, absender: absender, verwendungszweck: zweck,
-            additionalInformation: nil, effectiveMerchant: empfaenger ?? absender,
-            gegenseiteIban: iban)
+        let party: (String?) -> TransactionsResponse.Party? = { name in
+            name.map { TransactionsResponse.Party(name: $0, fullName: $0, iban: iban, bic: nil) }
+        }
+        return TransactionCategorizer.neu(TransactionsResponse.Transaction(
+            bookingDate: "2026-11-02", valueDate: nil, status: "booked", endToEndId: nil,
+            amount: .init(currency: "EUR", amount: "\(betrag)"), creditor: party(empfaenger), debtor: party(absender),
+            remittanceInformation: [zweck], additionalInformation: nil, purposeCode: nil))
     }
 
     /// Der Eingang darf **nicht** mehr „Einkommen" heißen. Das ist die Zeile, die 31
@@ -103,10 +96,9 @@ final class UmbuchungTests: XCTestCase {
                                  iban: zweiteIban), .umbuchung)
     }
 
-    /// Gehalt bleibt Einkommen.
-    func test_echterEingangBleibtEinkommen() {
+    func test_gehaltBleibtGehalt() {
         XCTAssertEqual(kategorie(3200, empfaenger: nil, absender: "Arbeitgeber GmbH",
-                                 iban: "DE02120300000000202051", zweck: "Lohn/Gehalt"), .einkommen)
+                                 iban: "DE02120300000000202051", zweck: "Lohn/Gehalt"), .gehalt)
     }
 
     // MARK: Fixkosten
@@ -138,37 +130,26 @@ final class UmbuchungTests: XCTestCase {
     /// Gegen-IBAN ist das Darlehenskonto. Über die Namensgleichheit wäre das eine
     /// Umbuchung, und die Rate verschwände aus Kategorie und Fixkosten.
     func test_kreditrateIstKeineUmbuchung() {
-        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -687.42, empfaenger: "Karl Mustermann", absender: nil,
-            gegenseiteIban: "DE24460500010765432198", istLastschrift: false),
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -68742, gegenseite: "Karl Mustermann", iban: "DE24460500010765432198")),
             "Vorbedingung: ohne die Lastschrift-Regel schlaegt die Namensgleichheit zu")
 
-        XCTAssertFalse(TransactionCategorizer.istUmbuchung(
-            amount: -687.42, empfaenger: "Karl Mustermann", absender: nil,
-            gegenseiteIban: "DE24460500010765432198", istLastschrift: true))
+        XCTAssertFalse(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -68742, gegenseite: "Karl Mustermann", iban: "DE24460500010765432198", buchungstext: "FOLGELASTSCHRIFT")))
     }
 
     /// Jede Bank sagt es anders: Sparkasse und ING im Buchungstext, C24 im ISO-Code.
     func test_lastschriftErkennungProBank() {
-        XCTAssertTrue(TransactionCategorizer.istLastschrift(
-            bankTransactionCode: "ISO:PMNT/RDDT/ESDD", additionalInformation: nil), "C24")
-        XCTAssertTrue(TransactionCategorizer.istLastschrift(
-            bankTransactionCode: "SWIFT:DDT;GVC:105", additionalInformation: "FOLGELASTSCHRIFT"), "Sparkasse")
-        XCTAssertTrue(TransactionCategorizer.istLastschrift(
-            bankTransactionCode: nil, additionalInformation: "EINZUG RATE/ANNUITAET"), "Sparkasse, Darlehen")
-        XCTAssertFalse(TransactionCategorizer.istLastschrift(
-            bankTransactionCode: "ISO:PMNT/RCDT/ESCT", additionalInformation: nil), "Ueberweisung")
-        XCTAssertFalse(TransactionCategorizer.istLastschrift(
-            bankTransactionCode: nil, additionalInformation: "DAUERAUFTRAG"))
+        func art(_ code: String?, _ text: String?) -> Zahlungsart { Zahlungsart(Regelbuchung(cent: -100, buchungstext: text, code: code)) }
+        XCTAssertEqual(art("ISO:PMNT/RDDT/ESDD", nil), .lastschrift, "C24")
+        XCTAssertEqual(art("SWIFT:DDT;GVC:105", "FOLGELASTSCHRIFT"), .lastschrift, "Sparkasse")
+        XCTAssertEqual(art(nil, "EINZUG RATE/ANNUITAET"), .lastschrift, "Sparkasse, Darlehen")
+        XCTAssertFalse(art("ISO:PMNT/RCDT/ESCT", nil).istEinzug, "Ueberweisung")
+        XCTAssertFalse(art(nil, "DAUERAUFTRAG").istEinzug)
     }
 
     /// Der Dauerauftrag aufs eigene Konto bleibt eine Umbuchung — er ist keine
     /// Lastschrift.
     func test_dauerauftragBleibtUmbuchung() {
-        XCTAssertTrue(TransactionCategorizer.istUmbuchung(
-            amount: -1000, empfaenger: "Karl Mustermann", absender: nil, gegenseiteIban: zweiteIban,
-            istLastschrift: TransactionCategorizer.istLastschrift(
-                bankTransactionCode: "ISO:PMNT/ICDT/STDO", additionalInformation: "DAUERAUFTRAG")))
+        XCTAssertTrue(TransactionCategorizer.istUmbuchung(Regelbuchung(cent: -100000, gegenseite: "Karl Mustermann", iban: zweiteIban, buchungstext: "DAUERAUFTRAG", code: "ISO:PMNT/ICDT/STDO")))
     }
 
     // MARK: Inhaber aus den Buchungen lernen

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct MerchantResolution {
     let effectiveMerchant: String
@@ -734,7 +735,27 @@ enum MerchantResolver {
     }
 
     /// `ohneNutzer`: ohne Regeln und Einzelkorrekturen, also was die App von selbst erkennt.
+    ///
+    /// Das kostet mehr als alles andere an einer Buchung, und jede Auswertung fragt wieder. Ohne Regeln und Korrekturen hängt das
+    /// Ergebnis nur an der Buchung, den eigenen Konten, dem Schalter und der Sprache, darum merkt sich die App es so lange.
     static func resolve(transaction: TransactionsResponse.Transaction, ohneNutzer: Bool = false) -> MerchantResolution {
+        guard ohneNutzer || userRules().isEmpty && transactionOverrides().isEmpty else { return aufgeloest(transaction, ohneNutzer: false) }
+        let lage = (OwnPartyRegistry.stand, isPipelineEnabled, AppLanguage.selected())
+        let (von, an) = (transaction.debtor, transaction.creditor)
+        let schluessel = [transaction.slotId ?? TransactionsDatabase.activeSlotId, transaction.amount?.amount, transaction.additionalInformation,
+                          an?.name, an?.fullName, an?.ultimate, an?.iban, an?.bic, von?.name, von?.fullName, von?.iban, von?.bic]
+            + (transaction.remittanceInformation ?? [])
+        if let r = gemerkte.withLock({ $0.lage == lage ? $0.namen[schluessel] : nil }) { return r }
+        let r = aufgeloest(transaction, ohneNutzer: true)
+        gemerkte.withLock {
+            if $0.lage != lage || $0.namen.count > 20_000 { $0 = (lage, [:]) }
+            $0.namen[schluessel] = r
+        }
+        return r
+    }
+    private static let gemerkte = OSAllocatedUnfairLock(initialState: (lage: (0, true, AppLanguage.system), namen: [[String?]: MerchantResolution]()))
+
+    private static func aufgeloest(_ transaction: TransactionsResponse.Transaction, ohneNutzer: Bool) -> MerchantResolution {
         let remittance = (transaction.remittanceInformation ?? []).joined(separator: " ")
         let txID = transaction.anreicherungsSchluessel
         return resolve(

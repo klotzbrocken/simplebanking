@@ -289,8 +289,8 @@ final class KategorieBeimOeffnenTests: XCTestCase {
         let quelle = Quelltext.ohneKommentare(try Quelltext.datei("TransactionDetailView.swift"))
         let anwenden = Quelltext.abschnitt(quelle,
                                            von: "private func applyCategorySelection(",
-                                           bis: "Task.detached")
-        XCTAssertTrue(quelle.contains("geltendeKategorie = selectedCategory"))
+                                           bis: "private func setzeFuerAlle(")
+        XCTAssertTrue(quelle.contains("(selectedCategory, geltendeKategorie, beleg) = (e.kategorie, e.kategorie, e.beleg)"))
         XCTAssertTrue(anwenden.contains("guard newCategory != geltendeKategorie else { return }"),
                       "Ohne diese Sperre schreibt jedes Öffnen einer Buchung einen "
                       + "Override und zeichnet die Liste neu")

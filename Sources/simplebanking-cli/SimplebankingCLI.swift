@@ -35,7 +35,7 @@ struct SimplebankingCLI: ParsableCommand {
 struct FixkostenCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "fixed",
-        abstract: "Fixkosten je Konto und was bis zum nächsten Gehalt noch offen ist."
+        abstract: "Fixkosten je Konto, was bis zum nächsten Gehalt noch offen ist und ob das Geld reicht."
     )
     @Option(name: .shortAndLong, help: "Slot-ID zum Filtern.")
     var slot: String?

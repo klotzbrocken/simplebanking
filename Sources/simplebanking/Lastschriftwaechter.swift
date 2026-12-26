@@ -38,11 +38,7 @@ enum Lastschriftwaechter {
     /// Kartenzahlungen laufen bei Sparkasse und Volksbank ebenfalls als Lastschrift
     /// (`SWIFT:DDT;GVC:106`, „CGDD"), sind aber selbst ausgelöst und bleiben draußen.
     static func istLastschrift(_ tx: TransactionsResponse.Transaction) -> Bool {
-        guard tx.parsedAmount < 0 else { return false }
-        let text = ((tx.additionalInformation ?? "") + " " + (tx.bankTransactionCode ?? "")).uppercased()
-        for karte in ["GVC:106", "CGDD", "KARTE", "BARGELD"] where text.contains(karte) { return false }
-        if tx.creditorId?.isEmpty == false || tx.mandateId?.isEmpty == false { return true }
-        return ["RDDT", "GVC:104", "GVC:105", "LASTSCHRIFT"].contains { text.contains($0) }
+        [.lastschrift, .firmenlastschrift].contains(tx.zahlungsart)
     }
 
     /// Wer da abbucht: Gläubiger-ID, sonst IBAN, sonst Name.

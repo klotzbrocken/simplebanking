@@ -75,7 +75,11 @@ struct BankingTools {
                 next salary arrives. Computed by the simplebanking app during its last refresh \
                 and read from a snapshot here, so every account carries an `updated_at` \
                 timestamp – mention it if the data looks stale. `open_this_cycle` marks the \
-                items counted towards `open_total_eur`.
+                items counted towards `open_total_eur`. `forecast_until_salary` and \
+                `forecast_30_days` say whether the money lasts (enough, tight or not_enough), \
+                judged by what comparable past periods on this account really cost. Quote the \
+                range, not a single expected amount, and never as a promise. They are missing \
+                when the app has too little history or no usable balance.
                 """,
                 properties: [
                     "account_id": prop("string", "Filter by account slot ID (optional)")
@@ -736,7 +740,8 @@ struct BankingTools {
             if feld == "fixed_costs" {
                 for schluessel in ["salary_day", "cycle_start", "cycle_end",
                                    "monthly_total_eur", "open_total_eur",
-                                   "savings_monthly_eur", "open_savings_eur"] {
+                                   "savings_monthly_eur", "open_savings_eur",
+                                   "forecast_until_salary", "forecast_30_days"] {
                     block[schluessel] = konto[schluessel] ?? NSNull()
                 }
             }

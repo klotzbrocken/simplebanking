@@ -19,58 +19,17 @@ enum Bankgebuehren {
     /// Anzeigename und zugleich Gruppenschlüssel in der Fixkosten-Auswertung.
     static let bezeichnung = "Bankgebühren"
 
-    /// Wörter, mit denen deutsche Banken ihre eigenen Entgelte buchen.
-    static let marker = [
-        "entgeltabrechnung", "entgelt", "kontoführung", "kontofuehrung",
-        "kontopreis", "grundpreis", "buchungsposten", "rechnungsabschluss",
-        "kontogebühr", "kontogebuehr"
-    ]
-
-    /// Wörter, die eine Gebühr *einer anderen Stelle* bezeichnen — die gehört nicht hierher.
-    static let fremdeGebuehren = ["mahngebühr", "mahngebuehr", "stornogebühr", "stornogebuehr",
-                                  "versandkosten", "bearbeitungsgebühr", "bearbeitungsgebuehr"]
-
-    /// Buchungscode der Bank für Entgelte. `SWIFT:CHG` steht für *Charges* — die Bank
-    /// sagt damit selbst, dass es eine Gebühr ist. Das ist die belastbarste Auskunft, die
-    /// es hier gibt; im echten Bestand steht `SWIFT:CHG;GVC:809`.
-    static let swiftGebuehr = "CHG"
-    static let germanGebuehrenGVCs: Set<String> = ["808", "809", "810"]
-
-    static func istGebuehrLautCode(_ code: String?) -> Bool {
-        guard let code, !code.isEmpty else { return false }
-        for teil in code.uppercased().split(separator: ";") {
-            if teil.hasPrefix("SWIFT:"), String(teil.dropFirst(6)) == swiftGebuehr { return true }
-            if teil.hasPrefix("GVC:"), germanGebuehrenGVCs.contains(String(teil.dropFirst(4))) { return true }
-        }
-        return false
-    }
-
     /// Ist die Buchung ein Entgelt der kontoführenden Bank?
     ///
     /// - Parameter bankname: Anzeigename des Kontos. Steht ein Empfänger in der Buchung,
     ///   muss er dazu passen — sonst ist es die Rechnung eines Dritten.
     static func istGebuehr(_ tx: TransactionsResponse.Transaction, bankname: String? = nil) -> Bool {
-        // `AmountParser`, nicht `Double(...)`: Die Bank liefert „-10,99" mit Komma, und
-        // `Double` gibt darauf nil zurück. Daran fiel die erste Fassung durch — an jeder
-        // einzelnen echten Buchung, während die Tests mit Punkt geschrieben grün blieben.
-        guard tx.parsedAmount < 0 else { return false }
-
-        let text = ((tx.remittanceInformation ?? []).joined(separator: " ") + " "
-                    + (tx.additionalInformation ?? "")).lowercased()
-        guard !text.isEmpty else { return false }
-        guard !fremdeGebuehren.contains(where: { text.contains($0) }) else { return false }
-        // Code der Bank zuerst — er ist eindeutig. Der Text ist der Rückfall für Banken,
-        // die keinen liefern.
-        guard istGebuehrLautCode(tx.bankTransactionCode)
-                || marker.contains(where: { text.contains($0) }) else { return false }
-
-        // Kein Empfänger: Die Bank bucht bei sich selbst — das ist der Normalfall.
-        let empfaenger = (tx.creditor?.name ?? "").trimmingCharacters(in: .whitespaces)
-        if empfaenger.isEmpty { return true }
-
-        // Steht doch einer da, muss er zur Bank gehören.
-        guard let bankname, !bankname.isEmpty else { return false }
-        return passtZurBank(empfaenger, bankname: bankname)
+        var buchung = tx.regelbuchung
+        // Ohne Empfänger bucht die Bank bei sich selbst, das ist der Normalfall. Steht einer da, muss er zur Bank gehören.
+        let empfaenger = (buchung.gegenseite ?? "").trimmingCharacters(in: .whitespaces)
+        guard empfaenger.isEmpty || passtZurBank(empfaenger, bankname: bankname ?? "") else { return false }
+        buchung.gegenseite = nil
+        return Zahlungsart(buchung) == .gebuehr
     }
 
     /// Grober Namensabgleich: „Sparkasse Siegen" gegen „SPARKASSE SIEGEN AG" o. ä.

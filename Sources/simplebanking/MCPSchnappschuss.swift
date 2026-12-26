@@ -58,13 +58,14 @@ enum MCPSchnappschuss {
                          zyklusEnde: Date,
                          liste: [SubscriptionCandidate],
                          offen: LeftToPayCalculator.Offen,
-                         zuordnung: RecurringAssignments) {
+                         zuordnung: RecurringAssignments,
+                         lage: Reichweite.Lage? = nil) {
         // Dieselbe Liste wie „Abos & Verträge" und „Fixkosten offen" (`Verpflichtungen`).
         // Bis 2.3.1 kamen `fixed_costs` und die Summen aus einem zweiten Erkenner, ohne
         // Daueraufträge der Bank und ohne die Trennung mehrerer Verträge; `sb fixed`
         // und die App nannten verschiedene Zahlen für dieselben Buchungen.
         let tag = tagesformat()
-        let offeneIds = Set(offen.posten.map(\.id))
+        let offeneIds = Set(offen.posten.map(\.id)), amWochenende = liste.buchenAmWochenende
 
         func eintrag(_ k: SubscriptionCandidate) -> [String: Any] {
             let reiter = Verpflichtungen.reiter(k, zuordnung: zuordnung)
@@ -95,7 +96,8 @@ enum MCPSchnappschuss {
             // Ohne Takt kein Termin. Vorher stand hier für Unregelmäßiges das Datum der
             // letzten Buchung, also ein Tag in der Vergangenheit.
             // Auch keiner, wenn der letzte so lange verstrichen ist, dass nichts mehr kommt.
-            e["next_due"] = k.naechsterTermin(heute: Date()).map(tag.string(from:)) ?? NSNull()
+            e["next_due"] = k.naechsterTermin(heute: Date())
+                .map { tag.string(from: Faelligkeit.buchungstag($0, amWochenende: amWochenende, .current)) } ?? NSNull()
             if let c = k.cancellationEntry {
                 e["cancellation_url"] = c.url.absoluteString
                 if let n = c.note { e["cancellation_note"] = n }
@@ -107,7 +109,16 @@ enum MCPSchnappschuss {
         let kosten = bestaetigt.filter { Verpflichtungen.fixkostenReiter.contains(Verpflichtungen.reiter($0, zuordnung: zuordnung)) }
         let sparen = bestaetigt.filter { Verpflichtungen.reiter($0, zuordnung: zuordnung) == .sparen }
 
-        let konto: [String: Any] = [
+        /// „Reicht mein Geld?“, wie die App es zeigt. Ohne Urteil fehlt der Eintrag.
+        func urteil(_ v: Vorschau, bis: Date) -> [String: Any] {
+            ["verdict": ["reicht": "enough", "knapp": "tight", "reichtNicht": "not_enough"][v.urteil.rawValue] ?? "",
+             "until": tag.string(from: bis), "days": v.tage,
+             "usual_spending_from_eur": v.gerundet.von, "usual_spending_to_eur": v.gerundet.bis,
+             "available_eur": gerundet(Double(v.verfuegbar) / 100), "enough_in_10_periods": v.vonZehn,
+             "excluded_large_payments": v.grosse.count]
+        }
+
+        var konto: [String: Any] = [
             "bank_name": bankName ?? "",
             "updated_at": iso().string(from: Date()),
             "salary_day": gehaltstag,
@@ -120,6 +131,10 @@ enum MCPSchnappschuss {
             "fixed_costs": kosten.map(eintrag),
             "subscriptions": liste.map(eintrag)
         ]
+        if let lage, let monatsende = Calendar.current.date(byAdding: .day, value: 30, to: lage.heute) {
+            if let v = lage.vorschau, let termin = lage.termin { konto["forecast_until_salary"] = urteil(v, bis: termin) }
+            if let v = lage.termin == nil ? lage.vorschau : lage.monat { konto["forecast_30_days"] = urteil(v, bis: monatsende) }
+        }
 
         var wurzel: [String: Any] = ["schema": 1, "slots": [String: Any]()]
         if let daten = try? Data(contentsOf: dateiURL),

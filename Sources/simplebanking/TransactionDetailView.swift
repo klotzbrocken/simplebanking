@@ -78,6 +78,8 @@ struct TransactionDetailView: View {
     @State private var customLogo: NSImage? = nil
     @State private var isLogoDropTargeted: Bool = false
     @State private var isSavingsBookmarked: Bool = false
+    /// Wann die App an die erwartete Erstattung erinnert.
+    @State private var erinnertAm: Date?
     @State private var displayedMerchantInput: String = ""
     /// `nil`: keine Kartenzahlung, also kein Stift.
     @State private var haendlerlage: Haendlernamen.Lage?
@@ -90,15 +92,24 @@ struct TransactionDetailView: View {
     @State private var hasCategoryOverride: Bool = false
     /// Was gerade gilt. `transaction` hält noch den Stand vor dem Öffnen.
     @State private var geltendeKategorie: TransactionCategory?
-    @State private var isApplyingCategoryChange: Bool = false
+    @State private var beleg: Kategoriebeleg = .erkannt
+    /// Setzt eine Regel die Kategorie, gilt eine Wahl hier nur für diese Buchung.
+    @State private var regel: AssignmentRule?
+    /// `false`, wenn sich die Buchung keinem Händler zuordnen lässt.
+    @State private var hatHaendler = false
+    /// Gilt die nächste Wahl für alle Buchungen des Händlers?
+    @State private var fuerAlle = true
+    /// Was für den Händler gemerkt war, bevor sich hier etwas änderte.
+    @State private var gemerktVorher: TransactionCategory?
     @State private var categoryEditStatus: String = ""
     @State private var categorySelectionReady: Bool = false
-    @State private var ruleStatus: String = ""
     @State private var recurringMark: String = ""
     /// Die Umsatzliste erfährt eine geänderte Kategorie erst beim Schließen. Ihre
     /// Meldung baut die Liste neu auf (`.id(themeRevision)`), und mit der Zeile ging
     /// das offene Detailfenster zu (gemeldet am 28.11.2026).
     @State private var kategorieGeaendert = false
+    /// Auch andere Buchungen ordnen sich dann neu ein.
+    @State private var andereBetroffen = false
     @State private var recurringStatus: String = ""
     @State private var showRulesManager: Bool = false
     // Enrichment state
@@ -271,11 +282,49 @@ struct TransactionDetailView: View {
 
     private func initializeCategorySelectionIfNeeded() {
         guard !categorySelectionReady else { return }
-        selectedCategory = TransactionCategorizer.category(for: transaction)
-        geltendeKategorie = selectedCategory
-        hasCategoryOverride = TransactionCategorizer.hasOverride(txID: txFingerprint, slotId: txSlotId)
+        kategorieLesen()
+        regel = AssignmentRules.ersteRegel(for: transaction)
+        hatHaendler = TransactionCategorizer.haendlerschluessel(transaction) != nil
+        gemerktVorher = TransactionCategorizer.gemerkt(transaction)
+        fuerAlle = !hasCategoryOverride
         recurringMark = Self.markierung(RecurringAssignments.current().assignment(for: recurringKey))
         categorySelectionReady = true
+    }
+
+    /// Mit dem Konto: Wahl und Regel hängen daran, und vom Abruf kommt keins mit.
+    private var buchung: TransactionsResponse.Transaction {
+        var tx = transaction
+        tx.slotId = txSlotId
+        return tx
+    }
+
+    private func kategorieLesen() {
+        let e = TransactionCategorizer.einordnung(buchung)
+        (selectedCategory, geltendeKategorie, beleg) = (e.kategorie, e.kategorie, e.beleg)
+        hasCategoryOverride = TransactionCategorizer.hasOverride(txID: txFingerprint, slotId: txSlotId)
+    }
+
+    /// Führt eine Änderung aus und schreibt sie in die Zeile dieser Buchung. Alle anderen folgen beim Schließen.
+    private func aendere(_ tat: (TransactionsResponse.Transaction) -> Void) {
+        let vorher = TransactionCategorizer.gemerkt(buchung)
+        tat(buchung)
+        if TransactionCategorizer.gemerkt(buchung) != vorher { andereBetroffen = true }
+        kategorieLesen()
+        kategorieGeaendert = true
+        categoryEditStatus = ""
+        Task.detached { [txID = txFingerprint, konto = txSlotId, name = selectedCategory.displayName] in
+            do {
+                try TransactionsDatabase.updateKategorie(txID: txID, slotId: konto, kategorie: name)
+            } catch {
+                await MainActor.run { categoryEditStatus = "Kategorie konnte nicht gespeichert werden: \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    private var giltFuerAlle: Bool { fuerAlle && hatHaendler && regel == nil }
+
+    private func waehle(_ kategorie: TransactionCategory, vorher: TransactionCategory?) {
+        aendere { TransactionCategorizer.waehle(kategorie, fuer: $0, immer: giltFuerAlle, vorher: vorher) }
     }
 
     private func applyCategorySelection(_ newCategory: TransactionCategory) {
@@ -295,49 +344,34 @@ struct TransactionDetailView: View {
         // **manuell gesetzte** Kategorie, die keine automatische Verbesserung mehr
         // überschreibt. Ansehen ist keine Entscheidung.
         guard newCategory != geltendeKategorie else { return }
-        geltendeKategorie = newCategory
-
-        let txID = txFingerprint
-        let capturedSlotId = txSlotId
-        var buchung = transaction
-        buchung.slotId = capturedSlotId
-        isApplyingCategoryChange = true
-        categoryEditStatus = "Kategorie wird aktualisiert..."
-
-        Task.detached { [buchung] in
-            TransactionCategorizer.waehle(newCategory, fuer: buchung)
-
-            do {
-                // Update only this transaction's category row instead of rebuilding all.
-                try TransactionsDatabase.updateKategorie(txID: txID, slotId: capturedSlotId, kategorie: newCategory.displayName)
-                await MainActor.run {
-                    kategorieGeaendert = true
-                    hasCategoryOverride = TransactionCategorizer.hasOverride(txID: txID, slotId: capturedSlotId)
-                    // Eine eigene Wahl erklärt die Zeile darunter schon.
-                    categoryEditStatus = hasCategoryOverride ? "" : "Standard wiederhergestellt."
-                    isApplyingCategoryChange = false
-                }
-            } catch {
-                await MainActor.run {
-                    categoryEditStatus = "Kategorie konnte nicht gespeichert werden: \(error.localizedDescription)"
-                    isApplyingCategoryChange = false
-                }
-            }
-        }
+        waehle(newCategory, vorher: gemerktVorher)
     }
 
-    private func resetCategoryOverride() {
-        guard hasCategoryOverride || TransactionCategorizer.hasOverride(txID: txFingerprint, slotId: txSlotId) else {
-            categoryEditStatus = "Für diese Buchung ist kein Kategorie-Override vorhanden."
-            return
+    private func setzeFuerAlle(_ an: Bool) {
+        fuerAlle = an
+        // Gilt noch die Automatik, sagt der Haken nur, was die nächste Wahl trifft.
+        guard hasCategoryOverride || beleg == .gemerkt else { return }
+        // Stand dieselbe Kategorie schon vorher beim Händler, soll sie dort jetzt weg. Sonst täte der Haken nichts.
+        waehle(selectedCategory, vorher: gemerktVorher == selectedCategory ? nil : gemerktVorher)
+    }
+
+    private func zuruecksetzen() {
+        if !hasCategoryOverride { gemerktVorher = nil }
+        aendere { TransactionCategorizer.zurueck($0) }
+        fuerAlle = true
+    }
+
+    /// Die Kategorie, die gerade nur hier gilt, setzt künftig die Regel.
+    private func regelAendern() {
+        guard var neu = regel else { return }
+        neu.setCategory = selectedCategory
+        regel = neu
+        andereBetroffen = true
+        aendere { [neu] in
+            AssignmentRules.update(neu)
+            TransactionCategorizer.zurueck($0)
         }
-        let standard = TransactionCategorizer.ohneWahl(transaction)
-        geltendeKategorie = nil
-        if selectedCategory == standard {
-            applyCategorySelection(standard)
-        } else {
-            selectedCategory = standard
-        }
+        categoryEditStatus = "Regel geändert."
     }
 
     private func applyMerchantChange(successMessage: String) {
@@ -406,30 +440,7 @@ struct TransactionDetailView: View {
         }
     }
 
-    // MARK: - Zuordnung & Regeln (Kategorie-Regel + wiederkehrend markieren)
-
-    /// Erstellt eine wiederverwendbare Kategorie-Regel aus dem (bereits vorbefüllten) Muster + Scope
-    /// und der aktuell gewählten Kategorie.
-    private func saveCategoryRule() {
-        let pattern = rulePatternInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pattern.isEmpty else {
-            ruleStatus = "Bitte ein Suchmuster angeben."
-            return
-        }
-        let field: RuleField = {
-            switch rulePatternScope {
-            case .empfaenger:       return .empfaenger
-            case .verwendungszweck: return .verwendungszweck
-            case .endToEndId:       return .endToEndId
-            case .searchText:       return .searchText
-            }
-        }()
-        let cond = RuleCondition(field: field, op: .contains, value: pattern)
-        AssignmentRules.aendern {
-            AssignmentRules.add(AssignmentRules.make(conditions: [cond], setCategory: selectedCategory, recurring: nil))
-        }
-        ruleStatus = "Regel: \(pattern) → \(selectedCategory.displayName)"
-    }
+    // MARK: - Wiederkehrend markieren
 
     /// Kanonischer Recurring-Key dieser Buchung (gleiche Merchant-Basis wie beide Engines).
     private var recurringKey: String { FixedCostsAnalyzer.merchantName(for: transaction) }
@@ -578,6 +589,51 @@ struct TransactionDetailView: View {
         return codes[code] ?? code
     }
     
+    private func erinnerungLesen() {
+        erinnertAm = Erstattungswunsch.alle[Erstattungswunsch.schluessel(transaction)].map(Erstattungswunsch.erinnern)
+    }
+
+    private func formatDate(_ d: Date) -> String { Self.outputDateFormatter.string(from: d) }
+
+    /// Eine Zeile zum An- und Abwählen, nur für Ausgaben.
+    private func merkknopf(_ titel: String, _ dazu: String, symbol: String, an: Bool, _ aktion: @escaping () -> Void) -> some View {
+        Button(action: aktion) {
+            HStack(spacing: 12) {
+                Image(systemName: an ? symbol + ".fill" : symbol)
+                    .font(.system(size: 18))
+                    .foregroundColor(an ? .cyan : .secondary)
+                    .frame(width: 22)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(titel)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.primary)
+                    Text(dazu)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                if an {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.cyan)
+                }
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(an ? Color.cyan.opacity(0.1) : Color.cardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(an ? Color.cyan.opacity(0.3) : Color.clear, lineWidth: 1)
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(an ? .isSelected : [])
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Header
@@ -823,8 +879,13 @@ struct TransactionDetailView: View {
                                 "Eigene Kategorien verwalten",
                                 "Manage your own categories")))
                             Spacer()
-                            if isApplyingCategoryChange {
-                                ProgressView().controlSize(.small)
+                            if beleg.fraglich {
+                                let hinweis = L10n.t("Die App ist sich nicht sicher", "The app is not sure")
+                                Image(systemName: "questionmark.circle")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .help(hinweis)
+                                    .accessibilityLabel(Text(hinweis))
                             }
                             Picker("", selection: $selectedCategory) {
                                 ForEach(TransactionCategory.allCases, id: \.self) { category in
@@ -835,30 +896,12 @@ struct TransactionDetailView: View {
                             .pickerStyle(MenuPickerStyle())
                             .labelsHidden()
                             .fixedSize()
-                            .disabled(isApplyingCategoryChange)
                         }
 
-                        // Erst nach einer eigenen Wahl gibt es etwas zu übernehmen oder
-                        // zurückzunehmen.
-                        if hasCategoryOverride {
-                            HStack(spacing: 8) {
-                                Text("Nur für diese Buchung geändert.")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Button("Standard wiederherstellen") { resetCategoryOverride() }
-                                    .controlSize(.small)
-                                    .disabled(isApplyingCategoryChange)
-                                Button("Als Regel übernehmen") { saveCategoryRule() }
-                                    .controlSize(.small)
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(isApplyingCategoryChange)
-                                    .help("Alle Buchungen mit \(rulePatternInput) bekommen \(selectedCategory.displayName)")
-                            }
-                        }
+                        reichweiteDerWahl
 
-                        if let meldung = [categoryEditStatus, ruleStatus].last(where: { !$0.isEmpty }) {
-                            Text(meldung)
+                        if !categoryEditStatus.isEmpty {
+                            Text(categoryEditStatus)
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                         }
@@ -1094,44 +1137,22 @@ struct TransactionDetailView: View {
                     )
                     .onDrop(of: ["public.file-url"], isTargeted: $isDroppingFile, perform: handleDrop)
 
-                    // Sparrate-Bookmark (nur für Ausgaben)
                     if isOutgoing {
-                        Button(action: {
+                        if !transaction.istVorgemerkt {
+                            merkknopf(L10n.t("Erstattung erwartet", "Refund expected"),
+                                      erinnertAm.map { L10n.t("Kommt bis \(formatDate($0)) kein Geld, erinnert dich die Glocke",
+                                                              "If no money arrives by \(formatDate($0)), the bell reminds you") }
+                                          ?? L10n.t("Zum Beispiel nach einer Rücksendung", "For example after returning something"),
+                                      symbol: "shippingbox", an: erinnertAm != nil) {
+                                Erstattungswunsch.setze(transaction, erinnertAm == nil)
+                                erinnerungLesen()
+                            }
+                        }
+                        merkknopf(isSavingsBookmarked ? "Als Sparrate markiert" : "Als Sparrate markieren", "Zählt im MMI als Sparen, nicht als Ausgabe",
+                                  symbol: "bookmark", an: isSavingsBookmarked) {
                             SavingsBookmarks.toggle(transaction)
                             isSavingsBookmarked.toggle()
-                        }) {
-                            HStack(spacing: 12) {
-                                Image(systemName: isSavingsBookmarked ? "bookmark.fill" : "bookmark")
-                                    .font(.system(size: 18))
-                                    .foregroundColor(isSavingsBookmarked ? .cyan : .secondary)
-                                
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(isSavingsBookmarked ? "Als Sparrate markiert" : "Als Sparrate markieren")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(.primary)
-                                    Text("Zählt im MMI als Sparen, nicht als Ausgabe")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
-                                }
-                                
-                                Spacer()
-                                
-                                if isSavingsBookmarked {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.cyan)
-                                }
-                            }
-                            .padding(14)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(isSavingsBookmarked ? Color.cyan.opacity(0.1) : Color.cardBackground)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(isSavingsBookmarked ? Color.cyan.opacity(0.3) : Color.clear, lineWidth: 1)
-                            )
                         }
-                        .buttonStyle(PlainButtonStyle())
                     }
                 }
                 .padding(.horizontal, 20)
@@ -1146,6 +1167,7 @@ struct TransactionDetailView: View {
             localHasReminder = hasReminder
             localReminderId = reminderId
             isSavingsBookmarked = SavingsBookmarks.isBookmarked(transaction)
+            erinnerungLesen()
             displayedMerchantInput = counterpartyName
             haendlerlageLesen()
             // Muster UND Bereich vorbelegen. Nur das Muster zu setzen half nicht: Der
@@ -1166,9 +1188,9 @@ struct TransactionDetailView: View {
             applyCategorySelection(newCategory)
         }
         .onDisappear {
-            if kategorieGeaendert {
-                NotificationCenter.default.post(name: Eigenkategorien.aenderungsmeldung, object: nil)
-            }
+            guard kategorieGeaendert else { return }
+            NotificationCenter.default.post(name: Eigenkategorien.aenderungsmeldung, object: nil)
+            if andereBetroffen { AssignmentRules.aendern {} }
         }
         .sheet(isPresented: $showReminderPicker) {
             ReminderPickerSheet(
@@ -1190,6 +1212,46 @@ struct TransactionDetailView: View {
         }
         .sheet(isPresented: $showRulesManager) {
             RulesManagerView(transactions: [transaction])
+        }
+    }
+
+    /// Für wen die Kategorie gilt, und der Weg zurück.
+    @ViewBuilder private var reichweiteDerWahl: some View {
+        if regel != nil {
+            HStack(spacing: 8) {
+                Text(hasCategoryOverride ? L10n.t("Nur für diese Buchung geändert.", "Changed for this booking only.")
+                                         : L10n.t("Kommt aus einer deiner Regeln.", "Set by one of your rules."))
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                Spacer()
+                if hasCategoryOverride {
+                    Button(L10n.t("Zurück zur Regel", "Back to the rule"), action: zuruecksetzen).controlSize(.small)
+                    Button(L10n.t("Regel ändern", "Change the rule"), action: regelAendern)
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        .help(L10n.t("Die Regel setzt dann überall \(selectedCategory.displayName).", "The rule then sets \(selectedCategory.displayName) everywhere."))
+                }
+            }
+        } else if hatHaendler || hasCategoryOverride || beleg.fraglich {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if hatHaendler {
+                    let name = counterpartyName
+                    Toggle(isOn: Binding(get: { fuerAlle }, set: setzeFuerAlle)) {
+                        Text(transaction.zahlungsart == .bargeld ? L10n.t("Für alle Bargeldabhebungen", "For all cash withdrawals")
+                             : L10n.t("Für alle Buchungen von \(name)", "For all bookings from \(name)"))
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                    .toggleStyle(.checkbox)
+                }
+                Spacer()
+                if hasCategoryOverride || beleg == .gemerkt {
+                    Button(L10n.t("Zurück zur Automatik", "Back to automatic"), action: zuruecksetzen).controlSize(.small).fixedSize()
+                } else if beleg.fraglich {
+                    // Sonst bliebe das Fragezeichen auch dann, wenn die Vermutung richtig ist.
+                    Button(L10n.t("Stimmt so", "That's right")) { waehle(selectedCategory, vorher: gemerktVorher) }.controlSize(.small).fixedSize()
+                }
+            }
         }
     }
 

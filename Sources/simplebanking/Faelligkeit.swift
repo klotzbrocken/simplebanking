@@ -27,14 +27,33 @@ enum Faelligkeit {
         return offen(t) ? t : nil
     }
 
-    /// `erster` und jeder weitere Termin vor `ende`. Was am Gehaltstag abgeht, bezahlt schon das neue Gehalt.
-    static func alle(ab erster: Date, tag: Int, monate: Int, vor ende: Date, _ kalender: Calendar) -> [Date] {
+    /// Der Termin, an dem eine Abbuchung ausblieb: länger her als `verzug`, höchstens zwei Monate, und der nächste kommt noch.
+    /// Danach gilt sie als beendet. Nur wenn sie zuletzt dreimal pünktlich kam. `gebucht`: älteste zuerst, `stand`: der Tag
+    /// des letzten Abrufs.
+    static func ueberfaellig(_ gebucht: [Date], tag: Int, monate: Int, stand: Date, _ kalender: Calendar) -> Date? {
+        let zuletzt = gebucht.suffix(3)
+        guard monate > 0, zuletzt.count == 3, let letzte = zuletzt.last, zip(zuletzt, zuletzt.dropFirst()).allSatisfy({
+            abs(kalender.tage(von: kalender.folgetermin(tag, monate: monate, nach: $0), bis: $1)) <= verzug(monate: monate)
+        }) else { return nil }
+        let t = kalender.folgetermin(tag, monate: monate, nach: letzte), spaet = kalender.tage(von: t, bis: stand)
+        return spaet > verzug(monate: monate) && spaet <= 60 && stand < kalender.folgetermin(tag, monate: 2 * monate, nach: letzte) ? t : nil
+    }
+
+    /// `erster` und jeder weitere vereinbarte Termin, der vor `ende` gebucht wird. Was am Gehaltstag abgeht, bezahlt schon
+    /// das neue Gehalt.
+    static func alle(ab erster: Date, tag: Int, monate: Int, vor ende: Date, amWochenende: Bool, _ kalender: Calendar) -> [Date] {
         var termine: [Date] = [], t = erster
-        while t < ende {
+        while buchungstag(t, amWochenende: amWochenende, kalender) < ende {
             termine.append(t)
             t = kalender.termin(tag, takt: monate, mal: termine.count, nach: erster)
         }
         return termine
+    }
+
+    /// Wann die Bank einen Termin bucht: Fällt er auf ein Wochenende oder einen Feiertag, am nächsten Banktag.
+    /// `amWochenende`: Auf diesem Konto wurde schon ein Vertrag an einem solchen Tag gebucht, dann gilt der Kalendertag.
+    static func buchungstag(_ t: Date, amWochenende: Bool, _ kalender: Calendar) -> Date {
+        amWochenende ? t : kalender.banktag(ab: t)
     }
 
     /// Der nächste Gehaltstag nach heute. Vor einem Wochenende kommt das Gehalt früher:
@@ -97,16 +116,51 @@ extension Calendar {
             .min { $0.tage < $1.tage } ?? (0, 0)
     }
 
+    // MARK: Bankkalender
+
+    /// Samstag, Sonntag, 1.1., Karfreitag, Ostermontag, 1.5., 25. und 26.12. bucht keine Bank.
+    /// Quelle: TARGET-Kalender der EZB und § 675n BGB, Stand 12/2026. Örtliche Feiertage zählen nicht.
+    func istBanktag(_ d: Date) -> Bool {
+        var k = Calendar(identifier: .gregorian)
+        k.timeZone = timeZone
+        let t = k.dateComponents([.year, .month, .day, .weekday], from: d)
+        guard let jahr = t.year, let monat = t.month, let tag = t.day, t.weekday != 1, t.weekday != 7,
+              ![[1, 1], [5, 1], [12, 25], [12, 26]].contains([monat, tag]) else { return false }
+        guard monat == 3 || monat == 4, let ostern = k.date(from: Self.ostersonntag(jahr)) else { return true }
+        return ![-2, 1].contains(k.tage(von: ostern, bis: d))
+    }
+
+    /// `d` selbst, wenn die Bank dann bucht, sonst der nächste Tag, an dem sie es tut.
+    func banktag(ab d: Date) -> Date {
+        var t = d
+        while !istBanktag(t) { t = date(byAdding: .day, value: 1, to: startOfDay(for: t)) ?? .distantFuture }
+        return t
+    }
+
+    /// Der nächste Banktag nach `d`.
+    func banktag(nach d: Date) -> Date { banktag(ab: date(byAdding: .day, value: 1, to: startOfDay(for: d)) ?? d) }
+
+    /// Nach Butcher, gilt für jedes Jahr des gregorianischen Kalenders.
+    private static func ostersonntag(_ j: Int) -> DateComponents {
+        let a = j % 19, b = j / 100, c = j % 100
+        let h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30
+        let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7
+        let s = h + l - 7 * ((a + 11 * h + 22 * l) / 451) + 114
+        return DateComponents(year: j, month: s / 31, day: s % 31 + 1)
+    }
+
+    // MARK: Stichtag
+
     /// Der vereinbarte Tag aus den Buchungen, älteste zuerst: der, der die letzten drei am besten erklärt.
-    /// Fällt er auf ein Wochenende, wird am Montag gebucht, und am Monatsletzten kann er später liegen.
-    /// shortcut: kennt keine Feiertage. Erst nötig, wenn einer den Tag zweimal in drei Monaten verschiebt.
+    /// Fällt er auf ein Wochenende oder einen Feiertag, wird danach gebucht, und am Monatsletzten kann er später liegen.
     func stichtag(_ daten: [Date], sonst: Int? = nil) -> Int {
         guard let letzter = daten.last else { return sonst ?? 1 }
         let tag = component(.day, from: letzter)
-        // Tage, für die eine Buchung stehen kann, je mit der Länge ihres Monats.
+        // Tage, für die eine Buchung stehen kann, je mit der Länge ihres Monats: ihr eigener und die geschlossenen direkt davor.
         let moegliche: [[(tag: Int, laenge: Int)]] = daten.suffix(3).map { b in
-            (0...(component(.weekday, from: b) == 2 ? 2 : 0)).compactMap { date(byAdding: .day, value: -$0, to: b) }
-                .map { (component(.day, from: $0), range(of: .day, in: .month, for: $0)?.count ?? 31) }
+            var tage = [b]
+            while istBanktag(b), let davor = date(byAdding: .day, value: -tage.count, to: b), !istBanktag(davor) { tage.append(davor) }
+            return tage.map { (component(.day, from: $0), range(of: .day, in: .month, for: $0)?.count ?? 31) }
         }
         func erklaert(_ t: Int, _ b: [(tag: Int, laenge: Int)]) -> Bool { b.contains { $0.tag == min(t, $0.laenge) } }
         func treffer(_ t: Int) -> Int { moegliche.filter { erklaert(t, $0) }.count }

@@ -207,6 +207,28 @@ final class SDKFehlerfamilienTests: XCTestCase {
         }
     }
 
+    /// 180 Tage darf die Bank oder der Nutzer ablehnen, dann reichen 90. Wer die Einrichtung abbricht, bekommt nichts mehr nachgeschoben.
+    func test_nachAbgelehntemHalbjahrDerKuerzereZeitraum() {
+        let weiter: [any Error] = [RoutexError.canceled, RoutexError.periodOutOfBounds(userMessage: nil), RoutexError.unauthorized(userMessage: nil),
+                                   HTTPError.noResponse]
+        for fehler in weiter { XCTAssertTrue(YaxiService.darfKuerzer(nach: fehler), "\(fehler)") }
+        let schluss: [any Error] = [CancellationError(), RoutexError.invalidCredentials(userMessage: nil), RoutexError.accessExceeded(userMessage: nil),
+                                    RoutexError.serviceBlocked(code: nil, userMessage: nil)]
+        for fehler in schluss { XCTAssertFalse(YaxiService.darfKuerzer(nach: fehler), "\(fehler)") }
+    }
+
+    /// Ein abgelehnter langer Zeitraum lässt Zustimmung und Sitzungen in Ruhe. Am Quelltext geprüft, weil die Antworten
+    /// der Bank verschlüsselt sind.
+    func test_langerZeitraumVerwirftNichts() throws {
+        let yaxi = Quelltext.ohneKommentare(try Quelltext.datei("YaxiService.swift"))
+        let abruf = Quelltext.abschnitt(yaxi, von: "func fetchTransactionsLocked(", bis: "func previewBank(")
+        let teile = abruf.components(separatedBy: "guard !tief else { throw error }")
+        XCTAssertEqual(teile.count, 3, "beide Auffangstellen brauchen die Weiche")
+        for teil in teile.dropLast() {
+            XCTAssertFalse(try XCTUnwrap(teil.components(separatedBy: "} catch {").last).contains("clear"), "vorher wird schon verworfen")
+        }
+    }
+
     func test_nurAbgelehnteZugangsdatenStoppenDenNaechstenAbruf() {
         XCTAssertTrue(YaxiService.zugangsdatenAbgelehnt(RoutexError.invalidCredentials(userMessage: nil)))
         XCTAssertFalse(YaxiService.zugangsdatenAbgelehnt(RoutexError.accessExceeded(userMessage: nil)))

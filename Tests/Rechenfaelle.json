@@ -693,7 +693,7 @@
   "erwartet": {
    "offen": 995,
    "termine": [
-    "2026-12-20"
+    "2026-12-21"
    ],
    "gehaltAm": "2026-12-28",
    "proTag": 200.5
@@ -730,7 +730,7 @@
   "erwartet": {
    "offen": 1100,
    "termine": [
-    "2026-12-20"
+    "2026-12-21"
    ],
    "gehaltAm": "2026-12-28",
    "proTag": 190.0
@@ -927,5 +927,794 @@
    "proTag": 6.89
   },
   "letztesGehalt": "2026-11-25"
+ },
+ {
+  "name": "Am ersten Weihnachtstag bucht keine Bank",
+  "heute": "2026-12-18",
+  "gehaltstag": 30,
+  "saldo": 500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-07-01"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-09-25"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-10-26"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-11-25"
+   }
+  ],
+  "erwartet": {
+   "offen": 100,
+   "termine": [
+    "2026-12-28"
+   ],
+   "gehaltAm": "2026-12-30",
+   "proTag": 33.33
+  }
+ },
+ {
+  "name": "An Neujahr auch nicht",
+  "heute": "2026-12-28",
+  "gehaltstag": 15,
+  "saldo": 500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-07-01"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-10-01"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-11-02"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-12-01"
+   }
+  ],
+  "erwartet": {
+   "offen": 100,
+   "termine": [
+    "2027-01-04"
+   ],
+   "gehaltAm": "2027-01-15",
+   "proTag": 22.22
+  }
+ },
+ {
+  "name": "Karfreitag rutscht hinter Ostermontag",
+  "heute": "2027-03-18",
+  "gehaltstag": 15,
+  "saldo": 500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-10-01"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-12-28"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2027-01-26"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2027-02-26"
+   }
+  ],
+  "erwartet": {
+   "offen": 100,
+   "termine": [
+    "2027-03-30"
+   ],
+   "gehaltAm": "2027-04-15",
+   "proTag": 14.28
+  }
+ },
+ {
+  "name": "Dieses Konto bucht auch am Sonntag",
+  "heute": "2026-12-18",
+  "gehaltstag": 28,
+  "saldo": 500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-07-01"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-09-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-10-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-11-20"
+   }
+  ],
+  "erwartet": {
+   "offen": 100,
+   "termine": [
+    "2026-12-20"
+   ],
+   "gehaltAm": "2026-12-28",
+   "proTag": 40
+  }
+ },
+ {
+  "name": "Vom Sonntag auf den Gehaltstag gerutscht, das bezahlt das neue Gehalt",
+  "heute": "2026-12-18",
+  "gehaltstag": 21,
+  "saldo": 500,
+  "buchungen": [
+   {
+    "name": "Altbuchung",
+    "betrag": -1,
+    "datum": "2026-07-01"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-09-21"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-10-20"
+   },
+   {
+    "name": "Hausverwaltung Muster",
+    "betrag": -100,
+    "datum": "2026-11-20"
+   }
+  ],
+  "erwartet": {
+   "offen": 0,
+   "termine": [],
+   "gehaltAm": "2026-12-21",
+   "proTag": 166.66
+  }
+ },
+ {
+  "name": "Vierteljährlich zählt ab der dritten Abbuchung",
+  "heute": "2026-11-10",
+  "gehaltstag": 25,
+  "saldo": 300,
+  "buchungen": [
+   {
+    "name": "Fliegenfranz Versicherung",
+    "betrag": -41.7,
+    "datum": "2026-02-12"
+   },
+   {
+    "name": "Fliegenfranz Versicherung",
+    "betrag": -41.7,
+    "datum": "2026-05-12"
+   },
+   {
+    "name": "Fliegenfranz Versicherung",
+    "betrag": -41.7,
+    "datum": "2026-08-12"
+   }
+  ],
+  "erwartet": {
+   "offen": 41.7,
+   "termine": [
+    "2026-11-12"
+   ],
+   "gehaltAm": "2026-11-25",
+   "proTag": 17.22
+  }
+ },
+ {
+  "name": "Zwei Abbuchungen im Quartal sind noch kein Vertrag",
+  "heute": "2026-11-10",
+  "gehaltstag": 25,
+  "saldo": 300,
+  "buchungen": [
+   {
+    "name": "Fliegenfranz Versicherung",
+    "betrag": -41.7,
+    "datum": "2026-05-12"
+   },
+   {
+    "name": "Fliegenfranz Versicherung",
+    "betrag": -41.7,
+    "datum": "2026-08-12"
+   }
+  ],
+  "erwartet": {
+   "offen": 0,
+   "termine": [],
+   "gehaltAm": "2026-11-25",
+   "proTag": 20
+  }
+ },
+ {
+  "name": "Es reicht bis zum Gehalt, die Reise zählt nicht",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 520,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 32.14,
+   "vorschau": {
+    "urteil": "reicht",
+    "von": 334,
+    "bis": 484
+   }
+  }
+ },
+ {
+  "name": "Es wird knapp",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 480,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 29.28,
+   "vorschau": {
+    "urteil": "knapp",
+    "von": 334,
+    "bis": 484
+   }
+  }
+ },
+ {
+  "name": "Es reicht nicht",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 300,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 16.42,
+   "vorschau": {
+    "urteil": "reichtNicht",
+    "von": 334,
+    "bis": 484
+   }
+  }
+ },
+ {
+  "name": "Der Puffer ist nicht frei",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 520,
+  "puffer": 40,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 29.28,
+   "vorschau": {
+    "urteil": "knapp",
+    "von": 334,
+    "bis": 484
+   }
+  }
+ },
+ {
+  "name": "Ein Kauf, dessen Geld zurückkam, zählt nicht",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 520,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   },
+   {
+    "name": "Versandhaus Muster",
+    "betrag": -120,
+    "datum": "2026-10-20"
+   },
+   {
+    "name": "Versandhaus Muster",
+    "betrag": 120,
+    "datum": "2026-10-27",
+    "zweck": "Erstattung Retoure"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 32.14,
+   "vorschau": {
+    "urteil": "reicht",
+    "von": 334,
+    "bis": 484
+   }
+  }
+ },
+ {
+  "name": "Aus 80 Tagen gibt es kein Urteil",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 520,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-08-22",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-08-22",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 32.14,
+   "vorschau": {
+    "urteil": null
+   }
+  }
  }
 ]

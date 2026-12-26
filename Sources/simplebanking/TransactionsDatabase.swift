@@ -643,8 +643,8 @@ enum TransactionsDatabase {
     /// zu keinem davon — dieselbe Unstimmigkeit war im MCP schon einmal zu beheben.
     /// Wie weit die Demo-Historie zurückreicht. Auch das Lesefenster der Demo-Slots
     /// hängt daran (`Anzeigetiefe`), sonst zeigte die App weniger, als in der Datei
-    /// steht.
-    static let demoHistorieTage = 365
+    /// steht. Mehr als ein Jahr, damit ein Vertrag seinen Preis von damals zeigen kann.
+    static let demoHistorieTage = 400
 
     static func writeDemoDB(seed: Int, slotIds: [String]) {
         guard !slotIds.isEmpty else { return }
@@ -736,11 +736,10 @@ enum TransactionsDatabase {
         // Abruf dieselbe, weil die Bank die Reihenfolge nicht ändert.
         var gesehen: [String: Int] = [:]
         let records = try transactions.map { tx -> TransactionRecord in
-            var record = try TransactionRecord(transaction: tx, updatedAt: now)
-            let n = (gesehen[record.txID] ?? 0) + 1
-            gesehen[record.txID] = n
-            if n > 1 { record.txID += "#\(n)" }
-            return record
+            let id = TransactionRecord.fingerprint(for: tx), n = (gesehen[id] ?? 0) + 1
+            gesehen[id] = n
+            // Schlüssel und Konto vorab: Unter beiden liegt, was der Nutzer für diese Buchung gewählt hat.
+            return try TransactionRecord(transaction: tx, updatedAt: now, txID: n > 1 ? "\(id)#\(n)" : id, slotId: slotId)
         }
 
         try queue.write { db in
@@ -1010,7 +1009,7 @@ enum TransactionsDatabase {
             // Sonderzahlung (300 €) als Vorgabe erscheint. Bei Gleichstand der kleinste.
             let betraege = Dictionary(grouping: g) { $0["betrag"] as Double }.mapValues(\.count)
             let haeufigster = betraege.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
-            let code: String? = neueste["code"], text: String? = neueste["additional_information"]
+            let art = Zahlungsart(Regelbuchung(cent: -1, buchungstext: neueste["additional_information"], code: neueste["code"]))
             return TransferRecipientCandidate(
                 creditorName: neueste["name"],
                 creditorIban: neueste["iban"],
@@ -1018,8 +1017,7 @@ enum TransactionsDatabase {
                 lastRemittance: neueste["verwendungszweck"],
                 frequency: g.count,
                 lastBookingDate: neueste["buchungsdatum"],
-                laeuftVonSelbst: BookingType.isStandingOrder(code: code) || BookingType.isStandingOrder(text: text)
-                    || TransactionCategorizer.istLastschrift(bankTransactionCode: code, additionalInformation: text)
+                laeuftVonSelbst: art == .dauerauftrag || art.istEinzug
             )
         }
     }
@@ -1827,20 +1825,6 @@ enum TransactionsDatabase {
         }
     }
 
-    /// Load transactions without a category (or with the fallback "Sonstiges") for AI categorization.
-    /// Scoped to a single slot to prevent cross-account data leakage to AI providers.
-    static func loadRecordsForCategorization(slotId: String) throws -> [TransactionRecord] {
-        let queue = try makeQueue()
-        return try queue.read { db in
-            try TransactionRecord.fetchAll(db, sql: """
-                SELECT * FROM transactions
-                WHERE slot_id = ?
-                  AND (kategorie IS NULL OR kategorie = '' OR kategorie = 'Sonstiges')
-                ORDER BY buchungsdatum DESC LIMIT 200
-                """, arguments: [slotId])
-        }
-    }
-
     /// Update the category label for a single transaction by (tx_id, slot_id).
     static func updateKategorie(txID: String, slotId: String, kategorie: String) throws {
         let queue = try makeQueue()
@@ -1868,85 +1852,26 @@ enum TransactionsDatabase {
         }
     }
 
+    /// Rechnet die Kategorie jeder Zeile neu, mit derselben Funktion wie die App (`TransactionCategorizer.neu`).
+    /// Sonst stünde in CLI und MCP eine andere Kategorie als in der Umsatzliste.
     private static func backfillCategoryColumn(db: Database) throws {
-        // slot_id wurde erst in Migration v6 hinzugefügt — v4-Backfill läuft
-        // VOR v6 und sieht die Spalte nicht. Wir checken Schema dynamisch und
-        // nutzen "legacy" als Fallback wenn die Spalte fehlt.
-        let hasSlotId: Bool = {
-            let info = (try? Row.fetchAll(db, sql: "PRAGMA table_info(transactions)")) ?? []
-            return info.contains { ($0["name"] as String?) == "slot_id" }
-        }()
-        // `raw_json` für die IBAN der **Gegenseite**: Die Tabelle führt nur eine
-        // IBAN-Spalte, und die ist bei fehlendem Creditor die eigene. Sie blind zu
-        // nehmen hieße, jede solche Ausgabe zur Umbuchung zu erklären.
-        let selectSQL = hasSlotId
-            ? """
-              SELECT tx_id, slot_id, betrag, empfaenger, absender, verwendungszweck,
-                     additional_information, effective_merchant, raw_json
-              FROM transactions
-              """
-            : """
-              SELECT tx_id, 'legacy' AS slot_id, betrag, empfaenger, absender, verwendungszweck,
-                     additional_information, effective_merchant, raw_json
-              FROM transactions
-              """
+        // Die Spalte `slot_id` kam erst mit v6, und der erste Lauf ist v4.
+        let hasSlotId = try Row.fetchAll(db, sql: "PRAGMA table_info(transactions)")
+            .contains { ($0["name"] as String?) == "slot_id" }
         OwnPartyRegistry.sicherstellenGefuellt()
-        let rows = try Row.fetchAll(db, sql: selectSQL)
-
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT tx_id, \(hasSlotId ? "slot_id" : "'legacy' AS slot_id"), kategorie, raw_json FROM transactions
+            """)
         for row in rows {
-            let txID: String = row["tx_id"]
-            // slot_id muss mitgenommen werden — sonst leakt slot-spezifischer
-            // Override über alle Slots hinweg (Composite-PK seit v19).
-            let slotId: String = row["slot_id"] ?? "legacy"
-            let amount: Double = row["betrag"]
-            let empfaenger: String? = row["empfaenger"]
-            let absender: String? = row["absender"]
-            let verwendungszweck: String? = row["verwendungszweck"]
-            let additionalInformation: String? = row["additional_information"]
-            let effectiveMerchant: String? = row["effective_merchant"]
-            let objekt: [String: Any]? = {
-                guard let roh: String = row["raw_json"], let daten = roh.data(using: .utf8) else { return nil }
-                return try? JSONSerialization.jsonObject(with: daten) as? [String: Any]
-            }()
-            let creditor = objekt?["creditor"] as? [String: Any]
-            let debtor = objekt?["debtor"] as? [String: Any]
-            let gegenseiteIban = (amount < 0 ? creditor : debtor)?["iban"] as? String
-            let lastschrift = TransactionCategorizer.istLastschrift(
-                bankTransactionCode: objekt?["bankTransactionCode"] as? String,
-                additionalInformation: additionalInformation)
-
-            let category = TransactionCategorizer.category(
-                txID: txID,
-                slotId: slotId,
-                amount: amount,
-                empfaenger: empfaenger,
-                absender: absender,
-                verwendungszweck: verwendungszweck,
-                additionalInformation: additionalInformation,
-                effectiveMerchant: effectiveMerchant,
-                gegenseiteIban: gegenseiteIban,
-                istLastschrift: lastschrift,
-                empfaengerNamen: MerchantResolver.gegenseitenNamen(
-                    empfaenger: empfaenger, absender: absender, direction: amount < 0 ? .outgoing : .incoming,
-                    empfaengerUltimate: creditor?["ultimate"] as? String,
-                    empfaengerVoll: creditor?["fullName"] as? String, absenderVoll: debtor?["fullName"] as? String)
-            )
-
-            // UPDATE muss ebenfalls slot-scoped sein wenn slot_id existiert —
-            // sonst überschreibt es die Kategorie in allen Slots mit derselben
-            // tx_id. In v4 (vor Migration v6) gibt's noch keine slot_id, dann
-            // tx_id als alleiniges Kriterium (es gibt eh nur einen logischen Slot).
-            if hasSlotId {
-                try db.execute(
-                    sql: "UPDATE transactions SET kategorie = ? WHERE tx_id = ? AND slot_id = ?",
-                    arguments: [category.displayName, txID, slotId]
-                )
-            } else {
-                try db.execute(
-                    sql: "UPDATE transactions SET kategorie = ? WHERE tx_id = ?",
-                    arguments: [category.displayName, txID]
-                )
-            }
+            // Alles Nötige steht in `raw_json`. Ohne lesbaren Rohsatz bleibt die Kategorie, wie sie ist.
+            guard let roh: String = row["raw_json"], var tx = try? JSONDecoder().decode(
+                TransactionsResponse.Transaction.self, from: Data(roh.utf8)) else { continue }
+            let txID: String = row["tx_id"], slotId: String = row["slot_id"] ?? "legacy"
+            (tx.dbTxId, tx.slotId) = (txID, slotId)
+            let neu = TransactionCategorizer.neu(tx).displayName
+            guard neu != row["kategorie"] else { continue }
+            try db.execute(sql: "UPDATE transactions SET kategorie = ? WHERE tx_id = ?" + (hasSlotId ? " AND slot_id = ?" : ""),
+                           arguments: hasSlotId ? [neu, txID, slotId] : [neu, txID])
         }
     }
 

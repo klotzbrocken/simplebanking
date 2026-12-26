@@ -6,9 +6,12 @@ struct AttentionInboxView: View {
     let cards: [AttentionCard]
     var onViewTransaction: ((String) -> Void)? = nil
     var onMarkAllRead: (() -> Void)? = nil
-    /// Setzt den Händlerfilter der Umsatzliste statt auf eine einzelne Buchung zu springen.
-    var onFilterMerchants: ((Set<String>) -> Void)? = nil
+    /// Öffnet sich über der Karte `unknownMerchants`.
+    var runde: Fragerundenblatt? = nil
+    /// Eine einzelne Karte so viele Tage nicht mehr zeigen.
+    var onRuhe: ((AttentionCard, Int) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var fragt = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -61,12 +64,9 @@ struct AttentionInboxView: View {
                 ScrollView {
                     VStack(spacing: 10) {
                         ForEach(cards) { card in
-                            AttentionCardView(card: card) {
-                                // Eine Karte über mehrere Händler springt nicht auf eine
-                                // Buchung, sie filtert die Liste auf alle genannten.
-                                if card.type == .unknownMerchants, !card.merchants.isEmpty {
-                                    onFilterMerchants?(Set(card.merchants))
-                                    dismiss()
+                            AttentionCardView(card: card, onRuhe: { onRuhe?(card, $0) }) {
+                                if card.type == .unknownMerchants {
+                                    fragt = true
                                 } else if let txId = card.relatedTxId {
                                     onViewTransaction?(txId)
                                     dismiss()
@@ -81,6 +81,7 @@ struct AttentionInboxView: View {
         }
         .frame(width: 440, height: 520)
         .background(Color.panelBackground)
+        .sheet(isPresented: $fragt) { runde }
     }
 }
 
@@ -88,6 +89,7 @@ struct AttentionInboxView: View {
 
 private struct AttentionCardView: View {
     let card: AttentionCard
+    let onRuhe: (Int) -> Void
     let onAction: () -> Void
 
     private var accentColor: Color {
@@ -124,11 +126,25 @@ private struct AttentionCardView: View {
 
             Spacer(minLength: 8)
 
-            if card.relatedTxId != nil {
-                Button("Ansehen", action: onAction)
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+            VStack(alignment: .trailing, spacing: 8) {
+                if card.relatedTxId != nil || card.type == .unknownMerchants {
+                    Button(card.type == .unknownMerchants ? L10n.t("Einordnen", "Sort") : "Ansehen", action: onAction)
+                        .font(.caption)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                Menu {
+                    Button(L10n.t("In einer Woche wieder", "Again in a week")) { onRuhe(7) }
+                    Button(L10n.t("Nicht mehr zeigen", "Don't show again")) { onRuhe(400) }
+                } label: {
+                    Image(systemName: "bell.slash")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .foregroundColor(.secondary)
+                .help(L10n.t("Diesen Hinweis stumm schalten", "Mute this hint"))
+                .accessibilityLabel(Text(L10n.t("Diesen Hinweis stumm schalten", "Mute this hint")))
             }
         }
         .padding(12)

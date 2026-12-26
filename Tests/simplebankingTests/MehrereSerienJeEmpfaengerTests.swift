@@ -115,7 +115,7 @@ final class MehrereSerienJeEmpfaengerTests: XCTestCase {
             zahlung($0, 30, an: "Versicherung AG", art: "FOLGELASTSCHRIFT", mandat: "M-1") }
         let posten = try XCTUnwrap(erkannt(txs).first)
         XCTAssertEqual(posten.occurrences, 8)
-        XCTAssertNotNil(posten.preisaenderung)
+        XCTAssertEqual(posten.preis?.imJahr, 12_000)
     }
 
     /// Zwei Schreibweisen, dasselbe Mandat. Vorher zwei Gruppen und eine lückenhafte

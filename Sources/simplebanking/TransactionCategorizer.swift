@@ -35,7 +35,6 @@ struct TransactionCategory: Hashable, Codable, CaseIterable, Sendable {
     static let mobilitaet     = TransactionCategory(rawValue: "Mobilitaet")
     static let wohnenKredit   = TransactionCategory(rawValue: "Wohnen & Kredit")
     static let sonstiges      = TransactionCategory(rawValue: "Sonstiges")
-    // Kategorien, die die KI-Zuordnung mitbringt
     static let gastronomie    = TransactionCategory(rawValue: "Gastronomie")
     static let sparen         = TransactionCategory(rawValue: "Sparen")
     static let freizeit       = TransactionCategory(rawValue: "Freizeit")
@@ -117,26 +116,21 @@ struct TransactionCategory: Hashable, Codable, CaseIterable, Sendable {
 
     static func from(jsonKey: String) -> TransactionCategory? {
         switch jsonKey {
-        // Existing keys
         case "versicherungen": return .versicherungen
         case "wohnen_kredit":  return .wohnenKredit
         case "mobilitaet":     return .mobilitaet
         case "abos_digital":   return .abosDigital
         case "shopping":       return .shopping
         case "essen_alltag":   return .essenAlltag
-        // AI keys
         case "gastronomie":    return .gastronomie
         case "sparen":         return .sparen
         case "freizeit":       return .freizeit
         case "gehalt":         return .gehalt
         case "gesundheit":     return .gesundheit
         case "umbuchung":      return .umbuchung
-        case "einkaufen":      return .shopping
-        case "transport":      return .mobilitaet
-        case "versicherung":   return .versicherungen
         case "sonstiges":      return .sonstiges
-        // Eine eigene Kategorie trägt keinen technischen Schlüssel — die KI bekommt
-        // ihren Namen und schickt ihn zurück.
+        case "einkommen":      return .einkommen
+        // Eine eigene Kategorie trägt keinen technischen Schlüssel.
         default:               return from(displayName: jsonKey)
         }
     }
@@ -180,111 +174,21 @@ enum TransactionCategorizer {
         return .standard
     }()
 
-    private struct CategoriesFile: Decodable {
-        let categories: [String: CategoryEntry]
-    }
-
-    private struct CategoryEntry: Decodable {
-        let keywords: KeywordEntry
-    }
-
-    private struct KeywordEntry: Decodable {
-        let generic: [String]?
-        let merchants: [String]?
-    }
-
-    private struct Rule {
-        let category: TransactionCategory
-        /// Deutsche Wortstämme — Treffer am Wortanfang genügt, damit Komposita greifen
-        /// („versicherung" → „Versicherungsbeitrag", „miete" → „Mietvertrag").
-        let generic: [String]
-        /// Markennamen — nur als ganzes Wort. Marken stehen im Verwendungszweck
-        /// immer als eigenes Token, nie als Wortbestandteil.
-        let merchants: [String]
-
-        init(category: TransactionCategory, generic: [String], merchants: [String] = []) {
-            self.category = category
-            self.generic = generic
-            self.merchants = merchants
+    /// Die Stichworte, in beiden Apps gleich. Ohne sie gelten nur noch Gehalt, Umbuchung und Kartenzahlung.
+    private static let regeln: Kategorieregeln = {
+        let daten = bundleCategoriesURL().flatMap { try? Data(contentsOf: $0) }
+        guard let regeln = daten.flatMap(Kategorieregeln.init) else {
+            AppLogger.log("categories_de.json missing or unreadable", category: "Category", level: "ERROR")
+            return Kategorieregeln()
         }
-
-        /// Fallback-Regeln (ohne generic/merchant-Trennung) behalten das Wortstamm-Verhalten.
-        init(category: TransactionCategory, keywords: [String]) {
-            self.init(category: category, generic: keywords)
-        }
-
-        func matches(haystack: String) -> Bool {
-            for keyword in generic where !keyword.isEmpty {
-                // Kurze Stämme sind Abkürzungen, keine Kompositum-Wurzeln („gas", „kfz",
-                // „auto", „abo") — sie brauchen dieselbe volle Wortgrenze wie Marken,
-                // sonst wird „Gaststätte" zu Energiekosten und „automatisch" zu Mobilität.
-                let hit = keyword.count <= 4
-                    ? TransactionCategorizer.matchesAsWord(haystack, keyword)
-                    : TransactionCategorizer.matchesAtWordStart(haystack, keyword)
-                if hit { return true }
-            }
-            return trifftMarke(haystack)
-        }
-
-        func trifftMarke(_ haystack: String) -> Bool {
-            merchants.contains { !$0.isEmpty && TransactionCategorizer.matchesAsWord(haystack, $0) }
-        }
-    }
-
-    /// Kategorien, aus denen Geld zurückkommen kann, ohne dass es Einkommen ist.
-    private static let erstattbar: Set<TransactionCategory> = [
-        .shopping, .essenAlltag, .abosDigital, .gastronomie, .freizeit, .mobilitaet,
-    ]
-
-    /// Geld zurück von einem Händler (Amazon-Retoure) ist kein Einkommen: Es bekommt die
-    /// Kategorie des Händlers. Nur über Marken, nicht über Wortstämme, und nie mit
-    /// Lohn oder Gehalt im Text, damit das Gehalt eines Händlers Einkommen bleibt.
-    static func erstattung(_ haystack: String) -> TransactionCategory? {
-        guard !["lohn", "gehalt", "bezuege", "bezüge"].contains(where: { matchesAtWordStart(haystack, $0) }) else { return nil }
-        return rules.first { erstattbar.contains($0.category) && $0.trifftMarke(haystack) }?.category
-    }
-
-    /// Treffer nur am WORTANFANG — Wortende bleibt offen (Komposita).
-    static func matchesAtWordStart(_ haystack: String, _ needle: String) -> Bool {
-        WordMatch.atWordStart(haystack, needle)
-    }
-
-    /// Treffer nur als GANZES WORT.
-    ///
-    /// Ersetzt das frühere blanke `contains`, an dem kurze Tokens mitten in längeren
-    /// Wörtern zündeten. Real beobachtet: eine PayPal-Lastschrift mit Verwendungszweck
-    /// „J.P. Morgan Mobility Payments Solutions" wurde als Baumarkt-Einkauf verbucht,
-    /// weil „obi" in „M-obi-lity" steckt. Weil `normalize()` zusätzlich Diakritika
-    /// faltet, traf „uber" auch jedes „Überweisung".
-    static func matchesAsWord(_ haystack: String, _ needle: String) -> Bool {
-        WordMatch.asWord(haystack, needle)
-    }
-
-    /// Reihenfolge **ist** Vorrang: Die erste zutreffende Regel gewinnt.
-    ///
-    /// `gesundheit` und `gastronomie` stehen vor `essen_alltag`, weil dort der Rückfall
-    /// „kartenzahlung" liegt: Jede Sparkassen-Kartenzahlung trägt dieses Wort im
-    /// Buchungstext und landete damit in „Essen & Alltag", auch die Apotheke und das
-    /// Kino. Beide Kategorien gab es seit 2.1.0, nur erreichte sie keine Regel.
-    private static let categoryOrder: [String] = [
-        "versicherungen",
-        "wohnen_kredit",
-        "mobilitaet",
-        "abos_digital",
-        // Vor `shopping`, weil dort „bestellung" liegt: Eine Versandapotheke schreibt
-        // „Bestellung 4711" in den Zweck und wurde damit zum Einkauf.
-        "gesundheit",
-        "gastronomie",
-        "freizeit",
-        "shopping",
-        "essen_alltag",
-    ]
-
-    private static let rules: [Rule] = loadRules()
+        return regeln
+    }()
 
     static func preload() {
-        _ = rules
+        _ = regeln
     }
+
+    static func vertragsart(_ b: Regelbuchung) -> Vertragsart { regeln.vertragsart(b) }
 
     /// `cadenceMap` (optional): wenn gesetzt, wird die Intervall-Regel-Cadence EXPLIZIT aus
     /// dieser Karte berechnet (timing-unabhängig, z.B. beim Suchindex-Build) statt aus dem
@@ -303,9 +207,7 @@ enum TransactionCategorizer {
 
         // Reusable user assignment rules win over the stored/auto category (explicit intent),
         // but not over the per-transaction override above. Cadence explizit (Index) oder global.
-        let cadence = cadenceMap.map { AssignmentRules.cadence(for: transaction, map: $0) }
-            ?? AssignmentRules.liveCadence(for: transaction)
-        if let ruleCategory = AssignmentRules.firstCategory(for: RuleInput(transaction), cadence: cadence) {
+        if let ruleCategory = AssignmentRules.firstCategory(for: transaction, cadenceMap: cadenceMap) {
             return ruleCategory
         }
 
@@ -314,85 +216,146 @@ enum TransactionCategorizer {
             return parsedStored
         }
 
-        return autoCategory(for: transaction)
+        return ohneRegel(transaction, mitHaendler(transaction)).kategorie
     }
 
-    /// Die Wahl im Umsatzdetail. Gespeichert wird sie nur, wenn ohne sie etwas anderes gälte.
-    static func waehle(_ category: TransactionCategory, fuer transaction: TransactionsResponse.Transaction) {
+    /// Was gilt und worauf es sich stützt. Eine Regel zählt wie eine eigene Wahl.
+    struct Einordnung: Equatable, Sendable { let kategorie: TransactionCategory; let beleg: Kategoriebeleg }
+
+    /// Eigene Wahl, Regeln, gemerkte Händler, Automatik. Fragt nicht, was in der Datenbank steht, sonst bliebe Altes für immer.
+    static func einordnung(_ transaction: TransactionsResponse.Transaction) -> Einordnung {
+        einordnung(transaction, mitHaendler(transaction))
+    }
+
+    private static func einordnung(_ transaction: TransactionsResponse.Transaction, _ b: Regelbuchung) -> Einordnung {
+        let wahl = overrideCategory(txID: transaction.anreicherungsSchluessel, slotId: transaction.slotId ?? TransactionsDatabase.activeSlotId)
+            ?? AssignmentRules.firstCategory(for: transaction)
+        return wahl.map { Einordnung(kategorie: $0, beleg: .gewaehlt) } ?? ohneRegel(transaction, b)
+    }
+
+    /// Für die Spalte in der Datenbank, die CLI und MCP lesen.
+    static func neu(_ transaction: TransactionsResponse.Transaction) -> TransactionCategory { einordnung(transaction).kategorie }
+
+    private static func ohneRegel(_ transaction: TransactionsResponse.Transaction, _ b: Regelbuchung) -> Einordnung {
+        let e = regeln.einordnen(b, eigen: istEigeneSeite(b))
+        if let k = gemerkt(transaction, b, sicher: !e.beleg.fraglich) { return Einordnung(kategorie: k, beleg: .gemerkt) }
+        return Einordnung(kategorie: TransactionCategory.from(jsonKey: e.kategorie) ?? .sonstiges, beleg: e.beleg)
+    }
+
+    /// Was die gemeinsamen Regeln sagen, mit dem Beleg dazu.
+    static func automatik(_ transaction: TransactionsResponse.Transaction) -> Kategorieregeln.Ergebnis {
+        let buchung = mitHaendler(transaction)
+        return regeln.einordnen(buchung, eigen: istEigeneSeite(buchung))
+    }
+
+    private static func mitHaendler(_ transaction: TransactionsResponse.Transaction, ohneNutzer: Bool = false) -> Regelbuchung {
+        var buchung = transaction.regelbuchung
+        let name = MerchantResolver.resolve(transaction: transaction, ohneNutzer: ohneNutzer).effectiveMerchant
+        // „Unbekannt“ ist kein Händler: Eine Antwort gälte sonst für alle, die die App nicht lesen kann.
+        buchung.name = name == MerchantResolver.unknownMerchant ? nil : name
+        return buchung
+    }
+
+    // MARK: - Gemerkte Händler
+
+    /// Die erfundenen Händler der Demo sollen echte Buchungen nicht einordnen, darum liegen sie getrennt.
+    private static let gemerktSchluessel = "gemerkteKategorien", ohneAntwortSchluessel = "haendlerOhneAntwort"
+    private static var ablage: String { UserDefaults.standard.bool(forKey: "demoMode") ? ".demo" : "" }
+
+    /// Je Schlüssel eines Händlers (`Haendlerschluessel`) der `rawValue` seiner Kategorie.
+    private(set) static var gemerkte: [String: String] {
+        get { defaults.dictionary(forKey: gemerktSchluessel + ablage) as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: gemerktSchluessel + ablage) }
+    }
+
+    /// Händler, bei denen der Nutzer es selbst nicht weiß. Danach fragt „Zehn Händler“ nie wieder.
+    static var ohneAntwort: Set<String> {
+        get { Set(defaults.stringArray(forKey: ohneAntwortSchluessel + ablage) ?? []) }
+        set { defaults.set(newValue.sorted(), forKey: ohneAntwortSchluessel + ablage) }
+    }
+
+    /// Was zu diesem Händler gemerkt ist, auch wenn für diese eine Buchung etwas anderes gewählt ist.
+    static func gemerkt(_ transaction: TransactionsResponse.Transaction) -> TransactionCategory? {
+        let b = mitHaendler(transaction)
+        return gemerkt(transaction, b, sicher: !regeln.einordnen(b, eigen: istEigeneSeite(b)).beleg.fraglich)
+    }
+
+    private static func gemerkt(_ transaction: TransactionsResponse.Transaction, _ b: Regelbuchung, sicher: Bool) -> TransactionCategory? {
+        let alle = gemerkte
+        guard !alle.isEmpty else { return nil }
+        if let k = alle.gemerkt(Haendlerschluessel(b), sicher: sicher) { return TransactionCategory.from(displayName: k) }
+        // Hat der Nutzer den Händler danach umbenannt, steht er noch unter dem alten Namen.
+        let vorher = mitHaendler(transaction, ohneNutzer: true)
+        return vorher.name == b.name ? nil : alle.gemerkt(Haendlerschluessel(vorher), sicher: sicher).flatMap(TransactionCategory.from(displayName:))
+    }
+
+    /// `nil`, wenn sich die Buchung keinem Händler zuordnen lässt. Dann gilt jede Wahl nur für sie.
+    static func haendlerschluessel(_ transaction: TransactionsResponse.Transaction) -> String? { Haendlerschluessel(mitHaendler(transaction)).name }
+
+    /// Für alle Buchungen des Händlers, auch die künftigen. `nil` vergisst ihn.
+    static func merke(_ category: TransactionCategory?, fuer transaction: TransactionsResponse.Transaction) {
+        var alle = gemerkte
+        alle.merke(category?.rawValue, Haendlerschluessel(mitHaendler(transaction)))
+        if category == nil { alle.merke(nil, Haendlerschluessel(mitHaendler(transaction, ohneNutzer: true))) }
+        gemerkte = alle
+    }
+
+    static func vergiss(haendler: String) {
+        var alle = gemerkte
+        alle.vergiss(haendler)
+        gemerkte = alle
+    }
+
+    /// Die Wahl im Umsatzdetail. Mit `immer` gilt sie für alle Buchungen des Händlers, sonst nur für diese, und für seine anderen
+    /// gilt `vorher`: was vor der ersten Änderung gemerkt war. Ein versehentliches „für alle“ kostet so keine frühere Wahl.
+    static func waehle(_ category: TransactionCategory, fuer transaction: TransactionsResponse.Transaction, immer: Bool, vorher: TransactionCategory?) {
         let txID = transaction.anreicherungsSchluessel
         let slotId = transaction.slotId ?? TransactionsDatabase.activeSlotId
-        if category == ohneWahl(transaction) {
-            removeOverride(txID: txID, slotId: slotId)
-        } else {
-            saveOverride(txID: txID, slotId: slotId, category: category)
+        // Was die Automatik ohnehin sicher weiß, muss sich die App nicht merken.
+        let a = automatik(transaction), sicher = a.beleg.fraglich ? nil : TransactionCategory.from(jsonKey: a.kategorie)
+        let neu = immer ? (category == sicher ? nil : category) : vorher
+        if neu != gemerkt(transaction) { merke(neu, fuer: transaction) }
+        removeOverride(txID: txID, slotId: slotId)
+        // Gespeichert nur, was ohne die Wahl anders wäre. Eine bestätigte Vermutung ist auch eine Wahl.
+        let sonst = einordnung(transaction)
+        if sonst.kategorie != category || sonst.beleg.fraglich { saveOverride(txID: txID, slotId: slotId, category: category) }
+    }
+
+    /// Nimmt die Wahl für diese Buchung zurück. Gibt es keine, vergisst die App den Händler.
+    static func zurueck(_ transaction: TransactionsResponse.Transaction) {
+        if !removeOverride(txID: transaction.anreicherungsSchluessel, slotId: transaction.slotId ?? TransactionsDatabase.activeSlotId) {
+            merke(nil, fuer: transaction)
         }
     }
 
-    /// Was ohne eigene Wahl gälte: die Regeln, sonst die Automatik.
-    static func ohneWahl(_ transaction: TransactionsResponse.Transaction) -> TransactionCategory {
-        AssignmentRules.firstCategory(for: transaction) ?? autoCategory(for: transaction)
+    // MARK: - Zehn Händler
+
+    /// Eine `Fragerunde.Frage` in den Begriffen dieser App.
+    struct Haendlerfrage: Identifiable, Sendable {
+        let id: String
+        /// Die jüngste Buchung ohne sichere Kategorie, und wie viele es sind.
+        let buchung: TransactionsResponse.Transaction, anzahl: Int
+        let vorschlaege: [TransactionCategory]
+
+        enum Antwort: Equatable { case kategorie(TransactionCategory), unbekannt }
     }
 
-    static func autoCategory(for transaction: TransactionsResponse.Transaction) -> TransactionCategory {
-        let amount = transaction.parsedAmount
-        let empfaenger = transaction.creditor?.name
-        let absender = transaction.debtor?.name
-        let verwendungszweck = (transaction.remittanceInformation ?? []).joined(separator: " ")
-        let additionalInformation = transaction.additionalInformation
-        let merchant = MerchantResolver.resolve(transaction: transaction).effectiveMerchant
-
-        return classify(
-            amount: amount,
-            empfaenger: empfaenger,
-            absender: absender,
-            verwendungszweck: verwendungszweck,
-            additionalInformation: additionalInformation,
-            effectiveMerchant: merchant,
-            // Die Gegenseite nach Vorzeichen, nicht die eigene: Sonst hielte die App
-            // jede Ausgabe für eine Umbuchung auf das Konto, von dem sie abging.
-            gegenseiteIban: amount < 0 ? transaction.creditor?.iban : transaction.debtor?.iban,
-            istLastschrift: istLastschrift(bankTransactionCode: transaction.bankTransactionCode,
-                                           additionalInformation: additionalInformation)
-        )
+    /// Löst jeden Händler auf, darum nur abseits der Oberfläche.
+    static func offeneHaendler(_ transactions: [TransactionsResponse.Transaction]) -> [Haendlerfrage] {
+        let ab = transactions.filter { $0.parsedAmount < 0 }
+        let ausgaben = ab.map { tx in
+            let b = mitHaendler(tx), e = einordnung(tx, b)
+            return Fragerunde.Ausgabe(buchung: b, kategorie: e.kategorie.rawValue, fraglich: e.beleg.fraglich)
+        }
+        return Fragerunde.fragen(ausgaben, ohne: ohneAntwort, liste: { TransactionCategory.from(jsonKey: $0)?.rawValue ?? $0 }).map { f in
+            Haendlerfrage(id: f.haendler, buchung: ab[f.buchungen[0]], anzahl: f.buchungen.count, vorschlaege: f.vorschlaege.compactMap(TransactionCategory.from(displayName:)))
+        }
     }
 
-    static func category(
-        txID: String,
-        slotId: String = TransactionsDatabase.activeSlotId,
-        amount: Double,
-        empfaenger: String?,
-        absender: String?,
-        verwendungszweck: String?,
-        additionalInformation: String?,
-        effectiveMerchant: String?,
-        gegenseiteIban: String? = nil,
-        istLastschrift: Bool = false,
-        empfaengerNamen: [String]? = nil
-    ) -> TransactionCategory {
-        // Slot-scoped Override-Lookup (Composite-Key seit v19) — sonst leakt
-        // activeSlot-Override auf gleichfingerprint Tx in anderen Slots.
-        if let override = overrideCategory(txID: txID, slotId: slotId) {
-            return override
-        }
-
-        if let ruleCategory = AssignmentRules.firstCategory(for: RuleInput(
-            amount: amount, empfaenger: empfaenger, absender: absender,
-            verwendungszweck: verwendungszweck, additionalInformation: additionalInformation,
-            endToEndId: nil, merchant: effectiveMerchant ?? "", empfaengerNamen: empfaengerNamen
-        )) {
-            return ruleCategory
-        }
-
-        return classify(
-            amount: amount,
-            empfaenger: empfaenger,
-            absender: absender,
-            verwendungszweck: verwendungszweck,
-            additionalInformation: additionalInformation,
-            effectiveMerchant: effectiveMerchant,
-            gegenseiteIban: gegenseiteIban,
-            istLastschrift: istLastschrift
-        )
+    /// `nil` nimmt die Antwort zurück.
+    static func antworte(_ f: Haendlerfrage, _ a: Haendlerfrage.Antwort?) {
+        if case .kategorie(let k)? = a { merke(k, fuer: f.buchung) } else { merke(nil, fuer: f.buchung) }
+        if a == .unbekannt { ohneAntwort.insert(f.id) } else if ohneAntwort.contains(f.id) { ohneAntwort.remove(f.id) }
     }
 
     /// Override-Storage seit Migration v19 mit Composite-Key `slotId|txID` —
@@ -482,7 +445,7 @@ enum TransactionCategorizer {
     /// zu `TransactionsDatabase.kategorieUmbenennen`. Der Override ist die stärkste
     /// Zuordnung (er schlägt Regeln und gespeicherte Bezeichnung); ihn beim Umbenennen
     /// liegen zu lassen hieße, genau die Zuordnungen zu verlieren, die der Nutzer von
-    /// Hand getroffen hat.
+    /// Hand getroffen hat. Dasselbe gilt für die gemerkten Händler, auch die der Demo.
     static func overridesUmbenennen(von alt: String, nach neu: String) {
         let ziel = Kategorienamen.normalisiert(alt)
         guard !ziel.isEmpty, alt != neu else { return }
@@ -493,6 +456,10 @@ enum TransactionCategorizer {
             geaendert = true
         }
         if geaendert { persistOverrides(overrides) }
+        for ort in [gemerktSchluessel, gemerktSchluessel + ".demo"] {
+            guard let alle = defaults.dictionary(forKey: ort) as? [String: String] else { continue }
+            defaults.set(alle.mapValues { Kategorienamen.normalisiert($0) == ziel ? neu : $0 }, forKey: ort)
+        }
     }
 
     private static func compositeOverrideKey(slotId: String, txID: String) -> String {
@@ -516,36 +483,17 @@ enum TransactionCategorizer {
     /// Beide Wege werden gebraucht: Mal steht nur die eigene IBAN da (die Gegenseite
     /// nennt oft keinen oder einen verkürzten Namen), mal nur der eigene Name (Konten
     /// bei Banken, die gar nicht in der App stehen).
-    static func istUmbuchung(amount: Double,
-                             empfaenger: String?,
-                             absender: String?,
-                             gegenseiteIban: String?,
-                             // **Kein Vorgabewert.** Genau der hat am 19.11.2026 den
-                             // Dashboard-Filter still falsch gelassen: Er rief ohne das
-                             // Merkmal auf, der Compiler schwieg, und die Kreditrate
-                             // verschwand aus den Auswertungen, ohne dass irgendwo ein
-                             // Fehler auftauchte.
-                             istLastschrift: Bool) -> Bool {
-        // Eine Lastschrift ist nie eine Umbuchung, auch wenn der Name passt.
-        //
-        // Bei einem Darlehen trägt die Bank den **Kontoinhaber** als Gläubiger ein:
-        // „Rechnung Darl-Leist. …", Empfänger „Karl Mustermann", Gegen-IBAN das Darlehens-
-        // konto. Über die Namensgleichheit wäre das eine Umbuchung, und die monatliche
-        // Rate verschwände aus den Fixkosten. Geld zwischen eigenen Konten schiebt man
-        // per Überweisung oder Dauerauftrag, nicht per Einzug.
-        guard !istLastschrift else { return false }
-
-        // Die Gegenseite hängt am Vorzeichen: Bei einer Ausgabe sind wir der Absender.
-        let gegenseite = amount < 0 ? empfaenger : absender
-        guard gegenseite != nil || gegenseiteIban != nil else { return false }
-        return OwnPartyRegistry.istEigeneSeite(name: gegenseite, iban: gegenseiteIban, slotId: "")
+    ///
+    /// Ein Einzug ist nie eine Umbuchung, auch wenn der Name passt: Beim Darlehen trägt die
+    /// Bank den **Kontoinhaber** als Gläubiger ein, und die Rate verschwände aus den Fixkosten.
+    static func istUmbuchung(_ buchung: Regelbuchung) -> Bool {
+        istEigeneSeite(buchung) && !Zahlungsart(buchung).istEinzug
     }
 
-    /// Ist das ein Lastschrifteinzug? Die Banken sagen es verschieden.
-    ///
-    /// Sparkasse und ING schreiben es in den Buchungstext („FOLGELASTSCHRIFT"), C24
-    /// liefert gar keinen Buchungstext, dafür den ISO-Code (`RDDT`, `ESDD`). Geprüft
-    /// wird beides, weil keine Bank beides hat.
+    private static func istEigeneSeite(_ b: Regelbuchung) -> Bool {
+        (b.gegenseite != nil || b.iban != nil) && OwnPartyRegistry.istEigeneSeite(name: b.gegenseite, iban: b.iban, slotId: "")
+    }
+
     /// Ein Ausgang auf ein eigenes Konto **außerhalb** der App: Broker, Tagesgeld bei
     /// einer anderen Bank, aber auch die eigene Kreditkarte. Das Geld verlässt den Blick
     /// der App, also bleibt es in den Auswertungen; vorher filterte das Dashboard es als
@@ -564,10 +512,7 @@ enum TransactionCategorizer {
               let iban = tx.creditor?.iban?.filter({ !$0.isWhitespace }), !iban.isEmpty,
               !OwnPartyRegistry.istEigeneSeite(name: nil, iban: iban, slotId: "")
         else { return false }
-        return istUmbuchung(amount: tx.parsedAmount, empfaenger: tx.creditor?.name, absender: tx.debtor?.name,
-                            gegenseiteIban: iban,
-                            istLastschrift: istLastschrift(bankTransactionCode: tx.bankTransactionCode,
-                                                           additionalInformation: tx.additionalInformation))
+        return istUmbuchung(tx.regelbuchung)
     }
 
     /// Ein Übertrag zwischen eigenen Konten, der in keine Auswertung gehört: weder
@@ -577,13 +522,7 @@ enum TransactionCategorizer {
     /// Gemeinsam genutzt von Dashboard und Balancebar (Einnahmen vs. Ausgaben), damit
     /// beide dieselben Buchungen auslassen.
     static func istInterneUmbuchung(_ tx: TransactionsResponse.Transaction) -> Bool {
-        !istAbgangNachAussen(tx) && istUmbuchung(
-            amount: tx.parsedAmount,
-            empfaenger: tx.creditor?.name,
-            absender: tx.debtor?.name,
-            gegenseiteIban: tx.parsedAmount < 0 ? tx.creditor?.iban : tx.debtor?.iban,
-            istLastschrift: istLastschrift(bankTransactionCode: tx.bankTransactionCode,
-                                           additionalInformation: tx.additionalInformation))
+        !istAbgangNachAussen(tx) && istUmbuchung(tx.regelbuchung)
     }
 
     /// Geparkt: ein Abgang auf ein eigenes Konto außerhalb der App, dessen Ziel eine
@@ -594,92 +533,6 @@ enum TransactionCategorizer {
         istAbgangNachAussen(tx)
             && FixedCostsAnalyzer.categoryForMerchant(
                 MerchantResolver.resolve(transaction: tx).effectiveMerchant) == .finance
-    }
-
-    static func istLastschrift(bankTransactionCode: String?, additionalInformation: String?) -> Bool {
-        let code = (bankTransactionCode ?? "").uppercased()
-        if code.contains("RDDT") || code.contains("ESDD") || code.contains("DDT") { return true }
-        let text = (additionalInformation ?? "").uppercased()
-        return text.contains("LASTSCHRIFT") || text.contains("EINZUG")
-    }
-
-    private static func classify(
-        amount: Double,
-        empfaenger: String?,
-        absender: String?,
-        verwendungszweck: String?,
-        additionalInformation: String?,
-        effectiveMerchant: String?,
-        gegenseiteIban: String? = nil,
-        istLastschrift: Bool = false
-    ) -> TransactionCategory {
-        if istUmbuchung(amount: amount, empfaenger: empfaenger, absender: absender,
-                        gegenseiteIban: gegenseiteIban, istLastschrift: istLastschrift) {
-            return .umbuchung
-        }
-
-        let haystack = normalizedHaystack(
-            empfaenger: empfaenger,
-            absender: absender,
-            verwendungszweck: verwendungszweck,
-            additionalInformation: additionalInformation,
-            effectiveMerchant: effectiveMerchant
-        )
-
-        if amount > 0 {
-            return erstattung(haystack) ?? .einkommen
-        }
-
-        for rule in rules where rule.matches(haystack: haystack) {
-            return rule.category
-        }
-
-        return .sonstiges
-    }
-
-    private static func normalizedHaystack(
-        empfaenger: String?,
-        absender: String?,
-        verwendungszweck: String?,
-        additionalInformation: String?,
-        effectiveMerchant: String?
-    ) -> String {
-        let values: [String] = [
-            empfaenger ?? "",
-            absender ?? "",
-            verwendungszweck ?? "",
-            additionalInformation ?? "",
-            effectiveMerchant ?? "",
-        ]
-
-        let combined = values
-            .map(normalizeKeyword)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-
-        return combined
-    }
-
-    private static func loadRules() -> [Rule] {
-        if let bundleURL = bundleCategoriesURL(),
-           let loaded = loadRulesFromJSON(at: bundleURL) {
-            AppLogger.log("Loaded category keywords from bundle categories_de.json", category: "Category")
-            return loaded
-        }
-
-        if let appSupportURL = applicationSupportCategoriesURL(),
-           let loaded = loadRulesFromJSON(at: appSupportURL) {
-            AppLogger.log("Loaded category keywords from Application Support categories_de.json", category: "Category")
-            return loaded
-        }
-
-        AppLogger.log("Category keywords fallback active", category: "Category", level: "WARN")
-        return fallbackRules
-    }
-
-    private static func applicationSupportCategoriesURL() -> URL? {
-        guard let credentialsURL = try? CredentialsStore.defaultURL() else { return nil }
-        return credentialsURL.deletingLastPathComponent().appendingPathComponent("categories_de.json")
     }
 
     private static func bundleCategoriesURL() -> URL? {
@@ -693,40 +546,8 @@ enum TransactionCategorizer {
         }
 
         // SPM-Resource-Bundle. Im App-Bundle greift schon `Bundle.main`; hier zählt der
-        // Testprozess, dessen `Bundle.main` der xctest-Runner ist — ohne diesen Zweig
-        // fiele die Kategorisierung in Tests still auf `fallbackRules` zurück und
-        // Regressionen im echten Keyword-Katalog blieben unentdeckt.
+        // Testprozess, dessen `Bundle.main` der xctest-Runner ist.
         return Bundle.module.url(forResource: "categories_de", withExtension: "json")
-    }
-
-    private static func loadRulesFromJSON(at url: URL) -> [Rule]? {
-        guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(CategoriesFile.self, from: data)
-        else {
-            return nil
-        }
-
-        var loadedRules: [Rule] = []
-
-        for key in categoryOrder {
-            guard let category = TransactionCategory.from(jsonKey: key),
-                  let entry = decoded.categories[key]
-            else {
-                continue
-            }
-
-            // generic und merchants bleiben getrennt: Wortstämme dürfen in Komposita
-            // greifen, Markennamen nur als ganzes Wort (siehe `Rule.matches`).
-            let generic = (entry.keywords.generic ?? []).map(normalizeKeyword).filter { !$0.isEmpty }
-            let merchants = (entry.keywords.merchants ?? []).map(normalizeKeyword).filter { !$0.isEmpty }
-
-            guard !generic.isEmpty || !merchants.isEmpty else { continue }
-            loadedRules.append(Rule(category: category,
-                                    generic: Array(Set(generic)),
-                                    merchants: Array(Set(merchants))))
-        }
-
-        return loadedRules.isEmpty ? nil : loadedRules
     }
 
     private static func persistOverrides(_ overrides: [String: String]) {
@@ -745,43 +566,20 @@ enum TransactionCategorizer {
         }
         return decoded
     }
+}
 
-    private static func normalizeKeyword(_ keyword: String) -> String {
-        keyword
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "de_DE"))
-            .lowercased()
+extension TransactionsResponse.Transaction {
+    /// Für die Regeln, die sich beide Apps teilen. `name` bleibt leer: Den Händler aufzulösen kostet, das tut nur, wer ihn braucht.
+    var regelbuchung: Regelbuchung {
+        let betrag = parsedAmount, seite = betrag < 0 ? creditor : debtor
+        let tag = (bookingDate ?? valueDate ?? "").prefix(10).split(separator: "-").compactMap { Int($0) }
+        return Regelbuchung(
+            cent: Int(exactly: (betrag * 100).rounded()) ?? 0,
+            datum: tag.count == 3 ? Calendar.current.date(from: DateComponents(year: tag[0], month: tag[1], day: tag[2])) : nil,
+            gegenseite: seite?.fullName ?? seite?.name, iban: seite?.iban,
+            zweck: remittanceInformation?.joined(separator: " "), buchungstext: additionalInformation,
+            code: bankTransactionCode, zweckcode: purposeCode, glaeubigerID: creditorId, mandat: mandateId, referenz: endToEndId)
     }
 
-    private static let fallbackRules: [Rule] = [
-        Rule(category: .versicherungen, keywords: [
-            "versicherung", "krankenvers", "haftpflicht", "huk-coburg", "allianz", "ergo", "axa", "debeka",
-        ]),
-        Rule(category: .wohnenKredit, keywords: [
-            "miete", "hausgeld", "nebenkosten", "stadtwerke", "strom", "gas", "rundfunkbeitrag", "kreditrate", "sofortkredit",
-            "darlehen", "darl-leist", "annuitaet", "annuität", "tilgung",
-        ]),
-        Rule(category: .mobilitaet, keywords: [
-            "tankstelle", "tanken", "aral", "shell", "deutsche bahn", "db vertrieb", "park", "maut", "uber",
-        ]),
-        Rule(category: .abosDigital, keywords: [
-            "netflix", "spotify", "apple services", "youtube", "prime", "adobe", "vodafone", "o2", "telekom", "chatgpt", "anthropic",
-        ]),
-        Rule(category: .shopping, keywords: [
-            "amazon", "zalando", "ebay", "ikea", "mediamarkt", "saturn", "klarna",
-        ]),
-        // Vor essenAlltag, aus demselben Grund wie in `categoryOrder`.
-        Rule(category: .gesundheit, keywords: [
-            "apotheke", "arztpraxis", "zahnarzt", "krankenhaus", "klinikum", "physiotherapie", "sanitätshaus",
-        ]),
-        Rule(category: .gastronomie, keywords: [
-            "restaurant", "gaststätte", "imbiss", "bistro", "pizzeria", "mcdonald", "burger king", "starbucks", "lieferando",
-        ]),
-        Rule(category: .freizeit, keywords: [
-            "kino", "cinestar", "cineplex", "cinemaxx", "museum", "theater", "eventim", "fitnessstudio", "therme",
-        ]),
-        Rule(category: .essenAlltag, keywords: [
-            "rewe", "edeka", "aldi", "lidl", "dm", "rossmann", "bäckerei", "metzgerei", "lebensmittel",
-        ]),
-    ]
+    var zahlungsart: Zahlungsart { Zahlungsart(regelbuchung) }
 }

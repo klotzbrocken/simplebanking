@@ -157,18 +157,11 @@ final class HaendlerUndKategorienAusDatenTests: XCTestCase {
     private func kategorie(_ empfaenger: String,
                            zweck: String,
                            betrag: Double = -12.34,
-                           buchungstext: String? = nil,
-                           merchant: String? = nil) -> TransactionCategory {
-        TransactionCategorizer.category(
-            txID: "test-\(UUID().uuidString)",
-            slotId: "test-slot",
-            amount: betrag,
-            empfaenger: empfaenger,
-            absender: nil,
-            verwendungszweck: zweck,
-            additionalInformation: buchungstext,
-            effectiveMerchant: merchant ?? empfaenger
-        )
+                           buchungstext: String? = nil) -> TransactionCategory {
+        TransactionCategorizer.neu(TransactionsResponse.Transaction(
+            bookingDate: "2026-11-02", valueDate: nil, status: "booked", endToEndId: nil,
+            amount: .init(currency: "EUR", amount: "\(betrag)"), creditor: partei(empfaenger), debtor: nil,
+            remittanceInformation: [zweck], additionalInformation: buchungstext, purposeCode: nil))
     }
 
     /// Die Apotheke lief unter „Essen & Alltag", obwohl es „Gesundheit" gibt.
@@ -214,8 +207,7 @@ final class HaendlerUndKategorienAusDatenTests: XCTestCase {
     func test_unbekannteKartenzahlungBehaeltDenRueckfall() {
         XCTAssertEqual(kategorie("Landesbank Hessen-Thuringen",
                                  zweck: "2026-01-05T10:00 Debitk.1 2030-01 Zahl.System DebitMastercard",
-                                 buchungstext: "KARTENZAHLUNG",
-                                 merchant: "Kartenzahlung (Intermediaer)"), .essenAlltag)
+                                 buchungstext: "KARTENZAHLUNG"), .essenAlltag)
     }
 
     /// Kino und Parkhaus. „Freizeit" war die dritte

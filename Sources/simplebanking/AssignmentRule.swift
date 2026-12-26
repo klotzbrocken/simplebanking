@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Conditions
 
@@ -265,10 +266,15 @@ enum AssignmentRules {
         init(from decoder: Decoder) { regel = try? AssignmentRule(from: decoder) }
     }
 
+    /// Gefragt wird für jede Buchung, gelesen nur, wenn sich etwas geändert hat.
     private static func einzeln() -> [Einzeln] {
-        UserDefaults.standard.data(forKey: storageKey)
-            .flatMap { try? JSONDecoder().decode([Einzeln].self, from: $0) } ?? []
+        let daten = UserDefaults.standard.data(forKey: storageKey)
+        return gelesen.withLock {
+            if $0.daten != daten { $0 = (daten, daten.flatMap { try? JSONDecoder().decode([Einzeln].self, from: $0) } ?? []) }
+            return $0.regeln
+        }
     }
+    private static let gelesen = OSAllocatedUnfairLock(initialState: (daten: Data?.none, regeln: [Einzeln]()))
 
     static func save(_ rules: [AssignmentRule]) {
         guard var data = try? JSONEncoder().encode(rules) else { return }
@@ -420,18 +426,21 @@ enum AssignmentRules {
     /// und der Bestätigungsdialog beim Löschen sagt zu, dass die Buchungen auf die
     /// automatische Zuordnung zurückfallen. Die Regel selbst bleibt stehen; wer die
     /// Kategorie wieder anlegt, hat beides zurück.
-    static func firstCategory(for input: RuleInput, rules: [AssignmentRule]? = nil,
-                              cadence: PaymentFrequency? = nil) -> TransactionCategory? {
-        let treffer = sorted(rules ?? all()).first {
-            ($0.setCategory?.istBekannt ?? false) && $0.matches(input, cadence: cadence)
-        }
-        return treffer?.setCategory
+    ///
+    /// Ohne `cadenceMap` zieht sie die Händler-Cadence aus dem Live-Cache, sodass `.interval`-
+    /// Regeln auch automatisch (nicht nur beim manuellen Anwenden) greifen.
+    static func firstCategory(for tx: TransactionsResponse.Transaction, rules: [AssignmentRule]? = nil,
+                              cadenceMap: [String: PaymentFrequency]? = nil) -> TransactionCategory? {
+        ersteRegel(for: tx, rules: rules, cadenceMap: cadenceMap)?.setCategory
     }
 
-    /// Live-Pfad: zieht die Händler-Cadence aus dem Live-Cache, sodass `.interval`-
-    /// Regeln auch automatisch (nicht nur beim manuellen Anwenden) greifen.
-    static func firstCategory(for tx: TransactionsResponse.Transaction, rules: [AssignmentRule]? = nil) -> TransactionCategory? {
-        firstCategory(for: RuleInput(tx), rules: rules, cadence: liveCadence(for: tx))
+    /// Die Regel, die für diese Buchung die Kategorie setzt.
+    static func ersteRegel(for tx: TransactionsResponse.Transaction, rules: [AssignmentRule]? = nil,
+                           cadenceMap: [String: PaymentFrequency]? = nil) -> AssignmentRule? {
+        let regeln = sorted(rules ?? all())
+        guard !regeln.isEmpty else { return nil }
+        let input = RuleInput(tx), rhythmus = cadenceMap.map { cadence(for: tx, map: $0) } ?? liveCadence(for: tx)
+        return regeln.first { ($0.setCategory?.istBekannt ?? false) && $0.matches(input, cadence: rhythmus) }
     }
 
     // MARK: - Live-Cadence-Cache (für `.interval`-Regeln im Live-Kategorisierer)

@@ -269,9 +269,11 @@ private struct TransactionsPanelView: View {
         let detail = BalanceWash.colors(level: level, style: style, dark: activeColorScheme == .dark).detail
         // Aufrunden: Saldo abgerundet in „bis zum Gehalt", „noch offen" bleibt exakt.
         return BalanceSubtitleSwitch(
+            slotId: multibankingStore.activeSlot?.id,
             balance: glattWert(parsed),
             leftToPayAmount: vm.leftToPayAmount,
             offeneSparen: vm.offeneSparen,
+            puffer: Double(activeSlotSettings.pufferCent) / 100,
             salaryDay: activeSlotSettings.effectiveSalaryDay,
             salaryToleranceBefore: activeSlotSettings.salaryDayToleranceBefore,
             salaryToleranceAfter: activeSlotSettings.salaryDayToleranceAfter,
@@ -462,51 +464,28 @@ private struct TransactionsPanelView: View {
                 saveSnoozedCards(attentionCards)
                 attentionCards = []
             },
-            onFilterMerchants: { haendler in
-                showAttentionInbox = false
-                vm.haendlerFilter = haendler
+            runde: Fragerundenblatt(konten: vm.isUnifiedMode ? MultibankingStore.shared.slots.map(\.id) : [TransactionsDatabase.activeSlotId],
+                                    geladen: vm.transactions),
+            onRuhe: { karte, tage in
+                UserDefaults.standard.set(
+                    AttentionSnooze.ergaenzt(Self.snoozeStand(), um: [karte.snoozeKey], tage: tage),
+                    forKey: AttentionSnooze.storageKey)
+                // Rechnet neu, weil der Schlüssel in der Signatur steht: Ein gekürzter Hinweis rückt nach.
+                attentionCards.removeAll { $0.snoozeKey == karte.snoozeKey }
+                recomputeAttentionInbox()
             })
     }
 
     /// Läuft gerade irgendeine Einschränkung auf der Liste?
     private var zeigtFilterleiste: Bool {
         vm.isSearchActive || vm.activeFilter != .all
-            || vm.kategorieFilter != nil || vm.haendlerFilter != nil
-    }
-
-    /// Der Händlerfilter aus der Aufmerksamkeitsliste als Chip mit X.
-    ///
-    /// Ohne ihn sässe der Nutzer fest: Gesetzt wird der Filter aus der
-    /// Aufmerksamkeitsliste heraus, und die ist in dem Moment schon zu.
-    /// Eigene Eigenschaft, weil der Typprüfer am gewachsenen `HStack` abbrach.
-    @ViewBuilder
-    private var haendlerChip: some View {
-        if let haendler = vm.haendlerFilter {
-            let themedChip = themed
-            Text(verbatim: "· \(haendler.count) Händler")
-                .font(ThemeFonts.rowBody(size: 12, lofiSize: 14))
-                .textCase(ThemeChrome.textCase)
-                .foregroundColor(themedChip ? Color.themedInk.opacity(0.85) : Color.secondary)
-            Button(action: { vm.haendlerFilter = nil }) {
-                if ThemeChrome.glyphControls {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(themedChip ? Color.themedControlInk : Color.secondary)
-                } else {
-                    BTXTextControl(text: "X", size: 13)
-                }
-            }
-            .buttonStyle(PlainButtonStyle())
-            .beschriftet(L10n.t("Händlerfilter aufheben", "Clear merchant filter"))
-        }
+            || vm.kategorieFilter != nil
     }
 
     private func computeAttentionSignature() -> String {
         let isDemoMode = demoMode
         let isUnified = vm.isUnifiedMode
-        let slotIds: [String] = isDemoMode
-            ? ["demo-main", "demo-daily", "demo-bills"]
-            : (isUnified ? MultibankingStore.shared.slots.map { $0.id } : [TransactionsDatabase.activeSlotId])
+        let slotIds: [String] = isUnified ? MultibankingStore.shared.slots.map { $0.id } : [TransactionsDatabase.activeSlotId]
         let maxUpdated = (try? TransactionsDatabase.maxUpdatedAt(slots: slotIds, bankId: activeBankId)) ?? ""
         let snoozeHash = AttentionSnooze.gueltige(Self.snoozeStand()).sorted().joined(separator: "|")
         // Die Umsatzliste gehört in die Signatur, weil fünf der sieben Erkenner sie als
@@ -515,7 +494,19 @@ private struct TransactionsPanelView: View {
         // `onChange(of: vm.transactions.count)` kehrte am Schnellpfad wieder um: gleiche
         // Signatur, nicht-leere Karten. Gemessen am 19.11.2026 an einem echten Konto:
         // fünf Karten bei geladener Liste, zwei in der App.
-        return "\(slotIds.sorted().joined(separator: ",")):\(maxUpdated):\(snoozeHash):\(isDemoMode):\(vm.transactions.count)"
+        // Was die Aufgaben sonst noch bestimmt: Vormerkungen, der Schalter für Heikles, wo das Geld knapp ist und gemerkte Händler.
+        let dazu = "\(Erstattungswunsch.alle.keys.sorted()):\(UserDefaults.standard.bool(forKey: AttentionInboxDetector.heikelSchalter)):\(knappeKonten.map(\.snoozeKey)):\(TransactionCategorizer.gemerkte.hashValue):\(TransactionCategorizer.ohneAntwort.hashValue)"
+        return "\(slotIds.sorted().joined(separator: ",")):\(maxUpdated):\(snoozeHash):\(isDemoMode):\(vm.transactions.count):\(dazu)"
+    }
+
+    /// „Geld wird knapp“ für die Konten, die gerade zu sehen sind.
+    private var knappeKonten: [AttentionCard] {
+        let konten = MultibankingStore.shared.slots, alle = vm.isUnifiedMode, seit = Hinweismitteilung.knappSeit
+        return konten.filter { alle || $0.id == MultibankingStore.shared.activeSlot?.id }.compactMap { k in
+            ReichweiteStand.shared.lagen[k.id].flatMap {
+                AttentionInboxDetector.geldKnapp($0, slot: k.id, konto: alle && konten.count > 1 ? k.nickname ?? k.displayName : nil, seit: seit[k.id])
+            }
+        }
     }
 
     private func recomputeAttentionInbox() {
@@ -544,22 +535,15 @@ private struct TransactionsPanelView: View {
         let nonDemoSlots: [String]? = isUnified
             ? MultibankingStore.shared.slots.map { $0.id }
             : [TransactionsDatabase.activeSlotId]
-        let stumm = AttentionSnooze.gueltige(Self.snoozeStand())
+        let stumm = AttentionSnooze.gueltige(Self.snoozeStand()), knapp = knappeKonten
 
         Task {
             let cards = await Task.detached(priority: .userInitiated) { () -> [AttentionCard] in
-                let history: [TransactionsResponse.Transaction]
-                if isDemoMode {
-                    history = (try? TransactionsDatabase.loadUnifiedTransactions(
-                        slots: ["demo-main", "demo-daily", "demo-bills"], days: 130, bankId: "demo"
-                    )) ?? recent
-                } else {
-                    history = (try? TransactionsDatabase.loadUnifiedTransactions(
-                        slots: nonDemoSlots, days: 130
-                    )) ?? recent
-                }
+                // Die Demo hält ihre ganze Historie im Speicher.
+                let history = isDemoMode ? recent
+                    : (try? TransactionsDatabase.loadUnifiedTransactions(slots: nonDemoSlots, days: 400)) ?? recent
                 var cards = AttentionInboxDetector.analyze(
-                    recent: recent, history: history, stumm: stumm
+                    recent: recent, history: history, stumm: stumm, knapp: knapp
                 )
                 // Transactions with an active EventKit reminder → Reminder cards in attention inbox.
                 // Enrichment-Keys sind jetzt `slotId|txID` — Buchung matchen wir über den
@@ -2646,7 +2630,6 @@ private struct TransactionsPanelView: View {
                         .buttonStyle(PlainButtonStyle())
                         .beschriftet(L10n.t("Kategoriefilter aufheben", "Clear category filter"))
                     }
-                    haendlerChip
                     if vm.activeFilter != .all {
                         Text("· \(vm.activeFilter.label)")
                             .font(ThemeFonts.rowBody(size: 12, lofiSize: 14))
@@ -3268,7 +3251,9 @@ private struct TransactionsPanelView: View {
                 // aus `Eigenkategorien`. SwiftUI übersähe die unveränderten Zeilen und
                 // zeigte den alten Namen weiter.
                 themeRevision &+= 1
-                vm.objectWillChange.send()
+                // Suche und Kategoriefilter kennen sonst die alte. In der Demo liest niemand die Umsätze neu.
+                vm.haendlernamenGeaendert()
+                recomputeAttentionInbox()
             }
             .onReceive(NotificationCenter.default.publisher(for: .bankTintChanged)) { _ in
                 vm.objectWillChange.send()
@@ -3948,7 +3933,7 @@ private struct TransactionRowNew: View {
     private func kategoriePille() -> some View {
         let ton = Kategoriefarbe.ton(fuer: category)
         let dunkel = colorScheme == .dark
-        Text(category.displayName)
+        Text(category.displayName + (fraglich ? " ?" : ""))
             .font(ThemeFonts.rowBody(size: 10, weight: .semibold, lofiSize: 12))
             .textCase(ThemeChrome.textCase)
             .lineLimit(1)
@@ -3963,8 +3948,13 @@ private struct TransactionRowNew: View {
                      : Capsule().fill(ton.grundfarbe.opacity(themed ? 0.12
                                                              : dunkel ? 0.24 : 0.14))
             )
-            .accessibilityLabel(Text(L10n.t("Kategorie \(category.displayName)",
-                                            "Category \(category.displayName)")))
+            .accessibilityLabel(Text(fraglich ? L10n.t("Kategorie \(category.displayName), nicht sicher", "Category \(category.displayName), not sure")
+                                              : L10n.t("Kategorie \(category.displayName)", "Category \(category.displayName)")))
+            .task(id: category) {
+                // Nur diese beiden vermutet die App. Den Händler aufzulösen kostet, darum abseits der Oberfläche und nur für sichtbare Zeilen.
+                guard category == .essenAlltag || category == .sonstiges else { return fraglich = false }
+                fraglich = await Task.detached { [transaction] in TransactionCategorizer.einordnung(transaction).beleg.fraglich }.value
+            }
     }
 
     private var isPending: Bool { transaction.status == "pending" }
@@ -3980,6 +3970,8 @@ private struct TransactionRowNew: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
     @State private var showDetail: Bool = false
+    /// Die Kategorie ist nur vermutet oder fehlt (`Kategoriebeleg.fraglich`).
+    @State private var fraglich = false
 
     /// Eigene Beobachtung des Themes: die Zeile ist ein eigener View-Wert, dessen Body
     /// SwiftUI ohne geänderte Eingaben nicht neu auswertet. Ohne `@AppStorage` bliebe

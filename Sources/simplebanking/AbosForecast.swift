@@ -59,19 +59,26 @@ enum AbosForecast {
         dateParser.string(from: date)
     }
 
-    /// First projected occurrence strictly after `after`, anchored on `lastDate` and stepped by
-    /// the frequency. Returns `nil` for irregular/unparseable input.
+    /// First booking day strictly after `after`, anchored on `lastDate` and stepped by the frequency
+    /// (`Faelligkeit.buchungstag`). Returns `nil` for irregular/unparseable input.
     ///
     /// Jeder Termin wird von `lastDate` aus gezählt, nicht vom vorigen: Sonst bleibt ein
     /// Vertrag vom 31. nach dem Februar für immer am 28. (bis 2.5.1).
     static func nextPaymentDate(after: Date, lastDate: String, frequency: PaymentFrequency,
-                                stichtag: Int? = nil) -> Date? {
+                                stichtag: Int? = nil, amWochenende: Bool = false) -> Date? {
+        vereinbart(after: after, lastDate: lastDate, frequency: frequency, stichtag: stichtag, amWochenende: amWochenende)
+            .map { Faelligkeit.buchungstag($0, amWochenende: amWochenende, calendar) }
+    }
+
+    /// Der vereinbarte Termin zu `nextPaymentDate`. Von ihm aus zählen die weiteren, nicht vom verschobenen Buchungstag.
+    private static func vereinbart(after: Date, lastDate: String, frequency: PaymentFrequency, stichtag: Int?,
+                                   amWochenende: Bool) -> Date? {
         guard let step = monthStep(frequency), let anchor = parseDate(lastDate) else { return nil }
         let afterDay = calendar.startOfDay(for: after)
         let tag = stichtag ?? calendar.component(.day, from: anchor)
         var d = anchor
         var n = 0
-        while d <= afterDay {
+        while Faelligkeit.buchungstag(d, amWochenende: amWochenende, calendar) <= afterDay {
             n += 1
             d = step < 0 ? calendar.termin(tag, takt: step, mal: n, nach: anchor)
                          : calendar.folgetermin(tag, monate: step * n, nach: anchor)
@@ -86,6 +93,7 @@ enum AbosForecast {
         payments: [RecurringPayment],
         from: Date,
         until: Date,
+        amWochenende: Bool = false,
         minConfidence: Double = 0.6
     ) -> [UpcomingCharge] {
         let fromDay = calendar.startOfDay(for: from)
@@ -95,14 +103,14 @@ enum AbosForecast {
         var charges: [UpcomingCharge] = []
         for p in payments where p.frequency != .irregular && p.confidence >= minConfidence {
             guard let step = monthStep(p.frequency),
-                  let erster = nextPaymentDate(after: fromDay, lastDate: p.lastDate, frequency: p.frequency,
-                                               stichtag: p.stichtag),
+                  let erster = vereinbart(after: fromDay, lastDate: p.lastDate, frequency: p.frequency,
+                                          stichtag: p.stichtag, amWochenende: amWochenende),
                   let ende = calendar.date(byAdding: .day, value: 1, to: untilDay)
             else { continue }
             let tag = p.stichtag ?? parseDate(p.lastDate).map { calendar.component(.day, from: $0) } ?? 1
-            for d in Faelligkeit.alle(ab: erster, tag: tag, monate: step, vor: ende, calendar) {
+            for d in Faelligkeit.alle(ab: erster, tag: tag, monate: step, vor: ende, amWochenende: amWochenende, calendar) {
                 charges.append(UpcomingCharge(
-                    date: d,
+                    date: Faelligkeit.buchungstag(d, amWochenende: amWochenende, calendar),
                     merchant: p.merchant,
                     amount: -abs(p.averageAmount),
                     frequency: p.frequency,

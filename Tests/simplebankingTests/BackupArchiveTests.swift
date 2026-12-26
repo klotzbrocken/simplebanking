@@ -63,6 +63,8 @@ final class BackupArchiveTests: XCTestCase {
             "themeId",
             "balanceChangeBadgeEnabled",
             "multibanking.slots",
+            "gemerkteKategorien",
+            "haendlerOhneAntwort",
         ]
         for k in rein {
             XCTAssertFalse(BackupArchive.istAuszuschliessen(k),

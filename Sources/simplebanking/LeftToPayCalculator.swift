@@ -168,15 +168,12 @@ enum LeftToPayCalculator {
         enthalten: Bool = false
     ) -> Offen {
         var ergebnis = Offen()
-        let bis = Faelligkeit.bis(gehaltAm, heute: heute, .current)
-        for k in kandidaten where Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung) {
-            let termine = k.offeneTermine(vor: bis, heute: heute, enthalten: enthalten)
+        let bis = Faelligkeit.bis(gehaltAm, heute: heute, .current), amWochenende = kandidaten.buchenAmWochenende
+        for k in kandidaten where zaehlt(k, zuordnung: zuordnung) {
+            let termine = k.offeneTermine(vor: bis, heute: heute, enthalten: enthalten, amWochenende: amWochenende)
             guard !termine.isEmpty else { continue }
             let summe = abs(k.lastAmount) * Double(termine.count)
             if Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen {
-                // Nur was von selbst rausgeht; eine selbst ausgelöste Überweisung liegt
-                // in der Hand des Nutzers (`Verpflichtungen.laeuftAutomatisch`).
-                guard Verpflichtungen.laeuftAutomatisch(k) else { continue }
                 ergebnis.sparen += summe
             } else {
                 ergebnis.kosten += summe
@@ -187,22 +184,40 @@ enum LeftToPayCalculator {
         return ergebnis
     }
 
+    /// Bestätigt, und unter „Sparen“ nur, was von selbst rausgeht: Eine selbst ausgelöste Überweisung liegt in der Hand
+    /// des Nutzers (`Verpflichtungen.laeuftAutomatisch`).
+    static func zaehlt(_ k: SubscriptionCandidate, zuordnung: RecurringAssignments) -> Bool {
+        Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung)
+            && (Verpflichtungen.reiter(k, zuordnung: zuordnung) != .sparen || Verpflichtungen.laeuftAutomatisch(k))
+    }
+
     /// Vorgemerkte Abbuchungen, die in keinem offenen Posten stecken. Im Kontostand fehlen sie noch, frei ist das
     /// Geld aber nicht mehr. Dieselbe Regel wie auf dem iPhone.
     /// shortcut: Nennt die Bank nur den verfügbaren und keinen gebuchten Stand, zählt das Geld doppelt. Das macht die
     /// Zahl zu klein, nie zu groß. Erst angehen, wenn eine Bank auftaucht, bei der es stört.
     static func vorgemerkt(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen,
                            bis gehaltAm: Date? = nil, heute: Date = Date(), enthalten: Bool = false) -> Double {
+        -AvailableBalance.pendingDebitSum(rest(buchungen, ohne: offen), stand: heute, bis: gehaltAm, enthalten: enthalten)
+    }
+
+    /// Vorgemerktes, das erst später fällig ist, etwa eine Terminüberweisung, mit seinem Tag.
+    static func termine(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen, vor ende: Date, heute: Date) -> [(Date, Double)] {
+        rest(buchungen, ohne: offen).filter { $0.parsedAmount < 0 && !AvailableBalance.gehtBaldAb($0, stand: heute) }
+            .compactMap { t in AvailableBalance.faellig(t).map { ($0, t.parsedAmount) } }.filter { $0.0 < ende }
+    }
+
+    private static func rest(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen) -> [TransactionsResponse.Transaction] {
+        let vorgemerkt = buchungen.filter(\.istVorgemerkt)
+        guard !vorgemerkt.isEmpty else { return [] }
         let dabei = Set(offen.posten.flatMap(\.matchedTransactions).map(TransactionRecord.fingerprint(for:)))
-        return -AvailableBalance.pendingDebitSum(buchungen.filter { !dabei.contains(TransactionRecord.fingerprint(for: $0)) },
-                                                 stand: heute, bis: gehaltAm, enthalten: enthalten)
+        return vorgemerkt.filter { !dabei.contains(TransactionRecord.fingerprint(for: $0)) }
     }
 }
 
 extension SubscriptionCandidate {
     /// Gebuchte Tage, älteste zuerst. Vorgemerktes fehlt im Saldo noch, ist also nicht bezahlt, außer die Bank hat es
     /// schon abgezogen (`enthalten`).
-    private func gebuchteTage(heute: Date = Date(), enthalten: Bool = false) -> [Date] {
+    fileprivate func gebuchteTage(heute: Date = Date(), enthalten: Bool = false) -> [Date] {
         matchedTransactions.filter { !$0.istVorgemerkt || enthalten && AvailableBalance.gehtBaldAb($0, stand: heute) }
             .compactMap { ($0.bookingDate ?? $0.valueDate).flatMap { AbosForecast.parseDate(String($0.prefix(10))) } }
             .sorted()
@@ -233,10 +248,26 @@ extension SubscriptionCandidate {
         return termin
     }
 
-    func offeneTermine(vor ende: Date, heute: Date, enthalten: Bool = false) -> [Date] {
+    /// Der Termin, an dem die Abbuchung ausblieb (`Faelligkeit.ueberfaellig`). `nil`, solange offen ist, bis wann die Umsätze
+    /// reichen, sie vorgemerkt ist oder die Bank den Termin selbst nennt.
+    func ueberfaellig(heute: Date = Date()) -> Date? {
+        guard !vonDerBank, let monate = AbosForecast.monthStep(cadence), let letzte = matchedTransactions.first, !matchedTransactions.contains(where: \.istVorgemerkt),
+              let stand = Reichweite.abgerufenBis(letzte.slotId ?? TransactionsDatabase.activeSlotId) else { return nil }
+        return Faelligkeit.ueberfaellig(gebuchteTage(heute: heute), tag: stichtag, monate: monate, stand: min(stand, heute), .current)
+    }
+
+    /// Die Tage vor `ende`, an denen noch etwas abgeht.
+    func offeneTermine(vor ende: Date, heute: Date, enthalten: Bool = false, amWochenende: Bool = false) -> [Date] {
         guard let monate = AbosForecast.monthStep(cadence),
               let erster = naechsterTermin(heute: heute, enthalten: enthalten) else { return [] }
         let kalender = Calendar.current
-        return Faelligkeit.alle(ab: erster, tag: stichtag, monate: monate, vor: kalender.startOfDay(for: ende), kalender)
+        return Faelligkeit.alle(ab: erster, tag: stichtag, monate: monate, vor: kalender.startOfDay(for: ende),
+                                amWochenende: amWochenende, kalender)
+            .map { Faelligkeit.buchungstag($0, amWochenende: amWochenende, kalender) }
     }
+}
+
+extension [SubscriptionCandidate] {
+    /// Hat dieses Konto schon einen Vertrag an einem Wochenende oder Feiertag gebucht (bunq tut das)?
+    var buchenAmWochenende: Bool { contains { $0.gebuchteTage().contains { !Calendar.current.istBanktag($0) } } }
 }

@@ -84,7 +84,7 @@ enum Verpflichtungen {
             cancellationEntry: ersterZwilling.cancellationEntry,
             category: bank.category == .other ? ersterZwilling.category : bank.category,
             matchedTransactions: buchungen,
-            preisaenderung: ersterZwilling.preisaenderung,
+            preis: ersterZwilling.preis,
             istUmbuchung: bank.istUmbuchung || ersterZwilling.istUmbuchung,
             vonDerBank: true
         )
@@ -111,9 +111,8 @@ enum Verpflichtungen {
         if posten.vonDerBank { return true }
         guard let letzte = posten.matchedTransactions.max(by: { ($0.bookingDate ?? "") < ($1.bookingDate ?? "") })
         else { return false }
-        return BookingType.containsStandingOrder([letzte])
-            || TransactionCategorizer.istLastschrift(bankTransactionCode: letzte.bankTransactionCode,
-                                                     additionalInformation: letzte.additionalInformation)
+        let art = letzte.zahlungsart
+        return art == .dauerauftrag || art.istEinzug
     }
 
     /// Die Reiter, die als Fixkosten zählen. „Sparen" hat eine eigene Summe.

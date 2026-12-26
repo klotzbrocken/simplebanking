@@ -104,7 +104,7 @@ struct LastschriftenView: View {
     private func zeile(_ g: Lastschriftwaechter.Glaeubiger) -> some View {
         let bekannt = geprueft.contains(g.id)
         return HStack(spacing: 12) {
-            GlaeubigerLogo(buchung: g.letzte)
+            Haendlerlogo(buchung: g.letzte)
             VStack(alignment: .leading, spacing: 2) {
                 Text(g.name.isEmpty ? L10n.t("Unbekannt", "Unknown") : g.name)
                     .font(.system(size: 13, weight: bekannt ? .regular : .semibold))
@@ -149,9 +149,10 @@ struct LastschriftenView: View {
     }
 }
 
-/// Händlerlogo wie in der Umsatzliste, sonst das Lastschrift-Symbol.
-private struct GlaeubigerLogo: View {
+/// Händlerlogo wie in der Umsatzliste, sonst ein Symbol.
+struct Haendlerlogo: View {
     let buchung: TransactionsResponse.Transaction
+    var ersatz = "arrow.down.left.circle"
     @ObservedObject private var logoService = MerchantLogoService.shared
     @Environment(\.displayScale) private var displayScale
 
@@ -171,7 +172,7 @@ private struct GlaeubigerLogo: View {
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .shadow(color: .black.opacity(0.12), radius: 1.5, x: 0, y: 1)
             } else {
-                Image(systemName: "arrow.down.left.circle")
+                Image(systemName: ersatz)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.secondary)
             }

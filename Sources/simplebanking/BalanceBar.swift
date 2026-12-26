@@ -1284,6 +1284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             let days = BankSlotSettingsStore.load(slotId: slotId).displayDays
             let txs = try await PayPalService.fetchTransactions(days: days, slotId: slotId, creds: creds)
             guard slotEpoch == epochAtStart else { return }
+            Reichweite.abgerufen(slotId: slotId, ab: isoDateDaysAgo(days))
             if !txs.isEmpty {
                 let sorted = sortTransactionsNewestFirst(txs)
                 // Slot ausdrücklich mitgeben, nicht aus dem globalen activeSlotId raten.
@@ -4063,67 +4064,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// Datum der jüngsten erkannten Gehalts-Gutschrift ≤ today. Nur EXPLIZITE
     /// Signale (SALA-Purpose oder GEHALT/LOHN im Verwendungszweck) — bewusst keine
     /// „größter Eingang"-Heuristik, die den Zyklus fälschlich verschieben könnte.
-    /// Spiegelt die Signal-Logik aus `PaycheckRightZoneView.detectedIncome`.
+    /// Von zwei Gehältern zählt das höhere (`Eingaenge.gehaelter`), wie auf dem iPhone.
     /// Auch von der Bank-Diagnose gebraucht: Ihre Aufschlüsselung muss denselben Zyklus
     /// zeigen wie die Anzeige, sonst erklärt sie eine andere Zahl als die gemeldete.
     nonisolated static func mostRecentSalaryArrival(
         in txs: [TransactionsResponse.Transaction], today: Date
     ) -> Date? {
-        let cal = Calendar.current
-        let todayStart = cal.startOfDay(for: today)
-        func txDate(_ tx: TransactionsResponse.Transaction) -> Date? {
-            let d = tx.bookingDate ?? tx.valueDate ?? ""
-            guard d.count >= 10 else { return nil }
-            let parts = d.prefix(10).split(separator: "-")
-            guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]), let day = Int(parts[2])
-            else { return nil }
-            return cal.date(from: DateComponents(year: y, month: m, day: day)).map { cal.startOfDay(for: $0) }
-        }
-        var best: Date? = nil
-        for tx in txs {
-            guard tx.parsedAmount > 0, let d = txDate(tx), d <= todayStart else { continue }
-            guard isSalaryCredit(purposeCode: tx.purposeCode,
-                                 remittance: (tx.remittanceInformation ?? []).joined(separator: " "),
-                                 additional: tx.additionalInformation) else { continue }
-            if best == nil || d > best! { best = d }
-        }
-        return best
-    }
-
-    /// Ist diese Gutschrift ein Gehaltseingang?
-    ///
-    /// **Warum das genau sein muss:** der erkannte Eingang verschiebt den Zyklusstart
-    /// (`LeftToPayCalculator.cycleBounds`). Wird eine beliebige Gutschrift Mitte des
-    /// Monats fälschlich als Gehalt gewertet, gelten alle davor bereits gebuchten
-    /// Fixkosten wieder als „noch nicht in diesem Zyklus gebucht" — und „Noch offen"
-    /// zählt sie ein zweites Mal.
-    ///
-    /// Vorher stand hier `rem.contains("LOHN")`: eine **LOHN**STEUER-ERSTATTUNG (eine
-    /// Gutschrift, die viele einmal im Jahr bekommen) löste damit genau diesen Fehler
-    /// aus. Auch `WordMatch.atWordStart` hilft hier nicht — „LOHNSTEUER" beginnt mit
-    /// „LOHN". Deshalb:
-    ///
-    /// 1. `purposeCode == "SALA"` ist der ISO-Code für Gehalt und eindeutig — er
-    ///    genügt allein und wird nicht durch Textregeln entwertet.
-    /// 2. Textregeln greifen nur am Wortanfang (damit „GEHALTSZAHLUNG" zählt) und
-    ///    nur, wenn kein Ausschlussbegriff vorkommt.
-    ///
-    /// Die Fehlerkosten sind bewusst asymmetrisch behandelt: ein **falsch positiver**
-    /// Treffer verfälscht die angezeigte Zahl, ein **falsch negativer** fällt lediglich
-    /// auf den in den Einstellungen konfigurierten Gehaltstag zurück — also auf das,
-    /// was der Nutzer ohnehin angegeben hat. Im Zweifel lieber nicht erkennen.
-    nonisolated static func isSalaryCredit(purposeCode: String?, remittance: String,
-                                           additional: String?) -> Bool {
-        if (purposeCode?.uppercased() ?? "") == "SALA" { return true }
-
-        let text = (remittance + " " + (additional ?? "")).uppercased()
-        // Keine Gehaltszahlungen, obwohl sie mit einem Gehaltswort beginnen.
-        let exclusions = ["LOHNSTEUER", "LOHNERSATZ", "LOHNPFAEND", "LOHNPFÄND",
-                          "GEHALTSPFAEND", "GEHALTSPFÄND", "KURZARBEITERGELD"]
-        if exclusions.contains(where: { WordMatch.atWordStart(text, $0) }) { return false }
-
-        return ["GEHALT", "LOHN", "BEZUEGE", "BEZÜGE", "SALAER", "SALÄR"]
-            .contains { WordMatch.atWordStart(text, $0) }
+        Reichweite.gehaelter(txs, heute: today).last
     }
 
     /// Generation und laufende Aufgabe der leftToPay-Rechnung.
@@ -4151,6 +4098,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Schnappschuss unten wird detached geschrieben.
         let slotNamen = Dictionary(MultibankingStore.shared.slots.map { ($0.id, $0.displayName) },
                                    uniquingKeysWith: { a, _ in a })
+        // Bei Belegkonten steht der letzte Einkauf als Saldo da, und die Texte zum Urteil nennen Euro.
+        let ohneUrteil = Set(MultibankingStore.shared.slots.filter { $0.isReceiptSlot || ($0.currency ?? "EUR").uppercased() != "EUR" }.map(\.id))
         let activeIdx = MultibankingStore.shared.activeIndex
         // Für das Veränderungs-Abzeichen: Der Saldo lebt auf dem MainActor, die Rechnung
         // läuft unten detached. Hier abgreifen, statt drüben darauf zuzugreifen.
@@ -4176,6 +4125,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             var sparKennungen = Set<String>()
             var bisGehalt: BisGehalt? = nil
             let gehaltsbetrag = BankSlotSettingsStore.load(slotId: activeSlot).salaryAmount
+            // „Reicht mein Geld?“ je Konto, und Gehaltstage, die sich geändert haben.
+            var lagen: [String: Reichweite.Lage] = [:]
+            // Was davon als Mitteilung kommen darf (`Hinweismitteilung`).
+            var aufgaben: [AttentionCard] = []
+            let erwartet = Erstattungswunsch.alle
+            var gelernt: [String: Int?] = [:]
+            /// Die 90 Tage oben reichen dafür nicht. Dieselben Buchungen wie in der Demo-Datenbank für CLI und MCP.
+            func demoLage(_ profil: Int, _ slot: String) -> Reichweite.Lage {
+                var seed = UInt64(bitPattern: Int64(truncatingIfNeeded: seedSnapshot)) &+ UInt64(profil)
+                let tief = FakeData.generateDemoTransactions(seed: &seed, days: TransactionsDatabase.demoHistorieTage, slotProfile: profil)
+                let eingang = Self.mostRecentSalaryArrival(in: tief, today: Date())
+                let (_, ende) = LeftToPayCalculator.cycleBounds(salaryDay: FakeData.demoSalaryDay(slotProfile: profil), actualSalaryArrival: eingang)
+                var l = Reichweite.lage(.init(slotId: slot, cfg: BankSlotSettingsStore.load(slotId: slot), buchungen: tief,
+                                              liste: Verpflichtungen.liste(buchungen: tief, dauerauftraege: [], zuordnung: zuordnung),
+                                              zuordnung: zuordnung, zyklusende: ende, letztesGehalt: eingang), behalten: slot == activeSlot)
+                // Zwei Demokonten sparen nie: Zurückgerechnet lägen sie weit im Minus.
+                if l.tief.map({ $0 < 0 }) == true { (l.tief, l.minus) = (nil, nil) }
+                return l
+            }
 
             if isDemo {
                 // Generate fake history per slot profile (matches what the panel shows).
@@ -4190,7 +4158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     // es im Single-Banking-Demo erschien — gemeldet am 05.08.2026 als
                     // „geht nicht mehr", nachdem das Demo-Profil gewechselt wurde.
                     var historieProProfil: [[TransactionsResponse.Transaction]] = []
-                    for (i, _) in allSlots.enumerated() {
+                    for (i, slot) in allSlots.enumerated() {
+                        lagen[slot] = demoLage(i, slot)
                         let history = FakeData.generateDemoTransactions(
                             seed: &seed, days: 90, slotProfile: i
                         )
@@ -4233,6 +4202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                             massgeblich, stand: balanceSnapshot, bezug: .vormonat())
                     }
                 } else {
+                    lagen[activeSlot] = demoLage(0, activeSlot)
                     var seed = UInt64(truncatingIfNeeded: seedSnapshot)
                     let history = FakeData.generateDemoTransactions(seed: &seed, days: 90, slotProfile: 0)
                     if !history.isEmpty {
@@ -4271,14 +4241,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         gebuehr = (gebuehr ?? 0) + g
                     }
                     sawAny = true
-                    let cfg = BankSlotSettingsStore.load(slotId: slot)
+                    // Dieselbe Liste wie „Abos & Verträge": 400 Tage, die abgerufenen
+                    // Daueraufträge dieses Kontos, die Zuordnungen des Nutzers.
+                    let tief = (try? TransactionsDatabase.loadUnifiedTransactions(
+                        slots: [slot], days: 400, bankId: "primary")) ?? history
+                    let (cfg, salaryArrival) = Reichweite.gehaltLernen(tief, slotId: slot, &gelernt)
                     // Zyklusstart = nominaler Gehaltstag, ODER das TATSÄCHLICHE
                     // Gehalts-Eingangsdatum, falls das Gehalt diesen Monat real (auch
                     // früher) einging. Nur ein echter Geldeingang schaltet den Zyklus
                     // um — nicht schon das Toleranzfenster davor. Dadurch zählt z.B.
                     // das am 1. gezahlte Haushaltsgeld vor dem Gehalt (15.) korrekt
                     // als "diesen Zyklus erledigt" und fliegt aus "Noch offen".
-                    let salaryArrival = Self.mostRecentSalaryArrival(in: history, today: Date())
                     let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
                         salaryDay: cfg.effectiveSalaryDay,
                         today: Date(),
@@ -4297,10 +4270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         (balanceChange, balanceChangeEuro) = BalanceChange.ausHistorie(
                             history, stand: balanceSnapshot, bezug: .vormonat())
                     }
-                    // Dieselbe Liste wie „Abos & Verträge": 400 Tage, die abgerufenen
-                    // Daueraufträge dieses Kontos, die Zuordnungen des Nutzers.
-                    let tief = (try? TransactionsDatabase.loadUnifiedTransactions(
-                        slots: [slot], days: 400, bankId: "primary")) ?? history
                     let liste = Verpflichtungen.liste(
                         buchungen: tief,
                         dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
@@ -4334,6 +4303,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(
                         history, ohne: offen, bis: cycE, enthalten: enthalten)
 
+                    lagen[slot] = ohneUrteil.contains(slot) ? nil
+                        : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
+                                                zyklusende: cycE, letztesGehalt: salaryArrival), behalten: slot == activeSlot)
+                    aufgaben += AttentionInboxDetector.aufgaben(tief, vertraege: liste, erwartet: erwartet, stand: Reichweite.abgerufenBis)
+
                     // Stand für die MCP-Werkzeuge ablegen. Hier und nirgends sonst:
                     // Alles, was sie brauchen, liegt in diesem Durchlauf schon vor, und
                     // eine zweite Rechnung soll es nicht geben.
@@ -4342,7 +4316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         bankName: slotNamen[slot],
                         gehaltstag: cfg.effectiveSalaryDay,
                         zyklusStart: cycS, zyklusEnde: cycE,
-                        liste: liste, offen: offen, zuordnung: zuordnung)
+                        liste: liste, offen: offen, zuordnung: zuordnung, lage: lagen[slot])
                 }
             }
 
@@ -4375,16 +4349,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     let history = (try? TransactionsDatabase.loadUnifiedTransactions(
                         slots: [slot], days: 90, bankId: "primary")) ?? []
                     guard !history.isEmpty else { continue }
-                    let cfg = BankSlotSettingsStore.load(slotId: slot)
-                    let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
-                        salaryDay: cfg.effectiveSalaryDay,
-                        actualSalaryArrival: Self.mostRecentSalaryArrival(in: history, today: Date()))
                     let tief = (try? TransactionsDatabase.loadUnifiedTransactions(
                         slots: [slot], days: 400, bankId: "primary")) ?? history
+                    let (cfg, salaryArrival) = Reichweite.gehaltLernen(tief, slotId: slot, &gelernt)
+                    let (cycS, cycE) = LeftToPayCalculator.cycleBounds(
+                        salaryDay: cfg.effectiveSalaryDay, actualSalaryArrival: salaryArrival)
                     let liste = Verpflichtungen.liste(
                         buchungen: tief,
                         dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
                         zuordnung: zuordnung)
+                    // Auch für „Auf dem anderen Konto liegt genug“.
+                    lagen[slot] = ohneUrteil.contains(slot) ? nil
+                        : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
+                                                zyklusende: cycE, letztesGehalt: salaryArrival))
+                    aufgaben += AttentionInboxDetector.aufgaben(tief, vertraege: liste, erwartet: erwartet, stand: Reichweite.abgerufenBis)
                     MCPSchnappschuss.schreibe(
                         slotId: slot, bankName: slotNamen[slot],
                         gehaltstag: cfg.effectiveSalaryDay,
@@ -4393,7 +4371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         offen: LeftToPayCalculator.offen(
                             kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE,
                             enthalten: AvailableBalance.enthalten(history, slotId: slot)),
-                        zuordnung: zuordnung)
+                        zuordnung: zuordnung, lage: lagen[slot])
                 }
             }
 
@@ -4401,7 +4379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                                             ohneUmbuchungen: isUnified)
 
             if Task.isCancelled { return }
-            await MainActor.run { [weak self] in
+            await MainActor.run { [weak self, aufgaben] in
                 guard let self else { return }
                 // Zwei Prüfungen, beide nötig: Die Generation verwirft eine ältere
                 // Rechnung, die eine neuere sonst überschriebe. Der Slot verwirft ein
@@ -4413,6 +4391,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                                   category: "LeftToPay")
                     return
                 }
+                for (slot, tag) in gelernt {
+                    var cfg = BankSlotSettingsStore.load(slotId: slot)
+                    cfg.erkannterGehaltstag = tag
+                    BankSlotSettingsStore.save(cfg, slotId: slot)
+                }
+                // Während eines Abrufs fehlen einem Konto kurz die Umsätze, dann gilt das letzte Urteil weiter.
+                ReichweiteStand.shared.lagen = ReichweiteStand.shared.lagen
+                    .filter { allSlots.contains($0.key) && !ohneUrteil.contains($0.key) }.merging(lagen) { $1 }
+                Kontostandwidget.aktualisieren()
+                if !isDemo { Hinweismitteilung.melden(aufgaben, lagen: lagen, konten: slotNamen) }
                 // Vor `leftToPayAmount`: Dessen Beobachter zeichnet das Flyout neu.
                 self.txVM.offeneSparen = totalSparen
                 // Balancebar: Ein Durchlauf ohne Historie (kommt während eines Abrufs
@@ -5182,7 +5170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 guard let self, self.balancePopover?.isShown == true else { return }
                 // Quick-Send-Drawer offen → Flyout offen lassen (Formular ausfüllen);
                 // erst weiter prüfen, sobald er wieder zu ist.
-                if self.flyoutQuickSendOpen || self.isFlyoutHovered {
+                if self.flyoutQuickSendOpen || self.isFlyoutHovered || ReichweiteStand.shared.blattOffen {
                     self.deferFlyoutCloseUntilMouseLeaves()
                     return
                 }
@@ -5232,6 +5220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         )
         rootView.leftToPayAmount = txVM.leftToPayAmount
         rootView.offeneSparen = txVM.offeneSparen
+        rootView.slotId = MultibankingStore.shared.activeSlot?.id
         rootView.bankgebuehr = txVM.bankgebuehr
         rootView.leftToPayCycleEnd = txVM.leftToPayCycleEnd
         rootView.einAusMonate = txVM.balancebarAktuell ? txVM.einAusMonate : nil
@@ -5240,6 +5229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy"
         )
         rootView.salaryDay = subMetricsSettings.effectiveSalaryDay
+        rootView.puffer = Double(subMetricsSettings.pufferCent) / 100
         rootView.salaryToleranceBefore = subMetricsSettings.salaryDayToleranceBefore
         rootView.salaryToleranceAfter = subMetricsSettings.salaryDayToleranceAfter
         rootView.updateVersion = verfuegbareUpdateVersion
@@ -5589,7 +5579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             guard let self, self.balancePopover?.isShown == true else { return }
             // Solange der Quick-Send-Drawer offen ist (oder die Maus drin ist), nicht
             // schließen — weiter pollen, bis beides nicht mehr zutrifft.
-            if self.flyoutQuickSendOpen || self.isFlyoutHovered {
+            if self.flyoutQuickSendOpen || self.isFlyoutHovered || ReichweiteStand.shared.blattOffen {
                 self.deferFlyoutCloseUntilMouseLeaves()
             } else {
                 self.balancePopover?.performClose(nil)
@@ -5634,6 +5624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         )
         rootView.leftToPayAmount = txVM.leftToPayAmount
         rootView.offeneSparen = txVM.offeneSparen
+        rootView.slotId = MultibankingStore.shared.activeSlot?.id
         rootView.bankgebuehr = txVM.bankgebuehr
         rootView.leftToPayCycleEnd = txVM.leftToPayCycleEnd
         rootView.einAusMonate = txVM.balancebarAktuell ? txVM.einAusMonate : nil
@@ -5642,6 +5633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy"
         )
         rootView.salaryDay = subMetricsSettings.effectiveSalaryDay
+        rootView.puffer = Double(subMetricsSettings.pufferCent) / 100
         rootView.salaryToleranceBefore = subMetricsSettings.salaryDayToleranceBefore
         rootView.salaryToleranceAfter = subMetricsSettings.salaryDayToleranceAfter
         rootView.onDoubleTap = { [weak self] in
@@ -6272,8 +6264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         txVM.errorNeedsReconnect = false
 
         let slotSettings = BankSlotSettingsStore.load(slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy")
-        let fetchDaysSetting = slotSettings.fetchDays
-        let daysToFetch = fetchDaysSetting > 0 ? fetchDaysSetting : 60
+        let daysToFetch = Self.abrufTage(slotId: TransactionsDatabase.activeSlotId, slotSettings)
         // Auto-Sync bleibt bei `fetchDays` (90-Cap), aber die UI darf alles zeigen,
         // was nach einem Deep-Sync-Import in der DB liegt.
         let displayDays = max(daysToFetch, slotSettings.lastImportedDays ?? 0)
@@ -6396,11 +6387,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         try TransactionsDatabase.upsert(transactions: sortedNetwork,
                                                         purgeStalePending: true)
                     }
+                    Reichweite.abgerufen(slotId: TransactionsDatabase.activeSlotId, ab: from)
+                    if daysToFetch > slotSettings.fetchDays { Anzeigetiefe.merken(slotId: TransactionsDatabase.activeSlotId) }
                     // Jetzt steht die Naht: Ein wartender MoneyMoney-Verlauf kann
                     // nachrücken, ohne die Wochen doppelt zu bringen, die gerade
-                    // eben von der Bank kamen. Hier und nicht in der Einrichtung.
-                    // `checkNewBookings` schreibt auch, holt bei einem leeren Konto aber
-                    // denselben Zeitraum; die Naht stimmt dann ebenso.
+                    // eben von der Bank kamen. Nach einer Einrichtung steht sie schon
+                    // (`umsaetzeBehalten`). `checkNewBookings` schreibt auch, holt bei einem
+                    // leeren Konto aber denselben Zeitraum; die Naht stimmt dann ebenso.
                     if !MoneyMoneyVorhaben.eintraege.isEmpty {
                         await MoneyMoneyNachtrag.alleFaelligen()
                     }
@@ -6467,16 +6460,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Epoche ist hier valide (Guards bei 4200/4232).
         refreshDashboardIfOpen()
 
-        // AI categorization — fire-and-forget, silent on error, reloads from DB when done.
-        // Re-load nutzt `displayDays`, damit nach einem Deep-Sync-Import auch die kategorisierten
-        // Transactions außerhalb der `fetchDays`-Range in der UI auftauchen.
-        let pwForCategorization = pw
-        let epochForCategorization = slotEpoch
-        Task.detached {
-            await AICategorizationService.runIfEnabled(masterPassword: pwForCategorization)
-            guard await self.slotEpoch == epochForCategorization else { return }
-            await self.umsaetzeNeuLesen()
-        }
+        // Mit `displayDays`, damit nach einem Deep-Sync-Import auch Buchungen außerhalb der
+        // `fetchDays`-Range in der Liste auftauchen.
+        umsaetzeNeuLesen()
     }
 
     /// Die Umsatzliste neu aus der Datenbank, ohne Bankabruf: nach allem, was die Kategorie-Spalte ändert.
@@ -6510,6 +6496,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }.map(\.element)
     }
     
+    /// Ein leeres Konto holt 90 Tage: Die kosten keine eigene Freigabe, und mit weniger gibt es kein Urteil zur Prognose.
+    private static func abrufTage(slotId: String, _ e: BankSlotSettings) -> Int {
+        let leer = (try? TransactionsDatabase.aeltesteBuchung(slotId: slotId)) == .some(nil)
+        return max(e.fetchDays > 0 ? e.fetchDays : 60, leer ? 90 : 0)
+    }
+
     private func isoDateDaysAgo(_ days: Int) -> String {
         let cal = Calendar(identifier: .gregorian)
         let d = cal.date(byAdding: .day, value: -days, to: Date()) ?? Date()
@@ -6647,8 +6639,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
         // Avoid noisy UI if locked/hidden; still compute indicator.
         let slotId = TransactionsDatabase.activeSlotId
-        let fetchDays = BankSlotSettingsStore.load(slotId: slotId).fetchDays
-        let fenster = isoDateDaysAgo(fetchDays > 0 ? fetchDays : 60)
+        let einstellungen = BankSlotSettingsStore.load(slotId: slotId)
+        let tage = Self.abrufTage(slotId: slotId, einstellungen), fenster = isoDateDaysAgo(tage)
         let from = (try? TransactionsDatabase.abrufBeginn(slotId: slotId, vor7Tagen: isoDateDaysAgo(7),
                                                           fenster: fenster)) ?? fenster
         // Slot-Epoch beim Start festhalten — wenn der User mid-fetch den Slot
@@ -6682,6 +6674,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     try TransactionsDatabase.upsert(transactions: sortTransactionsNewestFirst(tx), slotId: slotId,
                                                     purgeStalePending: true, purgeAb: from)
                 }
+                Reichweite.abgerufen(slotId: slotId, ab: from)
+                if tage > einstellungen.fetchDays { Anzeigetiefe.merken(slotId: slotId) }
                 recomputeLeftToPay()
             } catch {
                 AppLogger.log("checkNewBookings: Speichern fehlgeschlagen: \(error)", category: "DB", level: "ERROR")
@@ -7479,6 +7473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         final class AdditionalAccountsBox: @unchecked Sendable {
             var value: [RoutexModels.Account] = []
             var primary: RoutexModels.Account?
+            var umsaetze: [TransactionsResponse.Transaction] = []
         }
         let additionalAccountsBox = AdditionalAccountsBox()
 
@@ -7498,6 +7493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 )
                 additionalAccountsBox.value = setupResult.additionalAccounts
                 additionalAccountsBox.primary = setupResult.primaryAccount
+                additionalAccountsBox.umsaetze = setupResult.umsaetze
                 return setupResult.bank
             },
             existingMasterPassword: masterPassword,  // Passwort-Schritt überspringen
@@ -7526,6 +7522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     iban: normalizedIBAN)
             )
             MultibankingStore.shared.addSlot(finalSlot)
+            Self.umsaetzeBehalten(additionalAccountsBox.umsaetze, slotId: newSlot.id)
 
             // Create extra slots for additional accounts selected in the picker
             let primarySlotId = newSlot.id
@@ -7595,6 +7592,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }
     }
 
+    /// Was die Einrichtung schon geholt hat, bis zu 180 Tage. Der nächste Abruf holt nur noch die üblichen.
+    /// Auf einem neuen Konto gilt alles als gelesen, neu ist davon nichts.
+    private static func umsaetzeBehalten(_ umsaetze: [TransactionsResponse.Transaction], slotId: String) {
+        do {
+            let leer = try TransactionsDatabase.aeltesteBuchung(slotId: slotId) == nil
+            try TransactionsDatabase.upsert(transactions: umsaetze, slotId: slotId)
+            if leer { try TransactionsDatabase.markAllRead(slotIds: [slotId]) }
+            if let ab = umsaetze.compactMap({ $0.bookingDate ?? $0.valueDate }).min() { Reichweite.abgerufen(slotId: slotId, ab: ab) }
+            Anzeigetiefe.merken(slotId: slotId)
+        } catch {
+            AppLogger.log("Setup: Umsätze nicht gespeichert: \(error.localizedDescription)", category: "Setup", level: "WARN")
+        }
+    }
+
     /// Nimmt die vorläufige Slot-ID einer abgebrochenen Einrichtung zurück.
     ///
     /// „Konto hinzufügen" aktiviert die neue ID **vor** dem Assistenten, damit
@@ -7641,6 +7652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         final class AdditionalAccountsBox2: @unchecked Sendable {
             var value: [RoutexModels.Account] = []
             var primary: RoutexModels.Account?
+            var umsaetze: [TransactionsResponse.Transaction] = []
         }
         let additionalAccountsBox2 = AdditionalAccountsBox2()
 
@@ -7659,6 +7671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             )
             additionalAccountsBox2.value = setupResult.additionalAccounts
             additionalAccountsBox2.primary = setupResult.primaryAccount
+            additionalAccountsBox2.umsaetze = setupResult.umsaetze
             return setupResult.bank
         })
 
@@ -7689,6 +7702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         inhaber: additionalAccountsBox2.primary?.ownerName,
                         iban: normalizedIBAN))
                 MultibankingStore.shared.replaceFirstSlot(with: legacySlot)
+                Self.umsaetzeBehalten(additionalAccountsBox2.umsaetze, slotId: "legacy")
 
                 // Create extra slots for additional accounts selected in the picker
                 for account in additionalAccountsBox2.value {
@@ -7752,12 +7766,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // jede Buchung zweimal, sobald ihr Zweck bei Bank und MoneyMoney nicht
             // zeichengleich ist — der Fingerabdruck fängt nur das Zeichengleiche.
             //
-            // Hier wird nichts erzwungen: `refreshAsync` holt den Saldo,
-            // `checkNewBookings` prüft nur auf Neues und **schreibt nicht** in die
-            // Datenbank. Die einzige Stelle, die Bankumsätze speichert, ist
-            // `openTransactionsPanel` — dort rückt der MoneyMoney-Verlauf nach.
-            // Bis dahin wartet er, und der Aufruf hier ist der Fall, dass schon
-            // Umsätze da sind.
+            // Gespeichert hat `umsaetzeBehalten` sie eben schon. Ging das schief, wartet der
+            // MoneyMoney-Verlauf, bis ein Abruf Umsätze bringt.
             Task {
                 await self.refreshAsync()
                 await MoneyMoneyNachtrag.alleFaelligen()
@@ -7922,6 +7932,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         /// Das gewählte Hauptkonto. Nur für den Namen gebraucht, den die Bank ihm gibt —
         /// bis 2.1.0 wurde er verworfen, und zwei Konten derselben Bank sahen gleich aus.
         let primaryAccount: RoutexModels.Account?
+        /// Die Umsätze des Hauptkontos. Gespeichert werden sie erst, wenn der Assistent fertig ist (`umsaetzeBehalten`).
+        let umsaetze: [TransactionsResponse.Transaction]
     }
 
 
@@ -8160,10 +8172,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 await YaxiService.clearSessionOnly()
             }
 
-            let warmupFetchSetting = BankSlotSettingsStore.load(slotId: slotId).fetchDays
-            let warmupDays = warmupFetchSetting > 0 ? warmupFetchSetting : 60
-            let warmupFrom = setupWarmupFromDate(days: warmupDays)
-
             // Build finalBank from pre-discovered connectionId + selected bank name
             let storedConnectionId = UserDefaults.standard.string(forKey: connectionIdKeySnapshot) ?? ""
             let finalBank = DiscoveredBank(
@@ -8253,16 +8261,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
             options.onProgress?(.requestingTransactionApproval(konto: fortschrittKonto))
             AppLogger.log("Setup step warmup_transactions", category: "Setup")
-            var warmupTransactions = try await runSetupStepWithTimeout(step: "warmup_transactions", timeout: 720, logger: diagnosticsLogger,
-                                                                          succeeded: { $0.ok == true }) {
-                try await YaxiService.fetchTransactions(
-                    userId: result.userId,
-                    password: result.password,
-                    from: warmupFrom,
-                    alwaysTrace: true,
-                    callSource: .setupWarmup
-                ,
-                    ausloeser: .nutzerhandlung)
+            let umsaetze: @Sendable (String, Int) async throws -> TransactionsResponse = { schritt, tage in
+                try await runSetupStepWithTimeout(step: schritt, timeout: tage > 90 ? 300 : 720, logger: diagnosticsLogger,
+                                                  succeeded: { $0.ok == true }) {
+                    try await YaxiService.fetchTransactions(
+                        userId: result.userId,
+                        password: result.password,
+                        from: setupWarmupFromDate(days: tage),
+                        tief: tage > 90,
+                        alwaysTrace: true,
+                        callSource: .setupWarmup
+                    ,
+                        ausloeser: .nutzerhandlung)
+                }
+            }
+            // Beim ersten Mal ein halbes Jahr, sonst fehlt der Prognose wochenlang der Rückblick. Über 90 Tage verlangen Banken
+            // eine eigene Freigabe. Lehnt die Bank oder der Nutzer das ab, reichen 90 Tage ohne.
+            let erstesMal = ((try? TransactionsDatabase.aeltesteBuchung(slotId: slotId)) ?? nil) == nil
+            var weit: TransactionsResponse?
+            if erstesMal {
+                do { weit = try await umsaetze("warmup_transactions_180", 180) } catch where YaxiService.darfKuerzer(nach: error) {
+                    AppLogger.log("Setup: 180 Tage abgelehnt, weiter mit 90", category: "Setup", level: "WARN")
+                }
+            }
+            var warmupTransactions: TransactionsResponse
+            if let weit, weit.ok == true { warmupTransactions = weit } else {
+                warmupTransactions = try await umsaetze("warmup_transactions", 90)
             }
 
             if !(warmupTransactions.ok ?? false) {
@@ -8280,17 +8304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     ,
                         ausloeser: .nutzerhandlung)
                 }
-                warmupTransactions = try await runSetupStepWithTimeout(step: "warmup_transactions_retry", timeout: 720, logger: diagnosticsLogger,
-                                                                     succeeded: { $0.ok == true }) {
-                    try await YaxiService.fetchTransactions(
-                        userId: result.userId,
-                        password: result.password,
-                        from: warmupFrom,
-                        alwaysTrace: true,
-                        callSource: .setupWarmup
-                    ,
-                        ausloeser: .nutzerhandlung)
-                }
+                warmupTransactions = try await umsaetze("warmup_transactions_retry", 60)
             }
 
             if !(warmupTransactions.ok ?? false) {
@@ -8337,7 +8351,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 normalizedIBAN: storedIBAN,
                 apiKey: nil,
                 additionalAccounts: additionalAccounts,
-                primaryAccount: primaryAccount
+                primaryAccount: primaryAccount,
+                umsaetze: warmupTransactions.transactions ?? []
             )
         } catch is CancellationError {
             // Abbruch (Fenster/Sheet geschlossen) ist KEIN Fehler → roh weiterreichen,
@@ -8950,6 +8965,9 @@ private struct StatusBalanceFlyoutCardView: View {
     var leftToPayAmount: Double? = nil
     /// Offene Posten unter „Sparen", für „Verfügbar" (nicht für „Fixkosten offen").
     var offeneSparen: Double = 0
+    /// Das gezeigte Konto und sein persönlicher Puffer, für „Reicht mein Geld?“ und „frei bis“.
+    var slotId: String? = nil
+    var puffer: Double = 0
     var bankgebuehr: Double? = nil
     /// Zyklusende (nächster Gehaltseingang) aus derselben Berechnung wie leftToPay —
     /// überschreibt das vom Toleranz-Default abweichende "bis zum …"-Datum im Untertitel.
@@ -9309,9 +9327,11 @@ private struct StatusBalanceFlyoutCardView: View {
         // Aufrunden: Der Saldo geht abgerundet in „bis zum Gehalt" ein, „noch offen"
         // bleibt exakt (eine Verpflichtung kleiner zu zeigen wäre nicht vorsichtig).
         return BalanceSubtitleSwitch(
+            slotId: slotId,
             balance: glattWert(balanceValue),
             leftToPayAmount: leftToPayAmount,
             offeneSparen: offeneSparen,
+            puffer: puffer,
             salaryDay: salaryDay,
             salaryToleranceBefore: salaryToleranceBefore,
             salaryToleranceAfter: salaryToleranceAfter,
@@ -9952,14 +9972,15 @@ private struct StatusBalanceFlyoutCardView: View {
 // MARK: - Klick auf Mitteilungen
 
 extension AppDelegate: UNUserNotificationCenterDelegate {
-    /// Klick auf eine Lastschrift-Mitteilung öffnet die Lastschriften-Ansicht. Andere
-    /// Mitteilungen bleiben wie bisher: Der Klick holt nur die App nach vorn.
+    /// Klick auf eine Lastschrift-Mitteilung öffnet die Lastschriften-Ansicht, auf einen Hinweis
+    /// die Umsatzliste mit der Glocke. Andere bleiben wie bisher: Der Klick holt nur die App nach vorn.
     ///
     /// Die async-Fassung, nicht die mit Abschluss-Block: Der Rückruf kommt auf einer
     /// fremden Queue, ein Block hier erbte die Main-Isolation (siehe CLAUDE.md).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        guard response.notification.request.identifier.hasPrefix(Self.lastschriftKennung) else { return }
-        await openDashboard(tab: .lastschriften)
+        let kennung = response.notification.request.identifier
+        if kennung.hasPrefix(Self.lastschriftKennung) { await openDashboard(tab: .lastschriften) }
+        if kennung.hasPrefix(Hinweismitteilung.kennung) { await openTransactionsPanel() }
     }
 }

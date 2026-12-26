@@ -8,15 +8,21 @@ import SwiftUI
 ///   wurden.** Ohne Gebühren wird die Position übersprungen; „Bankgebühren 0,00 €" wäre
 ///   keine Auskunft, sondern eine Behauptung.
 ///
+/// Davor steht das Urteil „Reicht mein Geld?“ (`Urteilsmarke`), mit Wort, wenn es daneben passt.
+///
 /// Der Toggle-Style wird außen via `@Binding` gehalten, damit Caller
 /// (Flyout vs. Umsatzpanel) eigene `@AppStorage`-Keys nutzen können und
 /// die beiden Views unabhängig gewechselt werden.
 struct BalanceSubtitleSwitch: View {
+    /// Das gezeigte Konto, für das Urteil davor.
+    var slotId: String? = nil
     let balance: Double?
     let leftToPayAmount: Double?
     /// Offene Posten unter „Sparen" und Vorgemerktes. „Fixkosten offen" zeigt sie nicht, „Verfügbar" und
     /// das Tagesbudget ziehen sie ab: Das Geld geht vor dem Gehalt vom Konto.
     var offeneSparen: Double = 0
+    /// Soll auf dem Konto bleiben (Einstellungen, „Persönlicher Puffer“).
+    var puffer: Double = 0
     let salaryDay: Int
     let salaryToleranceBefore: Int
     let salaryToleranceAfter: Int
@@ -48,6 +54,12 @@ struct BalanceSubtitleSwitch: View {
     /// diesen Stand nicht liefern; wer ihn sehen will, muss rechnen. Das tut
     /// `AvailableBalance`, und hier wird das Ergebnis endlich gezeigt.
     var verfuegbar: Double? = nil
+
+    @ObservedObject private var reichweite = ReichweiteStand.shared
+    @State private var blattOffen = false
+    private var lage: Reichweite.Lage? {
+        forceClassic ? nil : slotId.flatMap { reichweite.lagen[$0] }.flatMap { $0.vorschau == nil && $0.grund == nil ? nil : $0 }
+    }
 
     private static let classicFormatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -92,14 +104,16 @@ struct BalanceSubtitleSwitch: View {
         }
     }
 
-    /// Einmal gerechnet für Anzeige und Umschalter, damit beide dasselbe sehen.
+    /// Einmal gerechnet für Anzeige und Umschalter, damit beide dasselbe sehen. Steckt im Stand ein Dispo unbekannter
+    /// Höhe, gibt es keinen freien Betrag. Warum, sagt das Blatt hinter dem Fragezeichen.
     private var metriken: BalanceSubMetrics {
         BalanceSubMetrics.compute(
-            balance: balance,
+            balance: lage?.grund == .dispo ? nil : balance,
             leftToPay: leftToPayAmount.map { $0 + offeneSparen },
             salaryDay: salaryDay,
             toleranceBefore: salaryToleranceBefore,
             toleranceAfter: salaryToleranceAfter,
+            puffer: puffer,
             cycleEndOverride: cycleEndOverride
         )
     }
@@ -171,7 +185,14 @@ struct BalanceSubtitleSwitch: View {
                     "Current: \(currentModeLabel)\nClick → \(nextModeLabel)"
                 ))
             }
-            subtitleContent
+            if let lage, let slotId {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { Urteilsmarke(lage: lage, slotId: slotId, mitWort: true, offen: $blattOffen); subtitleContent }
+                    HStack(spacing: 6) { Urteilsmarke(lage: lage, slotId: slotId, mitWort: false, offen: $blattOffen); subtitleContent }
+                }
+            } else {
+                subtitleContent
+            }
         }
     }
 

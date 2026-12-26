@@ -33,6 +33,8 @@ struct SubscriptionsView: View {
     /// Wechselt bei Slot-Wechsel/Refresh (Dashboard-`snapshotID`) → erzwingt Neu-Detektion
     /// via `.task(id:)`. Default 0 für Standalone-Nutzung (feuert dann nur einmal).
     var reloadToken: Int = 0
+    /// Für die Tage im Minus. Leer: Dann stehen sie nicht da.
+    var konten: [BankSlot] = []
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var logoStore = SubscriptionLogoStore.shared
@@ -41,6 +43,7 @@ struct SubscriptionsView: View {
     @State private var viewMode: SubViewMode = .liste
     @State private var activeTab: SubscriptionTab = .abos
     @State private var detectedCandidates: [SubscriptionCandidate] = []
+    @State private var belege = Zuviel.Belege()
     @State private var isLoading = true
     @State private var detailCandidate: SubscriptionCandidate? = nil
 
@@ -70,6 +73,7 @@ struct SubscriptionsView: View {
     static func fmt(_ v: Double) -> String {
         amountFormatter.string(from: NSNumber(value: v)) ?? String(format: "%.2f €", v)
     }
+    static func fmt(cent: Int) -> String { fmt(Double(cent) / 100) }
     static func fmtDate(_ d: Date) -> String { dateFormatter.string(from: d) }
 
     /// Monat und Jahr. Der Tag einer Preisstufe ist der Buchungstag, und der sagt über
@@ -117,8 +121,18 @@ struct SubscriptionsView: View {
         }
         let cal = Calendar(identifier: .gregorian)
         let until = cal.date(byAdding: .month, value: 12, to: Date()) ?? Date()
-        charges += AbosForecast.project(payments: bestaetigtePosten.map(recurringPayment(from:)), from: Date(), until: until)
+        charges += AbosForecast.project(payments: bestaetigtePosten.map(recurringPayment(from:)), from: Date(), until: until,
+                                        amWochenende: detectedCandidates.buchenAmWochenende)
         return charges
+    }
+
+    /// Seit wann der Vertrag läuft und was er vor einem Jahr kostete.
+    private func verlauf(_ c: SubscriptionCandidate) -> Hinweisregeln.Verlauf? {
+        let konto = c.matchedTransactions.first?.slotId
+        return SubscriptionDetector.raten(transactions.filter { $0.slotId == konto }).first.flatMap {
+            Hinweisregeln.verlauf(SubscriptionDetector.raten(c.matchedTransactions), proJahr: Int(c.cadence.proJahr),
+                                  beginn: max($0.datum, konto.flatMap(Reichweite.lueckenlos) ?? $0.datum), heute: Date(), .current)
+        }
     }
 
     // MARK: Correction-store helpers (unified RecurringAssignments)
@@ -372,7 +386,8 @@ struct SubscriptionsView: View {
         .frame(maxWidth: embedded ? .infinity : nil, maxHeight: embedded ? .infinity : nil)
         .background(Color.panelBackground)
         .sheet(item: $detailCandidate) { candidate in
-            SubscriptionDetailView(candidate: candidate)
+            SubscriptionDetailView(candidate: candidate, amWochenende: detectedCandidates.buchenAmWochenende,
+                                   verlauf: verlauf(candidate))
         }
         // `.task(id:)` feuert beim Erscheinen UND bei Slot-Wechsel/Refresh → frische
         // Abo-Detektion. Detect läuft off-main; bei Token-Wechsel wird der Task gecancelt
@@ -381,11 +396,12 @@ struct SubscriptionsView: View {
             RecurringAssignments.migrateLegacyIfNeeded()
             dauerauftraege.laden()
             let txSnapshot = transactions
-            let result = await Task.detached(priority: .userInitiated) {
-                SubscriptionDetector.detect(in: txSnapshot)
+            let (result, belege) = await Task.detached(priority: .userInitiated) {
+                (SubscriptionDetector.detect(in: txSnapshot), Zuviel.belege(txSnapshot))
             }.value
             if Task.isCancelled { return }
             detectedCandidates = result
+            self.belege = belege
             isLoading = false
             logoStore.preloadInitial(displayNames: result.map(\.displayName))
         }
@@ -482,6 +498,8 @@ struct SubscriptionsView: View {
         // möglichen und Sparen, und die beiden Zahlen liefen auseinander.
         let stats = SubscriptionStatsCalc.compute(payments: fixkostenPosten.map(recurringPayment(from:)))
         return ScrollView {
+            ZuvielBlock(posten: fixkostenPosten, belege: belege, konten: konten) { detailCandidate = $0 }
+                .padding([.top, .horizontal], 20)
             if stats.yearlyForecast <= 0 {
                 VStack(spacing: 10) {
                     Image(systemName: "chart.pie")
@@ -572,21 +590,21 @@ struct SubscriptionsView: View {
         var onExclude: (() -> Void)? = nil
 
 
-        /// „Seit 09/2026 um 2,00 € teurer (vorher 17,90 €)."
+        /// „Seit 09/2026 um 2,00 € teurer (vorher 17,90 €)." Beim ersten Mal nur „Diesmal 2,00 € mehr".
         ///
         /// Sichtbar nur, wo das SEPA-Mandat die Buchungen zusammenhält — sonst wäre es
         /// geraten. Der Pfeil trägt die Richtung, die Farbe bleibt zurückhaltend: Eine
         /// Erhöhung ist eine Tatsache, kein Alarm.
         @ViewBuilder
-        private var preisaenderungsZeile: some View {
-            if let p = subscription.preisaenderung {
+        private var preisZeile: some View {
+            if let p = subscription.preis {
+                let um = SubscriptionsView.fmt(cent: abs(p.neu - p.alt)), alt = SubscriptionsView.fmt(cent: p.alt)
                 HStack(spacing: 4) {
-                    Image(systemName: p.istErhoehung ? "arrow.up.right" : "arrow.down.right")
+                    Image(systemName: p.teurer ? "arrow.up.right" : "arrow.down.right")
                         .font(.system(size: 9, weight: .semibold))
-                    Text(verbatim: "Seit \(SubscriptionsView.fmtMonat(p.seit)) um "
-                         + "\(SubscriptionsView.fmt(abs(p.neu - p.alt))) "
-                         + (p.istErhoehung ? "teurer" : "günstiger")
-                         + " (vorher \(SubscriptionsView.fmt(p.alt)))")
+                    Text(verbatim: p.bestaetigt
+                         ? "Seit \(SubscriptionsView.fmtMonat(p.seit)) um \(um) \(p.teurer ? "teurer" : "günstiger") (vorher \(alt))"
+                         : "Diesmal \(um) mehr (sonst \(alt))")
                         .font(.system(size: 11))
                 }
                 .foregroundColor(.secondary)
@@ -614,7 +632,12 @@ struct SubscriptionsView: View {
                                     .foregroundColor(.secondary)
                             }
                         }
-                        preisaenderungsZeile
+                        if let seit = subscription.ueberfaellig() {
+                            Text(verbatim: L10n.t("überfällig seit \(SubscriptionsView.fmtDate(seit))", "overdue since \(SubscriptionsView.fmtDate(seit))"))
+                                .font(.system(size: 12))
+                                .foregroundColor(.sbOrangeStrong)
+                        }
+                        preisZeile
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
@@ -760,6 +783,8 @@ private struct SubscriptionCategoryRing: View {
 
 private struct SubscriptionDetailView: View {
     let candidate: SubscriptionCandidate
+    let amWochenende: Bool
+    let verlauf: Hinweisregeln.Verlauf?
     @Environment(\.dismiss) private var dismiss
 
     private static let amountFormatter: NumberFormatter = {
@@ -802,7 +827,7 @@ private struct SubscriptionDetailView: View {
     private var nextPaymentText: String? {
         let lastStr = Self.isoOut.string(from: candidate.lastDate)
         guard let next = AbosForecast.nextPaymentDate(after: Date(), lastDate: lastStr, frequency: candidate.cadence,
-                                                      stichtag: candidate.stichtag)
+                                                      stichtag: candidate.stichtag, amWochenende: amWochenende)
         else { return nil }
         let days = AbosForecast.daysUntil(from: Date(), to: next)
         let dateStr = Self.dateFormatter.string(from: next)
@@ -863,6 +888,37 @@ private struct SubscriptionDetailView: View {
                     Divider().padding(.leading, 20)
                 }
                 infoRow(L10n.t("Bisher gezahlt (sichtbar)", "Paid so far (visible)"), fmt(totalSpentVisible))
+                if candidate.cadence.proJahr > 0 {
+                    Divider().padding(.leading, 20)
+                    infoRow(L10n.t("Kosten im Jahr", "Cost per year"), fmt(candidate.lastAmount * candidate.cadence.proJahr))
+                }
+                if let verlauf {
+                    let seit = Self.dateFormatter.string(from: verlauf.seit)
+                    Divider().padding(.leading, 20)
+                    infoRow(L10n.t("Läuft seit", "Running since"), verlauf.mindestens ? L10n.t("mindestens \(seit)", "at least \(seit)") : seit)
+                    if let vorher = verlauf.vorEinemJahr {
+                        Divider().padding(.leading, 20)
+                        infoRow(L10n.t("Preis vor einem Jahr", "Price a year ago"), fmt(Double(vorher) / 100))
+                    }
+                }
+                if let p = candidate.preis {
+                    Divider().padding(.leading, 20)
+                    infoRow(p.bestaetigt ? L10n.t("Neuer Preis", "New price") : L10n.t("Diesmal mehr", "More this time"),
+                            "\(SubscriptionsView.fmt(cent: p.alt)) → \(SubscriptionsView.fmt(cent: p.neu))")
+                    if p.bestaetigt {
+                        Divider().padding(.leading, 20)
+                        infoRow(p.teurer ? L10n.t("Mehr im Jahr", "More per year") : L10n.t("Weniger im Jahr", "Less per year"), SubscriptionsView.fmt(cent: abs(p.imJahr)))
+                    }
+                    if p.teurer, let recht = candidate.matchedTransactions.first.flatMap({ Zuviel.kuendigungsrecht($0.regelbuchung) }) {
+                        Text(recht)
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 9)
+                    }
+                }
             }
             .background(Color.secondary.opacity(0.04))
 
@@ -894,7 +950,7 @@ private struct SubscriptionDetailView: View {
                 }
             }
         }
-        .frame(width: 380, height: 500)
+        .frame(width: 380, height: 560)
         .background(Color.panelBackground)
     }
 }

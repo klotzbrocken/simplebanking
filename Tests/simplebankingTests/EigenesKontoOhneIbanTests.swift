@@ -47,6 +47,30 @@ final class EigenesKontoOhneIbanTests: XCTestCase {
         XCTAssertTrue(a.effectiveMerchant.contains("Sparkasse"), a.effectiveMerchant)
     }
 
+    /// Die App merkt sich aufgelöste Namen, aber nur, solange die Konten so heißen. Sonst trüge ein Übertrag bis zum Neustart
+    /// den alten Namen, und ein neu hinzugefügtes Konto bliebe eine fremde Zahlung.
+    @MainActor
+    func test_uebertragFolgtDemKontonamen() {
+        let store = MultibankingStore.shared, vorher = store.slots
+        defer { store.replaceAllSlotsForTesting(vorher) }
+        let uebertrag = TransactionsResponse.Transaction(
+            bookingDate: "2026-12-01", valueDate: nil, status: "booked", endToEndId: nil,
+            amount: .init(currency: "EUR", amount: "-50.00"),
+            creditor: .init(name: "Karl Mustermann", iban: "DE02120300000000202051", bic: nil), debtor: nil,
+            remittanceInformation: ["Urlaub"], additionalInformation: nil, purposeCode: nil)
+        func name() -> String { MerchantResolver.resolve(transaction: uebertrag).effectiveMerchant }
+
+        store.replaceAllSlotsForTesting([BankSlot(id: "spk", iban: sparkasse, displayName: "Girokonto", logoId: nil)])
+        XCTAssertEqual(name(), "Karl Mustermann")
+        let neu = BankSlot(id: "spar", iban: "DE02120300000000202051", displayName: "Sparkonto", logoId: nil)
+        store.addSlot(neu)
+        XCTAssertEqual(name(), "Sparkonto")
+        var umbenannt = neu
+        umbenannt.displayName = "Reisekasse"
+        store.updateSlot(umbenannt)
+        XCTAssertEqual(name(), "Reisekasse")
+    }
+
     /// Eine fremde BIC an einer fremden IBAN wird nicht gelernt.
     func test_fremdeAusgabeLerntNichts() {
         OwnPartyRegistry.lerneInhaber(ausAusgabe: -12.5, debtorName: "Jemand Anders",

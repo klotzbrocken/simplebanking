@@ -54,8 +54,8 @@ enum SetupProgress: Sendable {
         case .fetchingBalance:
             return L10n.t("Schritt 2 von 3 · Bitte warten…", "Step 2 of 3 · Please wait…")
         case .requestingTransactionApproval:
-            return L10n.t("Schritt 3 von 3 · Das kann einige Minuten dauern",
-                          "Step 3 of 3 · This can take a few minutes")
+            return L10n.t("Schritt 3 von 3 · Für ältere Umsätze fragt deine Bank vielleicht noch einmal",
+                          "Step 3 of 3 · Your bank may ask again for older transactions")
         case .enteringCode:
             return L10n.t("Bitte gib den von der Bank angeforderten Code in das Feld ein",
                           "Please enter the code requested by your bank")

@@ -52,9 +52,13 @@ final class AufmerksamkeitAusDatenTests: XCTestCase {
 
     // MARK: Preisstufe
 
+    private func hinweise(_ history: [TransactionsResponse.Transaction]) -> [AttentionCard] {
+        let heute = AbosForecast.parseDate("2026-11-10")!
+        return AttentionInboxDetector.detectSubscriptionIncrease(SubscriptionDetector.detect(in: history, jetzt: heute), now: heute)
+    }
+
     func test_erhoehungWirdGemeldet() {
-        let karten = AttentionInboxDetector.detectSubscriptionIncrease(
-            history: reihe(alt: 20, neu: 30, neueAnzahl: 2))
+        let karten = hinweise(reihe(alt: 20, neu: 30, neueAnzahl: 2))
 
         XCTAssertEqual(karten.count, 1)
         XCTAssertEqual(karten.first?.type, .subscriptionPriceIncrease)
@@ -65,21 +69,27 @@ final class AufmerksamkeitAusDatenTests: XCTestCase {
     /// Der Fehler der alten Regel, Teil eins: Eine einzelne Abweichung ist eine
     /// Nachzahlung und keine Erhöhung. Über dem Mittelwert liegt sie trotzdem.
     func test_einzelneNachzahlungIstKeineErhoehung() {
-        XCTAssertTrue(AttentionInboxDetector.detectSubscriptionIncrease(
-            history: reihe(alt: 20, neu: 60, neueAnzahl: 1)).isEmpty)
+        XCTAssertTrue(hinweise(reihe(alt: 20, neu: 60, neueAnzahl: 1)).isEmpty)
     }
 
-    /// Der Fehler der alten Regel, Teil zwei: Steht der neue Preis schon lange, ist er
+    /// Der Fehler der alten Regel, Teil zwei: Nach der dritten Abbuchung ist der neue Preis
     /// keine Nachricht mehr. Der Mittelwert hinkte hier noch monatelang nach und meldete
     /// jede Folgebuchung erneut.
     func test_langeStehenderPreisMeldetNichtMehr() {
-        XCTAssertTrue(AttentionInboxDetector.detectSubscriptionIncrease(
-            history: reihe(alt: 20, neu: 30, neueAnzahl: 7)).isEmpty)
+        XCTAssertTrue(hinweise(reihe(alt: 20, neu: 30, neueAnzahl: 3)).isEmpty)
+    }
+
+    /// Abgelehnt bleibt abgelehnt.
+    func test_ausgeblendeterVertragMeldetNichts() throws {
+        let davor = UserDefaults.standard.string(forKey: RecurringAssignments.storageKey)
+        defer { UserDefaults.standard.set(davor, forKey: RecurringAssignments.storageKey) }
+        let reihe = reihe(alt: 20, neu: 30, neueAnzahl: 2), id = try XCTUnwrap(SubscriptionDetector.detect(in: reihe, jetzt: AbosForecast.parseDate("2026-11-10")!).first?.id)
+        RecurringAssignments().setting(id) { $0.state = .excluded }.save()
+        XCTAssertTrue(hinweise(reihe).isEmpty)
     }
 
     func test_senkungIstKeinHinweis() {
-        XCTAssertTrue(AttentionInboxDetector.detectSubscriptionIncrease(
-            history: reihe(alt: 30, neu: 20, neueAnzahl: 2)).isEmpty)
+        XCTAssertTrue(hinweise(reihe(alt: 30, neu: 20, neueAnzahl: 2)).isEmpty)
     }
 
     /// Ohne Mandat kein Beleg, dass die Gruppe überhaupt ein Vertrag ist, und damit auch
@@ -88,88 +98,34 @@ final class AufmerksamkeitAusDatenTests: XCTestCase {
         let ohne = reihe(alt: 20, neu: 30, neueAnzahl: 2).map {
             buchung(abs($0.parsedAmount), datum: $0.bookingDate ?? "", empfaenger: "Versicherung AG")
         }
-        XCTAssertTrue(AttentionInboxDetector.detectSubscriptionIncrease(history: ohne).isEmpty)
+        XCTAssertTrue(hinweise(ohne).isEmpty)
     }
 
     /// Der Schlüssel trägt den neuen Betrag: Wer eine Stufe wegklickt, soll bei der
     /// nächsten Erhöhung wieder einen Hinweis bekommen.
     func test_snoozeSchluesselHaengtAmBetrag() {
-        let a = AttentionInboxDetector.detectSubscriptionIncrease(
-            history: reihe(alt: 20, neu: 30, neueAnzahl: 2)).first?.snoozeKey
-        let b = AttentionInboxDetector.detectSubscriptionIncrease(
-            history: reihe(alt: 20, neu: 40, neueAnzahl: 2)).first?.snoozeKey
+        let a = hinweise(reihe(alt: 20, neu: 30, neueAnzahl: 2)).first?.snoozeKey
+        let b = hinweise(reihe(alt: 20, neu: 40, neueAnzahl: 2)).first?.snoozeKey
         XCTAssertNotNil(a)
         XCTAssertNotEqual(a, b)
     }
 
-    // MARK: Die wenigen Händler
+    // MARK: Händler ohne sichere Kategorie
 
-    /// Fünf Große, der Rest Kleinvieh.
-    private func unbekannte(grosse: [Double], kleine: Int) -> [TransactionsResponse.Transaction] {
-        var alle: [TransactionsResponse.Transaction] = []
-        for (i, betrag) in grosse.enumerated() {
-            alle.append(buchung(betrag, datum: "2026-11-0\(i + 1)",
-                                empfaenger: "Zahlungsempfaenger G\(i)",
-                                iban: "DE021203000000002020\(50 + i)"))
-        }
-        for i in 0..<kleine {
-            alle.append(buchung(3.00, datum: "2026-10-01",
-                                empfaenger: "Zahlungsempfaenger K\(i)",
-                                iban: "DE021203000000002021\(10 + i)"))
-        }
-        return alle
+    /// Je Händler zwei Einkäufe mit Karte, die niemand kennt. Wer gefragt wird, prüft `FragerundeTests`.
+    private func unbekannte(_ anzahl: Int) -> [TransactionsResponse.Transaction] {
+        (0..<anzahl).flatMap { i in ["2026-10-01", "2026-11-01"].map { buchung(12, datum: $0, empfaenger: "Zahlungsempfaenger G\(i)") } }
     }
 
-    /// Genannt werden so wenige wie nötig, nicht fünf um jeden Preis: Hier reichen vier
-    /// Händler für 86 % des unbekannten Geldes, also endet die Aufzählung dort.
-    func test_soWenigeHaendlerWieNoetig() {
-        let karten = AttentionInboxDetector.detectUnknownMerchants(
-            history: unbekannte(grosse: [300, 200, 150, 120, 100], kleine: 10))
-
-        XCTAssertEqual(karten.count, 1)
-        XCTAssertEqual(karten.first?.type, .unknownMerchants)
-        XCTAssertTrue(karten.first?.title.hasPrefix("4 Händler") == true, karten.first?.title ?? "")
-    }
-
-    /// Die Obergrenze: Auch wenn fünf nicht reichen, bleibt die Aufzählung bei fünf.
-    func test_hoechstensFuenf() {
-        let karten = AttentionInboxDetector.detectUnknownMerchants(
-            history: unbekannte(grosse: [200, 190, 180, 170, 160], kleine: 30))
-
-        XCTAssertEqual(karten.count, 1)
-        XCTAssertTrue(karten.first?.title.hasPrefix("5 Händler") == true, karten.first?.title ?? "")
-    }
-
-    /// Unter acht Händlern ordnet man ohnehin alle zu, da hilft kein Hinweis.
-    func test_wenigeHaendlerKeineKarte() {
-        XCTAssertTrue(AttentionInboxDetector.detectUnknownMerchants(
-            history: unbekannte(grosse: [300, 200, 150], kleine: 2)).isEmpty)
-    }
-
-    /// Breit verteiltes Geld: Die fünf Größten tragen weniger als die Hälfte, also wäre
-    /// das Versprechen „zuordnen und fertig" falsch.
-    func test_breitVerteiltKeineKarte() {
-        XCTAssertTrue(AttentionInboxDetector.detectUnknownMerchants(
-            history: unbekannte(grosse: [20, 20, 20, 20, 20], kleine: 60)).isEmpty)
-    }
-
-    func test_kleinbetraegeKeineKarte() {
-        XCTAssertTrue(AttentionInboxDetector.detectUnknownMerchants(
-            history: unbekannte(grosse: [5, 4, 3, 2, 1], kleine: 5)).isEmpty)
-    }
-
-    /// Einnahmen haben in dieser Karte nichts zu suchen.
-    func test_einnahmenZaehlenNicht() {
-        let einnahmen = (0..<10).map { i in
-            TransactionsResponse.Transaction(
-                bookingDate: "2026-11-01", valueDate: "2026-11-01", status: "booked", endToEndId: nil,
-                amount: TransactionsResponse.Amount(currency: "EUR", amount: "250,00"),
-                creditor: nil,
-                debtor: TransactionsResponse.Party(name: "Quelle \(i)", fullName: "Quelle \(i)",
-                                                   iban: "DE021203000000002030\(i)", bic: nil),
-                remittanceInformation: ["Gutschrift"], additionalInformation: nil, purposeCode: nil)
-        }
-        XCTAssertTrue(AttentionInboxDetector.detectUnknownMerchants(history: einnahmen).isEmpty)
+    func test_eineKarteFuerDieFragerunde() throws {
+        let karte = try XCTUnwrap(AttentionInboxDetector.detectUnknownMerchants(unbekannte(12)).first)
+        XCTAssertEqual(karte.type, .unknownMerchants)
+        XCTAssertTrue(karte.title.hasPrefix("10 Händler"), karte.title)
+        XCTAssertTrue(karte.body.contains("20 Buchungen"), karte.body)
+        XCTAssertFalse(karte.body.contains("Zahlungsempfaenger"), "keine Namen: Darunter kann Heikles sein")
+        // Der Schlüssel hängt an keinem Händler, sonst käme eine stumm geschaltete Karte mit dem nächsten wieder.
+        XCTAssertEqual(AttentionInboxDetector.detectUnknownMerchants(unbekannte(6)).first?.snoozeKey, karte.snoozeKey)
+        XCTAssertTrue(AttentionInboxDetector.detectUnknownMerchants(unbekannte(4)).isEmpty)
     }
 }
 
@@ -216,6 +172,9 @@ final class AufmerksamkeitSnoozeTests: XCTestCase {
     func test_ergaenzenRaeumtAbgelaufeneWeg() {
         let alt = AttentionSnooze.ergaenzt([:], um: ["alt"], jetzt: datum("2026-11-01 12:00"))
         let neu = AttentionSnooze.ergaenzt(alt, um: ["neu"], jetzt: datum("2026-11-19 12:00"))
+        let still = AttentionSnooze.ergaenzt([:], um: ["einzeln"], tage: 7, jetzt: datum("2026-11-19 12:00"))
+        XCTAssertEqual(AttentionSnooze.gueltige(still, jetzt: datum("2026-11-26 11:00")), ["einzeln"])
+        XCTAssertTrue(AttentionSnooze.gueltige(still, jetzt: datum("2026-11-26 13:00")).isEmpty)
 
         XCTAssertEqual(Set(neu.keys), ["neu"])
     }

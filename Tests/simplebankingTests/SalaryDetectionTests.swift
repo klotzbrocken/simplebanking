@@ -10,8 +10,8 @@ import XCTest
 
 final class SalaryDetectionTests: XCTestCase {
 
-    private func isSalary(_ text: String, purposeCode: String? = nil) -> Bool {
-        AppDelegate.isSalaryCredit(purposeCode: purposeCode, remittance: text, additional: nil)
+    private func isSalary(_ text: String, purposeCode: String? = nil, additional: String? = nil) -> Bool {
+        Zahlungsart(Regelbuchung(cent: 1, zweck: text, buchungstext: additional, zweckcode: purposeCode)) == .gehalt
     }
 
     // MARK: Echte Gehaltseingänge
@@ -64,14 +64,11 @@ final class SalaryDetectionTests: XCTestCase {
     }
 
     func test_additionalInformationIsAlsoChecked() {
-        XCTAssertTrue(AppDelegate.isSalaryCredit(purposeCode: nil, remittance: "",
-                                                 additional: "GEHALT 07/2026"))
-        XCTAssertFalse(AppDelegate.isSalaryCredit(purposeCode: nil, remittance: "",
-                                                  additional: "LOHNSTEUERERSTATTUNG"))
+        XCTAssertTrue(isSalary("", additional: "GEHALT 07/2026"))
+        XCTAssertFalse(isSalary("", additional: "LOHNSTEUERERSTATTUNG"))
     }
 
     func test_emptyInput() {
         XCTAssertFalse(isSalary(""))
-        XCTAssertFalse(AppDelegate.isSalaryCredit(purposeCode: nil, remittance: "", additional: nil))
     }
 }

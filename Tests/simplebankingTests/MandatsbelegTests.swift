@@ -19,10 +19,10 @@ import XCTest
 
 final class MandatsbelegTests: XCTestCase {
 
-    private func lastschrift(_ betrag: Double, mandat: String?, glaeubiger: String = "DE98ZZZ09999999999")
+    private func lastschrift(_ betrag: Double, mandat: String?, glaeubiger: String = "DE98ZZZ09999999999", am datum: String = "2026-11-01")
     -> TransactionsResponse.Transaction {
         TransactionsResponse.Transaction(
-            bookingDate: "2026-11-01", valueDate: "2026-11-01", status: "booked", endToEndId: nil,
+            bookingDate: datum, valueDate: datum, status: "booked", endToEndId: nil,
             amount: TransactionsResponse.Amount(currency: "EUR",
                                                 amount: String(format: "%.2f", -betrag).replacingOccurrences(of: ".", with: ",")),
             creditor: TransactionsResponse.Party(name: "Versicherung AG", fullName: "Versicherung AG",
@@ -105,74 +105,13 @@ final class MandatsbelegTests: XCTestCase {
         ]))
     }
 
-    // MARK: Preisstufe
-
-    private func tag(_ s: String) -> Date {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = TimeZone(identifier: "Europe/Berlin")
-        return f.date(from: s)!
-    }
-
-    /// Drei Niveaus über zwei Jahre, gemeldet wird das jüngste.
-    func test_juengsteStufeWirdGemeldet() throws {
-        let buchungen: [(datum: Date, betrag: Double)] = [
-            (tag("2025-01-01"), 20.00), (tag("2025-02-01"), 20.00),
-            (tag("2025-03-01"), 24.00), (tag("2025-04-01"), 24.00),
-            (tag("2026-01-01"), 30.00), (tag("2026-02-01"), 30.00),
-        ]
-        let p = try XCTUnwrap(SubscriptionDetector.preisaenderung(buchungen))
-        XCTAssertEqual(p.alt, 24.00, accuracy: 0.001)
-        XCTAssertEqual(p.neu, 30.00, accuracy: 0.001)
-        XCTAssertEqual(p.seit, tag("2026-01-01"))
-        XCTAssertTrue(p.istErhoehung)
-    }
-
-    func test_senkungWirdAlsSolcheGemeldet() throws {
-        let p = try XCTUnwrap(SubscriptionDetector.preisaenderung([
-            (tag("2026-01-01"), 35.00), (tag("2026-02-01"), 28.00), (tag("2026-03-01"), 28.00),
-        ]))
-        XCTAssertFalse(p.istErhoehung)
-        XCTAssertEqual(p.alt, 35.00, accuracy: 0.001)
-    }
-
-    /// Eine einzelne Abweichung ist eine Nachzahlung, keine Erhöhung. Als „teurer
-    /// geworden" gemeldet wäre sie ein Fehlalarm im Monatsrhythmus.
-    func test_einzelneAbweichungIstKeineStufe() {
-        XCTAssertNil(SubscriptionDetector.preisaenderung([
-            (tag("2026-01-01"), 25.00), (tag("2026-02-01"), 25.00), (tag("2026-03-01"), 80.00),
-        ]))
-    }
-
-    func test_gleichbleibenderPreisMeldetNichts() {
-        XCTAssertNil(SubscriptionDetector.preisaenderung([
-            (tag("2026-01-01"), 25.00), (tag("2026-02-01"), 25.00), (tag("2026-03-01"), 25.00),
-        ]))
-    }
-
-    /// Unter drei Buchungen ist jede Aussage geraten.
-    func test_zweiBuchungenReichenNicht() {
-        XCTAssertNil(SubscriptionDetector.preisaenderung([
-            (tag("2026-01-01"), 20.00), (tag("2026-02-01"), 30.00),
-        ]))
-    }
-
-    /// Centbeträge sind Rundung oder Gebührenanteil, kein Hinweis wert.
-    func test_winzigeAenderungMeldetNichts() {
-        XCTAssertNil(SubscriptionDetector.preisaenderung([
-            (tag("2026-01-01"), 25.00), (tag("2026-02-01"), 25.10), (tag("2026-03-01"), 25.10),
-        ]))
-    }
+    // MARK: Preis (die Regel selbst: `HinweisregelnTests`)
 
     /// Die Reihenfolge der Eingabe darf nichts ändern — die Buchungen kommen aus der
     /// Datenbank absteigend.
-    func test_reihenfolgeEgal() throws {
-        let absteigend: [(datum: Date, betrag: Double)] = [
-            (tag("2026-03-01"), 30.00), (tag("2026-02-01"), 30.00), (tag("2026-01-01"), 20.00),
-        ]
-        let p = try XCTUnwrap(SubscriptionDetector.preisaenderung(absteigend))
-        XCTAssertEqual(p.alt, 20.00, accuracy: 0.001)
-        XCTAssertEqual(p.seit, tag("2026-02-01"))
+    func test_ratenAeltesteZuerst() {
+        let raten = SubscriptionDetector.raten([lastschrift(30, mandat: "M-1", am: "2026-12-01"), lastschrift(20, mandat: "M-1")])
+        XCTAssertEqual(raten.map(\.cent), [2000, 3000])
     }
 
     // MARK: Gegenprobe an einer zweiten Bank

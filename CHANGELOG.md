@@ -4,6 +4,19 @@
 
 ### Neu
 
+- **„Reicht mein Geld?“** Vor dem freien Betrag steht jetzt ein Urteil bis zum Gehalt: „Reicht“, „Knapp“ oder „Reicht wohl nicht“. Die App vergleicht mit dem, was gleich lange Zeiträume im letzten halben Jahr auf diesem Konto wirklich gekostet haben. Ein Klick zeigt die übliche Spanne, den engsten Tag, große Zahlungen, die nicht eingerechnet sind, was in den nächsten zwölf Monaten fällig wird, und beantwortet „Kann ich mir das leisten?“. Fehlen Umsätze oder steckt ein unbekannter Dispo im Kontostand, gibt es kein Urteil, sondern den Grund. Auch im Widget, in `sb fixed` und für KI-Programme.
+- **„Wo zahle ich zu viel?“** In „Abos & Verträge“ steht oben, was in den letzten zwölf Monaten auffiel: teurere Verträge mit den Mehrkosten im Jahr, Gebühren und Zinsen, wohl doppelt Abgebuchtes, Tage im Minus und eine Summe. Darunter stehen mehrere Verträge derselben Art. Verglichen wird nur mit deinen eigenen Buchungen.
+- **Ein Vertrag zeigt seine Geschichte:** Kosten im Jahr, seit wann er läuft und was er vor einem Jahr kostete. Wurde er teurer, steht dabei, wann in Deutschland eine Kündigung möglich ist.
+- **„Was muss ich tun?“ hinter der Glocke.** Neu sind vier Hinweise: Eine Zahlung ging zurück und ist wohl noch offen. Ein regelmäßiger Eingang fehlt, ab dem vierten Mal und nach drei Banktagen. Eine erwartete Erstattung ist nach 14 Tagen nicht da. Das Geld reicht voraussichtlich nicht bis zum Gehalt. Die durchgestrichene Glocke an jedem Hinweis lässt ihn eine Woche oder für immer schweigen.
+- **„Erstattung erwartet“ in den Buchungsdetails.** Kommt Geld vom selben Händler, erledigt sich der Punkt von selbst. Sonst erinnert dich die Glocke nach zwei Wochen.
+- **Wichtige Hinweise auch als Mitteilung,** höchstens eine am Tag und nur bei neuer Lage. Abschalten lässt sich das in den Einstellungen. Hinweise, die etwas über Gesundheit, Glauben, Partei oder Gewerkschaft verraten, zeigt die App nur auf Wunsch und nie als Mitteilung.
+- **„Überfällig seit“ in „Abos & Verträge“.** So steht es an einem Vertrag, dessen Abbuchung ausblieb, wenn sie zuletzt dreimal pünktlich kam.
+- **Eine Korrektur gilt für den Händler.** Wählst du in den Buchungsdetails eine Kategorie, bekommen sie alle Buchungen dieses Händlers, auch die künftigen. Ohne den Haken gilt sie nur für diese eine, und „Zurück zur Automatik“ nimmt sie zurück. Entscheidet eine deiner Regeln, steht das da, und die App bietet an, die Regel zu ändern.
+- **Ein Fragezeichen an der Kategorie heißt: nur vermutet.** „Stimmt so“ in den Buchungsdetails nimmt es weg.
+- **„Händler einordnen“ hinter der Glocke.** Die App fragt nach den zehn häufigsten Händlern, bei denen sie unsicher ist, mit je drei Vorschlägen. Nach „Weiß ich nicht“ fragt sie nicht wieder. Bisher filterte die Karte nur die Umsatzliste.
+- **„Gemerkte Händler“ in „Regeln & Zuordnungen“** zeigt, was du so festgelegt hast, und nimmt es auf Klick zurück.
+- **simplesend sagt, wenn eine Überweisung das Urteil kippt,** etwa „Danach: Knapp bis 24.11.“
+- **Den Gehaltstag lernt die App aus den Umsätzen,** solange du keinen eingestellt hast.
 - **Die Einstellungen sind so groß wie die breite Umsatzliste und die Auswertungen.** Die Bereiche stehen links in einer Leiste statt in einer Reihe oben.
 - **„Unterstützen“ in den Einstellungen:** ein Kaffee über Ko-fi oder ein Stern auf GitHub. Den Stern bietet auch das „Neu in simplebanking“-Fenster nach einem Update an.
 - **simplesend ist so groß wie die schmale Umsatzliste.** Es ist genauso hoch, und die Größe bleibt beim Suchen und Aufklappen gleich. Für eine Überweisung reichen Empfänger und Betrag. Echtzeit, Termin und Beleg stehen hinter der aufklappbaren Zeile „Ausführung“.
@@ -26,6 +39,14 @@
 
 ### Geändert
 
+- **Der freie Betrag bis zum Gehalt rechnet ohne deinen persönlichen Puffer.** Das gilt auch für den Vorschlag, aufzurunden.
+- **Beim Einrichten holt die App ein halbes Jahr Umsätze und speichert sie gleich.** Für mehr als 90 Tage verlangen Banken eine eigene Freigabe. Lehnst du sie ab, werden es 90 Tage. Bisher waren es 60, und gespeichert wurden sie erst beim Öffnen der Umsatzliste.
+- **Kategorien entstehen nach denselben Regeln wie auf dem iPhone.** Beide Apps lesen dieselbe Händlerliste und zuerst den Code, den die Bank mitschickt, dann den Text. Die Liste kennt jetzt mehr Alltagswörter, etwa Friseur, Reifen oder Deutschlandticket. Unbekannte Zahlungen mit Apple Pay stehen wie unbekannte Kartenzahlungen unter „Essen & Alltag“ statt unter „Sonstiges“. Was du selbst gewählt hast, bleibt.
+- **Kategorien vergibt die App ohne KI-Anbieter.** Die Kategorisierung per KI ist weg. Sie schickte Empfänger, Zweck und Betrag an den Anbieter, und beim nächsten Start überschrieb die App das Ergebnis ohnehin. Der Chat bleibt.
+- **„Als Regel übernehmen“ ist aus den Buchungsdetails verschwunden,** dafür gibt es jetzt den Haken für alle Buchungen des Händlers. Deine Regeln bleiben und gehen vor.
+- **Fälligkeiten kennen Wochenenden und Bankfeiertage.** Eine Abbuchung am Samstag oder an Karfreitag erwartet die App am nächsten Banktag. Bucht deine Bank auch am Wochenende, bleibt es beim Kalendertag.
+- **Weniger Hinweise, dafür belegte.** „Neuer Preis“ kommt erst mit der zweiten teureren Abbuchung und ab 0,50 € im Monat. Als doppelt gilt nur noch gleicher Tag, Händler, Betrag und Text ab 10 €, nicht mehr jeder ähnliche Einkauf innerhalb einer Woche. Eine Kategorie fällt auf, wenn sie 30 % und 50 € über einem mittleren Monat liegt.
+- **„Neue Lastschrift“ vergleicht mit allen Umsätzen** statt mit den letzten 90 Tagen, und nach der Gläubiger-ID statt nach der IBAN, die oft einem Zahlungsdienst gehört. Dabei steht, bis wann du sie zurückgeben kannst.
 - **„Monatlicher Ziel-Puffer“ und „Ziel-Sparrate“ sind aus den Einstellungen weg.** Sie gingen in keine Rechnung ein. Der Puffer je Konto bleibt.
 - **Abruf mit YAXI-SDK 0.7.0.** Es nimmt auch die neueren Zertifikate an, mit denen sich YAXI-Server ausweisen. Die alte Version lehnt sie ab.
 

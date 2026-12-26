@@ -206,6 +206,8 @@ struct SettingsView: View {
     @AppStorage("refreshInterval") private var refreshInterval: Int = 240
     @AppStorage("resetAttempts") private var resetAttempts: Int = 0
     @AppStorage("attentionInboxEnabled") private var attentionInboxEnabled: Bool = true
+    @AppStorage(Hinweismitteilung.schalter) private var hinweisMitteilungen = true
+    @AppStorage(AttentionInboxDetector.heikelSchalter) private var heikleHinweise = false
     /// Sendeverzögerung in Sekunden (0=aus, 5/10/20). Wird in TransferSheet
     /// als Countdown ausgespielt; während der Delay kann der User abbrechen.
     @AppStorage("transferDelaySeconds") private var transferDelaySeconds: Int = 5
@@ -225,7 +227,6 @@ struct SettingsView: View {
     @AppStorage("apiKeyPresent_mistral") private var mistralKeyPresent: Bool = false
     @AppStorage("apiKeyPresent_openai") private var openaiKeyPresent: Bool = false
     @AppStorage(AIProvider.storageKey) private var selectedAIProvider: String = AIProvider.anthropic.rawValue
-    @AppStorage(AICategorizationService.enabledKey) private var aiCategorizationEnabled: Bool = false
     @AppStorage(MerchantLogoService.remoteLogosKey) private var remoteLogosEnabled: Bool = true
     @AppStorage(Freigabefenster.einstellungKey) private var scaEphemeralWindow: Bool = true
     @AppStorage("balanceMoodEmojiEnabled") private var balanceMoodEmojiEnabled: Bool = false
@@ -309,9 +310,8 @@ struct SettingsView: View {
     @AppStorage("biometricOfferDismissed") private var biometricOfferDismissed: Bool = false
     @State private var anthropicAPIKeyInput: String = ""
     @State private var aiStatusMessage: String = ""
-    /// Opt-in für die Freitext-Chat-Funktion (default aus). Anders als die
-    /// Kategorisierung sendet der Chat Ergebniszeilen an den KI-Anbieter — daher
-    /// eigener Schalter statt „Key vorhanden reicht".
+    /// Opt-in für die Freitext-Chat-Funktion (default aus). Der Chat sendet
+    /// Ergebniszeilen an den KI-Anbieter, darum reicht ein hinterlegter Key nicht.
     @AppStorage("aiChatEnabled") private var aiChatEnabled: Bool = false
     @ObservedObject private var licenseManager = LicenseManager.shared
     @State private var licenseKeyInput: String = ""
@@ -1188,8 +1188,8 @@ struct SettingsView: View {
             SettingsSectionHeader(title: t("AI-Assistent (experimentell)", "AI assistant (experimental)"), icon: "cpu")
 
             Text(t(
-                "Mit einem API‑Key kannst du die AI‑Transaktions‑Kategorisierung aktivieren. Dabei werden Transaktionsdaten (Empfänger, Verwendungszweck, Betrag) zur Kategorisierung an den gewählten KI‑Anbieter übertragen (USA/EU). Der API‑Key wird verschlüsselt lokal gespeichert.",
-                "With an API key you can enable AI transaction categorization. Transaction data (recipient, reference, amount) is sent to the selected AI provider for categorization (USA/EU). The API key is stored encrypted locally."
+                "Mit einem API‑Key beantwortet der KI-Chat auch freie Fragen zu deinen Umsätzen. Kategorien vergibt die App ohne KI-Anbieter, direkt auf deinem Mac. Der API‑Key wird verschlüsselt lokal gespeichert.",
+                "With an API key, the AI chat also answers free-form questions about your transactions. Categories are assigned on your Mac, without any AI provider. The API key is stored encrypted locally."
             ))
                 .font(ThemeFonts.body(size: 12))
                 .foregroundColor(.secondary)
@@ -1751,7 +1751,11 @@ struct SettingsView: View {
                                             ),
                                             width: _settingsGehaltsPickerWidth
                                         )
-                                        Text(t("Genau dieser Tag", "Exact day"))
+                                        // Auf der Vorgabe gilt der Tag aus den Umsätzen (`effectiveSalaryDay`).
+                                        Text(currentSlotSettings.effectiveSalaryDay == currentSlotSettings.salaryDay
+                                             ? t("Genau dieser Tag", "Exact day")
+                                             : t("Erkannt und genutzt: der \(currentSlotSettings.effectiveSalaryDay).",
+                                                 "Detected and used: day \(currentSlotSettings.effectiveSalaryDay)"))
                                             .font(ThemeFonts.body(size: 11)).foregroundColor(.secondary)
                                     }
                                 }
@@ -1786,8 +1790,8 @@ struct SettingsView: View {
 
                             SettingsRow(
                                 title: t("Persönlicher Puffer", "Personal buffer"),
-                                subtitle: t("So viel möchtest du auf dem Konto behalten. Fällt der Saldo durch eine Überweisung darunter, warnt dich simplesend.",
-                                            "How much you want to keep in this account. simplesend warns you if a transfer takes the balance below it.")
+                                subtitle: t("So viel möchtest du auf dem Konto behalten. „Reicht mein Geld?“ und der freie Betrag rechnen ohne ihn, und simplesend warnt dich, wenn eine Überweisung den Saldo darunter drückt.",
+                                            "How much you want to keep in this account. The forecast and the free amount leave it out, and simplesend warns you if a transfer takes the balance below it.")
                             ) {
                                 HStack(spacing: 6) {
                                     TextField("0", value: Binding(
@@ -2584,12 +2588,29 @@ struct SettingsView: View {
             SettingsToggleRow(
                 title: t("Attention Inbox anzeigen", "Show Attention Inbox"),
                 subtitle: t(
-                    "Glocken-Icon mit Hinweisen auf doppelte Buchungen, neue Lastschriften und vermisste Gehälter. Aus = kein Detector, kein Icon.",
-                    "Bell icon with hints about duplicate transactions, new direct debits and missing salary. Off = no detector, no icon."
+                    "Glocken-Icon mit Hinweisen, etwa auf neue Lastschriften, zurückgegangene Zahlungen und Geld, das fehlt. Aus = kein Detector, kein Icon.",
+                    "Bell icon with hints, for example about new direct debits, returned payments and missing money. Off = no detector, no icon."
                 ),
                 isOn: $attentionInboxEnabled
             )
-
+            if attentionInboxEnabled {
+                SettingsToggleRow(
+                    title: t("Wichtige Hinweise auch als Mitteilung", "Important hints as notifications too"),
+                    subtitle: t(
+                        "Höchstens eine am Tag, etwa wenn das Geld knapp wird, eine Zahlung zurückgeht oder ein Eingang fehlt. Nur, wenn du Mitteilungen von simplebanking erlaubt hast.",
+                        "At most one a day, for example when money gets tight, a payment is returned or income is missing. Only if you allowed notifications from simplebanking."
+                    ),
+                    isOn: $hinweisMitteilungen
+                )
+                SettingsToggleRow(
+                    title: t("Auch heikle Hinweise zeigen", "Show sensitive hints too"),
+                    subtitle: t(
+                        "Alles, was etwas über Gesundheit, Glauben, Partei oder Gewerkschaft verrät. Als Mitteilung kommt so etwas nie.",
+                        "Anything that reveals something about health, faith, party or union. These never appear as notifications."
+                    ),
+                    isOn: $heikleHinweise
+                )
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 SettingsSectionHeader(title: t("Dock", "Dock"), icon: "dock.rectangle")
@@ -3816,18 +3837,6 @@ struct SettingsView: View {
 
             // AI Assistant
             aiAssistantSettings
-
-            Divider()
-
-            // Change 3 — AI categorization toggle
-            SettingsToggleRow(
-                title: t("AI-Transaktions-Kategorisierung", "AI Transaction Categorization"),
-                subtitle: t(
-                    "Unkategorisierte Umsätze werden nach dem Abruf automatisch über den aktiven KI-Anbieter kategorisiert.",
-                    "Uncategorized transactions are automatically categorized via the active AI provider after fetching."
-                ),
-                isOn: $aiCategorizationEnabled
-            )
 
             Divider()
 

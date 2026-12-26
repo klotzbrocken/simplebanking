@@ -6,24 +6,30 @@ enum AttentionCardType {
     case subscriptionPriceIncrease
     case unusuallyHighExpense
     case newMerchant
-    case salaryMissing
+    case incomeMissing
     case newDirectDebit
     case possibleDuplicate
     case categorySpike
     case reminder
     case unknownMerchants
+    case returned
+    case refundExpected
+    case moneyTight
 
     var iconName: String {
         switch self {
         case .subscriptionPriceIncrease: return "arrow.up.circle.fill"
         case .unusuallyHighExpense:      return "exclamationmark.triangle.fill"
         case .newMerchant:               return "storefront.fill"
-        case .salaryMissing:             return "clock.badge.exclamationmark.fill"
+        case .incomeMissing:             return "clock.badge.exclamationmark.fill"
         case .newDirectDebit:            return "directcurrent"
         case .possibleDuplicate:         return "doc.on.doc.fill"
         case .categorySpike:             return "chart.line.uptrend.xyaxis"
         case .reminder:                  return "bell.fill"
         case .unknownMerchants:          return "questionmark.circle.fill"
+        case .returned:                  return "arrow.uturn.backward.circle.fill"
+        case .refundExpected:            return "shippingbox.fill"
+        case .moneyTight:                return "eurosign.circle.fill"
         }
     }
 
@@ -37,12 +43,15 @@ struct AttentionCard: Identifiable {
     let body: String
     let detail: String           // Betrag oder Datum als Anzeigetext
     let relatedTxId: String?     // fingerprint für "Ansehen"-Aktion
-    let snoozeKey: String        // stabiler Key für Snooze-Persistenz (nicht der Titel)
+    /// Stabiler Schlüssel für „Gelesen“ und „Nicht mehr zeigen“. Er trägt seinen Anlass (Buchung, Betrag oder Monat):
+    /// Wer einen Ausschlag im Juni stumm schaltet, soll vom nächsten im Dezember hören.
+    let snoozeKey: String
 
-    /// Die Händler, um die es geht. Zwei Aufgaben: Sie halten doppelte Meldungen
-    /// derselben Buchung auseinander (siehe `analyze`), und bei `unknownMerchants`
-    /// setzt „Ansehen" daraus den Filter der Umsatzliste.
+    /// Die Händler, um die es geht. Sie halten doppelte Meldungen derselben Buchung auseinander (siehe `analyze`).
     var merchants: [String] = []
+
+    /// Seit wann es das gibt. Nur damit darf die Karte auch als Mitteilung kommen (`Hinweismitteilung`), eine Vermutung nie.
+    var seit: Date? = nil
 }
 
 // MARK: - „Gelesen" mit Verfall
@@ -74,12 +83,13 @@ enum AttentionSnooze {
         return Set(gespeichert.filter { $0.value > grenze }.keys)
     }
 
-    /// Neue Schlüssel dazu, abgelaufene gleich mit aufgeräumt.
+    /// Neue Schlüssel dazu, abgelaufene gleich mit aufgeräumt. Mit `tage` für eine einzelne Karte so lange still.
     static func ergaenzt(_ gespeichert: [String: Double],
                          um schluessel: [String],
+                         tage: Int? = nil,
                          jetzt: Date = Date()) -> [String: Double] {
         var neu = gespeichert.filter { $0.value > jetzt.timeIntervalSinceReferenceDate }
-        let bis = verfall(ab: jetzt).timeIntervalSinceReferenceDate
+        let bis = (tage.map { jetzt.addingTimeInterval(Double($0) * 86400) } ?? verfall(ab: jetzt)).timeIntervalSinceReferenceDate
         for s in schluessel { neu[s] = bis }
         return neu
     }
@@ -92,14 +102,21 @@ enum AttentionInboxDetector {
     // MARK: Public Entry Point
 
     /// - recent:  Transaktionen der letzten ~60 Tage (vm.transactions)
-    /// - history: Transaktionen der letzten 130 Tage (aus DB). Nur das Gehalt schaut so weit, alles andere 90.
+    /// - history: Transaktionen der letzten 400 Tage (aus DB). Einkäufe und neue Händler schauen nur 90 zurück.
     /// - stumm:   Weggeklickte Hinweise. Sie fallen vor jedem Kürzen heraus, sonst belegten sie die Plätze der übrigen.
+    /// - knapp:   Konten, auf denen das Geld nicht reicht (`geldKnapp`).
     static func analyze(
         recent: [TransactionsResponse.Transaction],
-        history tief: [TransactionsResponse.Transaction],
-        stumm: Set<String> = []
+        history alles: [TransactionsResponse.Transaction],
+        stumm: Set<String> = [],
+        knapp: [AttentionCard] = [],
+        heikles: Bool = UserDefaults.standard.bool(forKey: heikelSchalter),
+        stand: (String) -> Date? = Reichweite.abgerufenBis
     ) -> [AttentionCard] {
-        var cards: [AttentionCard] = []
+        let heikel = heikles ? [] : heikle(alles), recent = heikles ? recent : recent.filter { !istHeikel($0) }
+        func zeigbar(_ tx: TransactionsResponse.Transaction) -> Bool { !heikel.contains(tx.anreicherungsSchluessel) }
+        let tief = alles.filter(zeigbar), gebucht = konten(alles), zeigbare = gebucht.mapValues { $0.filter { zeigbar($0.tx) } }
+        var cards = knapp
         func laut(_ hoechstens: Int, _ karten: [AttentionCard]) -> [AttentionCard] {
             Array(karten.filter { !stumm.contains($0.snoozeKey) }.prefix(hoechstens))
         }
@@ -107,7 +124,6 @@ enum AttentionInboxDetector {
         // Nur Ausgaben (negative Beträge) aus den letzten 14 Tagen als "aktuell"
         let cutoff14  = Calendar.current.date(byAdding: .day, value: -14, to: Date()) ?? Date()
         let cutoff7   = Calendar.current.date(byAdding: .day, value: -7,  to: Date()) ?? Date()
-        let cutoff30  = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
 
         let cutoff90  = Calendar.current.date(byAdding: .day, value: -89, to: Calendar.current.startOfDay(for: Date())) ?? Date()
 
@@ -121,23 +137,23 @@ enum AttentionInboxDetector {
             history.filter { txDate($0) < cutoff14 }.map { canonicalMerchant($0) }
         )
 
-        cards += detectSalaryMissing(history: tief)
-        cards += detectDuplicates(recent: recentExpenses7)
-        cards += laut(2, detectSubscriptionIncrease(history: history))
+        cards += aufgaben(gebucht, heikel: heikel, vertraege: SubscriptionDetector.detect(in: tief, jetzt: Date()),
+                          erwartet: Erstattungswunsch.alle, stand: stand, now: Date())
+        cards += detectDuplicates(zeigbare, ab: Calendar.current.startOfDay(for: cutoff14))
         cards += laut(2, detectUnusualExpense(recent: recentExpenses7, history: historyExpenses))
         // Eine Buchung, zwei Karten: Telekom stand am 19.11.2026 im laufenden Programm
         // als „Neue Lastschrift" **und** als „Erster Einkauf" nebeneinander, gleicher
         // Betrag, gleicher Tag. Bei fünf Plätzen kostet das einen anderen Hinweis. Die
         // Lastschrift ist die stärkere Aussage, sie deutet auf etwas Wiederkehrendes. Das gilt
         // auch für eine weggeklickte: Sie soll nicht als „Erster Einkauf" zurückkommen.
-        let lastschriften = detectNewDirectDebit(recent: recentExpenses14, history: historyExpenses)
+        let lastschriften = detectNewDirectDebit(zeigbare, ab: Calendar.current.startOfDay(for: cutoff14))
         let gezeigt = laut(2, lastschriften)
         cards += gezeigt
         cards += laut(2, detectNewMerchant(
             recent: recentExpenses14, knownMerchants: knownMerchants,
             bereitsGemeldet: Set((gezeigt + lastschriften.filter { stumm.contains($0.snoozeKey) }).flatMap(\.merchants))))
-        cards += laut(1, detectCategorySpike(recent: recent.filter { txDate($0) >= cutoff30 && txAmount($0) < 0 }, history: historyExpenses))
-        cards += detectUnknownMerchants(history: historyExpenses)
+        cards += laut(1, detectCategorySpike(tief))
+        cards += detectUnknownMerchants(alles)
 
         // Priorisieren + auf 5 begrenzen
         return laut(5, cards.sorted { $0.priority < $1.priority })
@@ -145,161 +161,195 @@ enum AttentionInboxDetector {
 
     // MARK: - Detection Algorithms
 
-    /// D: Gehalt fehlt
-    ///
-    /// Nur wenn es zuletzt dreimal im Monatsabstand kam, und erst drei Banktage nach dem Termin. Bis 2.5.2 galt der
-    /// eingestellte Gehaltstag: Wer kein Gehalt bekommt, sah den Hinweis jeden Monat, und wer eins bekommt, fast nie,
-    /// weil das alte noch in der Liste stand.
-    /// shortcut: Zwei Gehälter im Halbmonatsabstand oder ein sehr spätes ergeben kein Muster, dann schweigt der Hinweis.
-    /// Erst nötig, wenn die App Gehälter je Arbeitgeber trennt.
-    internal static func detectSalaryMissing(history: [TransactionsResponse.Transaction], now: Date = Date()) -> [AttentionCard] {
-        let kalender = Calendar.current, heute = kalender.startOfDay(for: now)
-        let eingaenge = history.filter {
-            !$0.istVorgemerkt && txAmount($0) > 0
-                && AppDelegate.isSalaryCredit(purposeCode: $0.purposeCode,
-                                              remittance: ($0.remittanceInformation ?? []).joined(separator: " "),
-                                              additional: $0.additionalInformation)
-        }.compactMap(txDateOpt).map { kalender.startOfDay(for: $0) }.filter { $0 <= heute }.sorted()
-        // Eine Nachzahlung kurz danach gehört zum selben Gehalt.
-        let gehaelter = eingaenge.reduce(into: [Date]()) { r, d in
-            if r.last.map({ kalender.tage(von: $0, bis: d) >= 15 }) ?? true { r.append(d) }
-        }.suffix(3)
-        guard gehaelter.count == 3, let letztes = gehaelter.last,
-              zip(gehaelter, gehaelter.dropFirst()).allSatisfy({ (25...36).contains(kalender.tage(von: $0, bis: $1)) }),
-              kalender.tage(von: letztes, bis: heute) <= 62 else { return [] }
-        let erwartet = kalender.folgetermin(kalender.stichtag(Array(gehaelter)), monate: 1, nach: letztes)
-        let grenze = (0..<3).reduce(erwartet) { t, _ in AvailableBalance.banktag(nach: t) }
-        guard heute > grenze else { return [] }
-
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "de_DE")
-        fmt.dateFormat = "d. MMMM"
-
-        return [AttentionCard(
-            type: .salaryMissing,
-            priority: 1,
-            title: "Gehaltseingang noch nicht erkannt",
-            body: "Kein Gehaltseingang gefunden – erwartet um den \(fmt.string(from: erwartet)).",
-            detail: "Heute ist der \(kalender.component(.day, from: heute)).",
-            relatedTxId: nil,
-            snoozeKey: "salary-missing"
-        )]
+    /// Was zu tun ist, je Konto. Nur davon darf etwas auch als Mitteilung kommen (`Hinweismitteilung`).
+    /// - stand: bis zu welchem Tag die Umsätze reichen. Ohne ihn fehlt vielleicht nur ein Abruf.
+    static func aufgaben(
+        _ history: [TransactionsResponse.Transaction], vertraege: [SubscriptionCandidate], erwartet: [String: Double], heikles: Bool = false,
+        stand: (String) -> Date?, now: Date = Date()
+    ) -> [AttentionCard] {
+        aufgaben(konten(history), heikel: heikles ? [] : heikle(history),
+                 vertraege: heikles ? vertraege : vertraege.filter { $0.matchedTransactions.first.map(istHeikel) != true },
+                 erwartet: erwartet, stand: stand, now: now)
     }
 
-    /// F: Doppelte Abbuchung
-    private static func detectDuplicates(
-        recent: [TransactionsResponse.Transaction]
+    private static func aufgaben(
+        _ gebucht: [String: [Gebucht]], heikel: Set<String>, vertraege: [SubscriptionCandidate], erwartet: [String: Double],
+        stand: (String) -> Date?, now: Date
     ) -> [AttentionCard] {
-        var seen: [String: [TransactionsResponse.Transaction]] = [:]
-        for tx in recent {
-            let key = "\(canonicalMerchant(tx))|\(String(format: "%.2f", abs(txAmount(tx))))"
-            seen[key, default: []].append(tx)
-        }
-        var cards: [AttentionCard] = []
-        for (_, group) in seen.sorted(by: { $0.key < $1.key }) where group.count >= 2 {
-            let tx     = group[0]
-            let name   = canonicalMerchant(tx)
-            let amount = abs(txAmount(tx))
-            // Bekannte monatliche Abos (spotify, netflix etc.) mit 2 Vorkommen in 7 Tagen ausschließen
-            // Wenn Merchant ein Known-Service ist und Betrag < 30€ → kein Alert
-            let isKnownSub = FixedCostsAnalyzer.categoryForMerchant(name) != .other && amount < 30
-            guard !isKnownSub else { continue }
-            cards.append(AttentionCard(
-                type: .possibleDuplicate,
+        gebucht.flatMap { slot, alle -> [AttentionCard] in
+            let b = alle.filter { !heikel.contains($0.tx.anreicherungsSchluessel) }
+            return detectReturned(b, slot: slot, now: now)
+                + (stand(slot).map { detectIncomeMissing(b, slot: slot, stand: min($0, now), now: now) } ?? [])
+                + (erwartet.isEmpty ? [] : detectRefundDue(alle, erwartet: erwartet, now: now))
+        } + detectSubscriptionIncrease(vertraege, now: now)
+    }
+
+    typealias Gebucht = (tx: TransactionsResponse.Transaction, b: Reichweite.Buchung)
+
+    /// Je Konto: gebucht und ohne eigene Überträge.
+    private static func konten(_ history: [TransactionsResponse.Transaction]) -> [String: [Gebucht]] {
+        Dictionary(grouping: history) { $0.slotId ?? TransactionsDatabase.activeSlotId }
+            .mapValues { $0.compactMap { tx in Reichweite.Buchung(tx).flatMap { $0.eigen ? nil : (tx, $0) } } }
+    }
+
+    /// Gesundheit, Glaube, Partei oder Gewerkschaft: Hinweise dazu gibt es nur auf Wunsch und nie als Mitteilung.
+    static let heikelSchalter = "heikleHinweise"
+    static func istHeikel(_ tx: TransactionsResponse.Transaction) -> Bool {
+        TransactionCategorizer.category(for: tx) == .gesundheit || Hinweisregeln.heikel(tx.regelbuchung)
+    }
+    private static func heikle(_ txs: [TransactionsResponse.Transaction]) -> Set<String> { Set(txs.filter(istHeikel).map(\.anreicherungsSchluessel)) }
+
+    /// Eine Lastschrift ging zurück und ist wohl noch offen (`Hinweisregeln.zurueckgegangen`), in den letzten 60 Tagen.
+    private static func detectReturned(_ k: [Gebucht], slot: String, now: Date) -> [AttentionCard] {
+        let regeln = k.map(\.b.regel)
+        return Hinweisregeln.zurueckgegangen(regeln, ab: now.addingTimeInterval(-60 * 86400), .current).map { fund in
+            let (tx, b) = k[fund.eingang], name = regeln[fund.zahlung ?? fund.eingang].name ?? "", betrag = formatAmount(Double(b.regel.cent) / 100)
+            return AttentionCard(
+                type: .returned,
                 priority: 1,
-                title: "Möglicherweise doppelt: \(name)",
-                body: "Zwei Abbuchungen mit gleichem Betrag innerhalb von 7 Tagen.",
-                detail: formatAmount(amount) + " × \(group.count)",
+                title: L10n.t("Zahlung zurückgegangen: \(name)", "Payment returned: \(name)"),
+                body: (fund.zahlung == nil
+                       ? L10n.t("Eine Abbuchung ging zurück und ist wohl noch offen.", "A debit was returned and is probably still unpaid.")
+                       : L10n.t("Die Abbuchung von \(name) ging zurück und ist wohl noch offen.", "The debit from \(name) was returned and is probably still unpaid."))
+                    + (fund.entgelt == 0 ? "" : " " + L10n.t("Deine Bank nahm dafür \(formatAmount(Double(fund.entgelt) / 100)).",
+                                                            "Your bank charged \(formatAmount(Double(fund.entgelt) / 100)) for it.")),
+                detail: "\(betrag) · \(BalanceSubMetricsLabel.kurzdatum(b.datum))",
                 relatedTxId: TransactionRecord.fingerprint(for: tx),
-                snoozeKey: "duplicate:\(name):\(String(format: "%.2f", amount))"
-            ))
+                snoozeKey: "returned:\(slot):\(TransactionRecord.fingerprint(for: tx))",
+                merchants: [name],
+                seit: b.datum
+            )
         }
-        return cards
+    }
+
+    /// Geld, das sonst jeden Monat kam, blieb aus (`Hinweisregeln.ausgeblieben`). Bis 2.5.2 gab es das nur fürs Gehalt.
+    private static func detectIncomeMissing(_ k: [Gebucht], slot: String, stand: Date, now: Date) -> [AttentionCard] {
+        let ein = k.filter { $0.b.regel.cent > 0 }, eingaenge = ein.map(\.b.eingang)
+        return Hinweisregeln.ausgeblieben(eingaenge, stand: stand, .current).map { r in
+            let letzte = eingaenge[r.letzte], sonst = Calendar.current.component(.day, from: r.termin), heute = Calendar.current.component(.day, from: now)
+            return AttentionCard(
+                type: .incomeMissing,
+                priority: 1,
+                title: letzte.gehalt ? L10n.t("Gehalt noch nicht da", "Salary not here yet")
+                    : L10n.t("Eingang fehlt: \(letzte.name)", "Missing payment: \(letzte.name)"),
+                body: L10n.t("Die Zahlung von \(letzte.name) kam sonst um den \(sonst). Heute ist der \(heute).",
+                             "The payment from \(letzte.name) usually came around day \(sonst). Today is day \(heute)."),
+                detail: L10n.t("Zuletzt \(formatAmount(Double(letzte.cent) / 100)) am \(BalanceSubMetricsLabel.kurzdatum(letzte.datum))",
+                               "Last \(formatAmount(Double(letzte.cent) / 100)) on \(BalanceSubMetricsLabel.kurzdatum(letzte.datum))"),
+                relatedTxId: TransactionRecord.fingerprint(for: ein[r.letzte].tx),
+                snoozeKey: "income-missing:\(slot):\(letzte.name):\(AbosForecast.dayKey(r.termin).prefix(7))",
+                merchants: [letzte.name],
+                seit: r.termin
+            )
+        }
+    }
+
+    /// Vorgemerkt mit „Erstattung erwartet“, und nach zwei Wochen kam noch nichts.
+    private static func detectRefundDue(_ k: [Gebucht], erwartet: [String: Double], now: Date) -> [AttentionCard] {
+        k.compactMap { tx, b in
+            guard let vorgemerkt = erwartet[Erstattungswunsch.schluessel(tx)], now >= Erstattungswunsch.erinnern(vorgemerkt),
+                  Hinweisregeln.gutschrift(zu: b.regel, vorgemerkt: Date(timeIntervalSinceReferenceDate: vorgemerkt), in: k.map(\.b.regel)) == nil
+            else { return nil }
+            let name = b.regel.name ?? ""
+            return AttentionCard(
+                type: .refundExpected,
+                priority: 2,
+                title: L10n.t("Erstattung erwartet: \(name)", "Refund expected: \(name)"),
+                body: L10n.t("Noch keine Gutschrift von \(name). Händler haben 14 Tage, dürfen aber auf die Ware warten.",
+                             "No refund from \(name) yet. Shops have 14 days but may wait for the goods."),
+                detail: "\(formatAmount(Double(-b.regel.cent) / 100)) · \(BalanceSubMetricsLabel.kurzdatum(b.datum))",
+                relatedTxId: TransactionRecord.fingerprint(for: tx),
+                snoozeKey: "refund:\(Erstattungswunsch.schluessel(tx))",
+                merchants: [name],
+                // Wer Heikles selbst vormerkt, bekommt den Hinweis, aber nicht auf den Sperrbildschirm.
+                seit: istHeikel(tx) ? nil : Erstattungswunsch.erinnern(vorgemerkt)
+            )
+        }
+    }
+
+    /// Solange das Urteil so lautet. Gemeldet wird nur der Wechsel dahin, und nur mit zwei Tagen Vorlauf.
+    static func geldKnapp(_ lage: Reichweite.Lage, slot: String, konto: String?, seit: Double?) -> AttentionCard? {
+        guard let v = lage.vorschau, v.urteil == .reichtNicht,
+              let engster = Calendar.current.date(byAdding: .day, value: v.engster, to: lage.heute) else { return nil }
+        let wechsel = seit.flatMap { $0 > 1 ? Date(timeIntervalSinceReferenceDate: $0) : nil }
+        func euro(_ ganze: Int) -> String { formatAmount(Double(ganze)).replacingOccurrences(of: ",00", with: "") }
+        let (von, bis) = (euro(v.gerundet.von), euro(v.gerundet.bis))
+        return AttentionCard(
+            type: .moneyTight,
+            priority: 1,
+            title: L10n.t("Geld wird knapp", "Money is getting tight") + (konto.map { ": \($0)" } ?? ""),
+            body: v.engster > 0
+                ? L10n.t("Ohne neues Geld reicht es voraussichtlich nicht, am engsten wird der \(BalanceSubMetricsLabel.kurzdatum(engster))",
+                         "Without new money it probably won't be enough. The tightest day is \(BalanceSubMetricsLabel.kurzdatum(engster)).")
+                : L10n.t("Ohne neues Geld reicht es voraussichtlich nicht.", "Without new money it probably won't be enough."),
+            detail: von == bis ? L10n.t("Üblich gehen etwa \(bis) weg", "Usually about \(bis) goes out") : L10n.t("Üblich gehen \(von) bis \(bis) weg", "Usually \(von) to \(bis) goes out"),
+            relatedTxId: nil,
+            // Schwankt das Urteil, bleibt es bis zum Gehalt bei einem Hinweis.
+            snoozeKey: "tight:\(slot):\(AbosForecast.dayKey(lage.termin ?? wechsel ?? lage.heute).prefix(7))",
+            seit: v.engster >= 2 ? wechsel : nil
+        )
+    }
+
+    /// F: Doppelt abgebucht (`Hinweisregeln.doppelt`), in den letzten 14 Tagen.
+    private static func detectDuplicates(_ gebucht: [String: [Gebucht]], ab: Date) -> [AttentionCard] {
+        // Je Konto: Derselbe Kauf auf zwei Konten ist nicht doppelt.
+        gebucht.values.flatMap { buchungen -> [AttentionCard] in
+            Hinweisregeln.doppelt(buchungen.map(\.b.regel), .current).compactMap { fund in
+                let tx = buchungen[fund[0]].tx, b = buchungen[fund[0]].b.regel
+                guard let datum = b.datum, datum >= ab else { return nil }
+                let name = b.name ?? "", betrag = formatAmount(Double(-b.cent) / 100)
+                return AttentionCard(
+                    type: .possibleDuplicate,
+                    priority: 1,
+                    title: "Möglicherweise doppelt: \(name)",
+                    body: "\(fund.count == 2 ? "Zwei" : "\(fund.count)") Abbuchungen am selben Tag mit gleichem Betrag und Text. Bisher kam nichts zurück.",
+                    detail: betrag + " × \(fund.count)",
+                    relatedTxId: TransactionRecord.fingerprint(for: tx),
+                    snoozeKey: "duplicate:\(name):\(-b.cent):\(tx.bookingDate ?? "")"
+                )
+            }
+        }
     }
 
     /// A: Abo oder Vertrag ist teurer geworden.
     ///
-    /// Gemeldet wird ein **Wechsel des Preisniveaus**, über das SEPA-Mandat belegt
-    /// (`SubscriptionDetector.preisaenderung`). Bis 2.3.0 verglich diese Stelle die
-    /// jüngste Buchung mit dem **Mittelwert** der Gruppe, und das hatte zwei Fehler, die
-    /// im Alltag auffallen: Eine einmalige Nachzahlung löste die Karte aus, obwohl sich
-    /// kein Preis geändert hatte. Und nach einer echten Erhöhung feuerte sie
-    /// **monatelang weiter**, weil der Mittelwert langsam nachzieht und damit jede
-    /// Folgebuchung über ihm liegt.
-    ///
-    /// Kein Zeitfenster nötig: `preisaenderung` verlangt zwei Buchungen auf dem neuen
-    /// Niveau und mindestens eine davor. In einer 90 Tage tiefen Historie liegt die
-    /// Stufe damit zwangsläufig innerhalb dieser 90 Tage.
-    internal static func detectSubscriptionIncrease(
-        history: [TransactionsResponse.Transaction]
-    ) -> [AttentionCard] {
-        var cards: [AttentionCard] = []
-        for kandidat in SubscriptionDetector.detect(in: history) {
-            guard let stufe = kandidat.preisaenderung, stufe.istErhoehung else { continue }
-            let prozent = Int((stufe.anteil * 100).rounded())
-            cards.append(AttentionCard(
+    /// Gemeldet wird ein **neuer Preis**, über das SEPA-Mandat belegt (`Hinweisregeln.preis`), einmal: nach der zweiten
+    /// Abbuchung, bis zur dritten. Eine einzelne höhere ist oft eine Nachzahlung und steht nur in „Abos & Verträge".
+    internal static func detectSubscriptionIncrease(_ vertraege: [SubscriptionCandidate], now: Date = Date()) -> [AttentionCard] {
+        let zuordnung = RecurringAssignments.current(), ab = now.addingTimeInterval(-31 * 86400)
+        return vertraege.compactMap { kandidat in
+            guard let p = kandidat.preis, p.teurer, p.bestaetigt, kandidat.lastDate >= ab, !zuordnung.isExcluded(kandidat.id),
+                  kandidat.matchedTransactions.prefix(while: { Glatt.cents(abs($0.parsedAmount)) == p.neu }).count == 2 else { return nil }
+            let (alt, neu) = (formatAmount(Double(p.alt) / 100), formatAmount(Double(p.neu) / 100))
+            return AttentionCard(
                 type: .subscriptionPriceIncrease,
                 priority: 2,
                 title: "\(kandidat.displayName) ist teurer geworden",
-                body: "Seit \(monthName(stufe.seit)) werden \(formatAmount(stufe.neu)) abgebucht, vorher \(formatAmount(stufe.alt)). Das sind \(prozent) % mehr.",
-                detail: "\(formatAmount(stufe.alt)) → \(formatAmount(stufe.neu))",
+                body: "Seit \(monthName(p.seit)) werden \(neu) abgebucht, vorher \(alt). Das sind \(formatAmount(Double(p.imJahr) / 100)) mehr im Jahr.",
+                detail: "\(alt) → \(neu)",
                 relatedTxId: kandidat.matchedTransactions.first.map { TransactionRecord.fingerprint(for: $0) },
                 // Der Betrag gehört in den Schlüssel: Wer eine Stufe wegklickt, soll bei
                 // der naechsten Erhöhung wieder einen Hinweis bekommen.
-                snoozeKey: "sub-increase:\(kandidat.id):\(Int((stufe.neu * 100).rounded()))"
-            ))
+                snoozeKey: "sub-increase:\(kandidat.id):\(p.neu)",
+                seit: kandidat.lastDate
+            )
         }
-        return cards
     }
 
-    /// H: Die wenigen Händler, die das Unbekannte erklären.
-    ///
-    /// Das nicht zugeordnete Geld steckt meist bei wenigen Händlern. Der Hinweis ist
-    /// deshalb keine Statistik, sondern eine Aufforderung mit kurzem Weg: wenige Regeln
-    /// statt einer langen Liste.
-    ///
-    /// Drei Schranken, damit der Satz stimmt, wenn er erscheint: unter 100 EUR lohnt die
-    /// Mühe nicht, unter acht Händlern ordnet man ohnehin alle zu, und tragen die
-    /// fünf Größten nicht mindestens die Hälfte, ist das Geld zu breit verteilt und das
-    /// Versprechen „zuordnen und fertig" wäre falsch.
-    internal static func detectUnknownMerchants(
-        history: [TransactionsResponse.Transaction]
-    ) -> [AttentionCard] {
-        var sums: [String: Double] = [:]
-        var newest: [String: TransactionsResponse.Transaction] = [:]
-        for tx in history where txAmount(tx) < 0 {
-            guard TransactionCategorizer.category(for: tx) == .sonstiges else { continue }
-            let name = canonicalMerchant(tx)
-            guard !name.isEmpty, name != "Unbekannt", name != "Bargeldabhebung" else { continue }
-            sums[name, default: 0] += abs(txAmount(tx))
-            if txDate(tx) >= newest[name].map(txDate) ?? .distantPast { newest[name] = tx }
-        }
-
-        let total = sums.values.reduce(0, +)
-        guard total >= 100, sums.count >= 8 else { return [] }
-
-        let ranked = sums.sorted { $0.value > $1.value }
-        var covered = 0.0
-        var leading: [String] = []
-        for (name, sum) in ranked.prefix(5) {
-            leading.append(name)
-            covered += sum
-            if covered >= total * 0.8 { break }
-        }
-        guard covered >= total * 0.5, let top = leading.first else { return [] }
-
-        let share = Int((covered / total * 100).rounded())
+    /// H: Händler, bei denen die App nicht sicher ist. Der Hinweis nennt keine Namen, er führt zu den Fragen (`Fragerundenblatt`).
+    internal static func detectUnknownMerchants(_ history: [TransactionsResponse.Transaction]) -> [AttentionCard] {
+        let fragen = TransactionCategorizer.offeneHaendler(history), anzahl = fragen.reduce(0) { $0 + $1.anzahl }
+        guard !fragen.isEmpty else { return [] }
         return [AttentionCard(
             type: .unknownMerchants,
             priority: 3,
-            title: leading.count == 1
-                ? "Ein Händler erklärt deine unbekannten Ausgaben"
-                : "\(leading.count) Händler erklären deine unbekannten Ausgaben",
-            body: "\(share) % von \(formatAmount(total)) ohne Kategorie gehen an \(leading.joined(separator: ", ")). Eine Regel je Händler ordnet sie dauerhaft zu.",
-            detail: formatAmount(covered) + " von \(formatAmount(total))",
-            relatedTxId: newest[top].map { TransactionRecord.fingerprint(for: $0) },
-            snoozeKey: "unknown-merchants:\(leading.joined(separator: "|"))",
-            merchants: leading
+            title: L10n.t("\(fragen.count) Händler ohne sichere Kategorie", "\(fragen.count) merchants without a sure category"),
+            body: L10n.t("Bei \(anzahl) Buchungen rät die App. Eine Antwort je Händler ordnet sie ein, auch die künftigen.",
+                         "The app is guessing at \(anzahl) bookings. One answer per merchant sorts them, including future ones."),
+            detail: L10n.t("Dauert etwa eine Minute", "Takes about a minute"),
+            relatedTxId: nil,
+            // Ohne Anlass im Schlüssel: Wer das nicht will, soll es nicht bei jedem neuen Händler wieder lesen.
+            snoozeKey: "unknown-merchants"
         )]
     }
 
@@ -333,48 +383,35 @@ enum AttentionInboxDetector {
                 body: "Diese Abbuchung ist deutlich höher als dein üblicher Betrag dort.",
                 detail: formatAmount(amount) + " (normal ~\(formatAmount(median)))",
                 relatedTxId: TransactionRecord.fingerprint(for: tx),
-                snoozeKey: "unusual-expense:\(name)"
+                snoozeKey: "unusual-expense:\(name):\(tx.bookingDate ?? "")"
             ))
         }
         return cards
     }
 
-    /// E: Neue SEPA-Lastschrift
-    private static func detectNewDirectDebit(
-        recent: [TransactionsResponse.Transaction],
-        history: [TransactionsResponse.Transaction]
-    ) -> [AttentionCard] {
-        let isDebit: (TransactionsResponse.Transaction) -> Bool = { tx in
-            let addInfo = (tx.additionalInformation ?? "").uppercased()
-            let purpose = (tx.remittanceInformation ?? []).joined().uppercased()
-            return addInfo.contains("LASTSCHRIFT") || addInfo.contains("SEPA") ||
-                   purpose.contains("LASTSCHRIFT") || tx.purposeCode == "DBIT"
+    /// E: Neue Lastschrift (`Hinweisregeln.neueAbbucher`), in den letzten 14 Tagen. Verglichen wird mit allem, was `gebucht` hat.
+    private static func detectNewDirectDebit(_ gebucht: [String: [Gebucht]], ab: Date) -> [AttentionCard] {
+        gebucht.flatMap { slot, k -> [AttentionCard] in
+            let regeln = k.map(\.b.regel)
+            guard let beginn = regeln.compactMap(\.datum).min() else { return [] }
+            return Hinweisregeln.neueAbbucher(regeln, ab: ab, beginn: beginn, .current).map { i in
+                let (tx, b) = k[i], name = b.regel.name ?? ""
+                // § 675x Abs. 2 und 4 BGB, gelesen am 26.12.2026. Firmen haben das mit ihrer Bank meist ausgeschlossen.
+                let frist = Zahlungsart(b.regel) == .lastschrift ? Calendar.current.date(byAdding: .day, value: Rueckholfrist.tage, to: b.datum) : nil
+                return AttentionCard(
+                    type: .newDirectDebit,
+                    priority: 2,
+                    title: L10n.t("Neue Lastschrift: \(name)", "New direct debit: \(name)"),
+                    body: L10n.t("In deinen Umsätzen hat \(name) bisher nie abgebucht.", "\(name) has never debited in your transactions before.")
+                        + (frist.map { " " + L10n.t("Zurückgeben kannst du sie 8 Wochen ohne Gründe, rechnerisch bis \(BalanceSubMetricsLabel.kurzdatum($0))",
+                                                    "You can return it for 8 weeks without giving reasons, by calculation until \(BalanceSubMetricsLabel.kurzdatum($0)).") } ?? ""),
+                    detail: "\(formatAmount(Double(-b.regel.cent) / 100)) · \(BalanceSubMetricsLabel.kurzdatum(b.datum))",
+                    relatedTxId: TransactionRecord.fingerprint(for: tx),
+                    snoozeKey: "new-debit:\(slot):\(TransactionRecord.fingerprint(for: tx))",
+                    merchants: [name]
+                )
+            }
         }
-
-        // Bekannte Lastschrift-IBANs: nur aus History vor dem 14-Tage-Fenster (recent ⊆ history)
-        let debitCutoff14 = Calendar.current.date(byAdding: .day, value: -14, to: Date()) ?? Date()
-        let knownIBANs = Set(
-            history.filter { txDate($0) < debitCutoff14 }.compactMap { $0.creditor?.iban }.filter { !$0.isEmpty }
-        )
-
-        var cards: [AttentionCard] = []
-        for tx in recent where isDebit(tx) {
-            let iban   = tx.creditor?.iban ?? ""
-            guard !iban.isEmpty, !knownIBANs.contains(iban) else { continue }
-            let name   = canonicalMerchant(tx)
-            let amount = abs(txAmount(tx))
-            cards.append(AttentionCard(
-                type: .newDirectDebit,
-                priority: 2,
-                title: "Neue Lastschrift: \(name)",
-                body: "Diese IBAN hat bisher noch keine Lastschrift eingezogen.",
-                detail: formatAmount(amount) + " · \(tx.bookingDate ?? "")",
-                relatedTxId: TransactionRecord.fingerprint(for: tx),
-                snoozeKey: "new-debit:\(iban)",
-                merchants: [name]
-            ))
-        }
-        return cards
     }
 
     /// C: Neuer Händler
@@ -406,62 +443,31 @@ enum AttentionInboxDetector {
         return cards
     }
 
-    /// G: Kategorie-Spike (aktueller Monat vs. Vormonatsdurchschnitt)
-    private static func detectCategorySpike(
-        recent: [TransactionsResponse.Transaction],
-        history: [TransactionsResponse.Transaction]
-    ) -> [AttentionCard] {
-        let cal = Calendar.current
-        let now = Date()
-        let currentMonth = cal.dateComponents([.year, .month], from: now)
-
-        // Aktuelle Monatssummen je effektiver Kategorie
-        let thisMonthTxs = recent.filter {
-            guard let d = txDateOpt($0) else { return false }
-            return cal.dateComponents([.year, .month], from: d) == currentMonth
+    /// G: Eine Kategorie liegt im laufenden Monat schon deutlich über einem üblichen ganzen (`Hinweisregeln.ueblich`).
+    internal static func detectCategorySpike(_ history: [TransactionsResponse.Transaction], now: Date = Date()) -> [AttentionCard] {
+        let kalender = Calendar.current
+        // Kommt ein Konto später dazu, sähe jeder Monat danach teurer aus.
+        let konten = Dictionary(grouping: history, by: \.slotId).values.map { $0.compactMap(Reichweite.Buchung.init) }
+        guard let beginn = konten.compactMap({ $0.map(\.datum).min() }).max() else { return [] }
+        let monate = [0] + (1...12).map(-).prefix { kalender.termin(1, monate: $0, nach: now) >= beginn }
+        var summen: [TransactionCategory: [Int]] = [:]
+        for b in konten.flatMap(Reichweite.ausgaben) where ![.umbuchung, .sparen, .einkommen, .gehalt].contains(b.kategorie) && b.datum <= now {
+            guard let i = monate.firstIndex(where: { b.datum >= kalender.termin(1, monate: $0, nach: now) }) else { continue }
+            summen[b.kategorie, default: Array(repeating: 0, count: monate.count)][i] -= b.regel.cent
         }
-
-        var currentTotals: [String: Double] = [:]
-        for tx in thisMonthTxs {
-            let cat = effectiveCategory(tx)
-            currentTotals[cat, default: 0] += abs(txAmount(tx))
-        }
-
-        // Vergangene Monate: Durchschnitt je Kategorie
-        var monthlyTotals: [String: [Double]] = [:]
-        let pastTxs = history.filter {
-            guard let d = txDateOpt($0) else { return false }
-            return cal.dateComponents([.year, .month], from: d) != currentMonth
-        }
-        let byMonth = Dictionary(grouping: pastTxs, by: {
-            cal.dateComponents([.year, .month], from: txDate($0))
-        })
-        for (_, txs) in byMonth {
-            var monthSums: [String: Double] = [:]
-            for tx in txs { monthSums[effectiveCategory(tx), default: 0] += abs(txAmount(tx)) }
-            for (cat, sum) in monthSums { monthlyTotals[cat, default: []].append(sum) }
-        }
-
-        var cards: [(card: AttentionCard, ratio: Double)] = []
-        for (cat, currentTotal) in currentTotals where currentTotal > 20 {
-            guard let pastAmounts = monthlyTotals[cat], pastAmounts.count >= 2 else { continue }
-            let avg = pastAmounts.reduce(0, +) / Double(pastAmounts.count)
-            guard avg > 20, currentTotal > avg * 1.6 else { continue }
-            let ratio = currentTotal / avg
-            let factor = Int((ratio * 10).rounded()) // z.B. 17 → das 1,7-Fache
-            let card = AttentionCard(
+        return summen.compactMap { kategorie, je -> (mehr: Int, karte: AttentionCard)? in
+            guard let sonst = Hinweisregeln.ueblich(je[0], davor: Array(je.dropFirst())), sonst > 0 else { return nil }
+            let mehr = formatAmount(Double(je[0] - sonst) / 100)
+            return (je[0] - sonst, AttentionCard(
                 type: .categorySpike,
                 priority: 3,
-                title: "\(cat) diesen Monat deutlich höher",
-                body: "Du hast bisher \(formatAmount(currentTotal)) ausgegeben, etwa das \(factor / 10),\(factor % 10)-Fache des Üblichen.",
-                detail: "Ø \(formatAmount(avg)) / Monat",
+                title: "\(kategorie.displayName) diesen Monat deutlich höher",
+                body: "Du hast bisher \(formatAmount(Double(je[0]) / 100)) ausgegeben. Üblich sind \(formatAmount(Double(sonst) / 100)) im ganzen Monat.",
+                detail: "\(mehr) mehr",
                 relatedTxId: nil,
-                snoozeKey: "cat-spike:\(cat)"
-            )
-            cards.append((card, ratio))
-        }
-        // Stärkster Spike zuerst
-        return cards.sorted { $0.ratio > $1.ratio }.map(\.card)
+                snoozeKey: "cat-spike:\(kategorie.rawValue):\(AbosForecast.dayKey(now).prefix(7))"
+            ))
+        }.sorted { $0.mehr > $1.mehr }.map(\.karte)
     }
 
     // MARK: - Helpers
@@ -497,11 +503,6 @@ enum AttentionInboxDetector {
 
     static func canonicalMerchant(_ tx: TransactionsResponse.Transaction) -> String {
         MerchantResolver.resolve(transaction: tx).effectiveMerchant
-    }
-
-    private static func effectiveCategory(_ tx: TransactionsResponse.Transaction) -> String {
-        let cat = FixedCostsAnalyzer.categoryForMerchant(canonicalMerchant(tx))
-        return cat == .other ? "Sonstiges" : cat.rawValue
     }
 
     private static let monthFmt: DateFormatter = {

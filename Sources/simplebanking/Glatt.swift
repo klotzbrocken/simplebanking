@@ -193,9 +193,10 @@ enum Glatt {
         let verfuegbar = wirksam.map {
             AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen, enthalten: AvailableBalance.enthalten(buchungen, slotId: slot.id))
         }
-        let bisGehalt: Double? = { guard let w = wirksam, let n = nochOffen else { return nil }; return w - n }()
+        let cfg = BankSlotSettingsStore.load(slotId: slot.id)
+        let bisGehalt: Double? = { guard let w = wirksam, let n = nochOffen else { return nil }; return w - n - Double(cfg.pufferCent) / 100 }()
         return angebot(saldo: wirksam, schrittCents: s,
-                       sparIban: BankSlotSettingsStore.load(slotId: slot.id).savingsAccountIban,
+                       sparIban: cfg.savingsAccountIban,
                        verfuegbar: verfuegbar, bisGehalt: bisGehalt, unterwegs: u != nil)
     }
 
@@ -203,13 +204,13 @@ enum Glatt {
     @MainActor
     static func zahltag(slot: BankSlot?, saldo: Double?, buchungen: [TransactionsResponse.Transaction],
                         nochOffen: Double?, heute: Date = Date()) -> Zahltag? {
-        guard let slot, let s = schritt(slot: slot), unterwegs(slotId: slot.id) == nil,
-              let iban = BankSlotSettingsStore.load(slotId: slot.id).savingsAccountIban,
-              (try? TransferRequest.validateIban(iban)) != nil else { return nil }
+        guard let slot, let s = schritt(slot: slot), unterwegs(slotId: slot.id) == nil else { return nil }
+        let cfg = BankSlotSettingsStore.load(slotId: slot.id)
+        guard let iban = cfg.savingsAccountIban, (try? TransferRequest.validateIban(iban)) != nil else { return nil }
         let verfuegbar = saldo.map {
             AvailableBalance.compute(adjustedBooked: $0, pendingTx: buchungen, enthalten: AvailableBalance.enthalten(buchungen, slotId: slot.id))
         }
-        let bisGehalt: Double? = { guard let w = saldo, let n = nochOffen else { return nil }; return w - n }()
+        let bisGehalt: Double? = { guard let w = saldo, let n = nochOffen else { return nil }; return w - n - Double(cfg.pufferCent) / 100 }()
         return zahltag(saldo: saldo, schrittCents: s, verfuegbar: verfuegbar, bisGehalt: bisGehalt,
                        gehaltEingang: AppDelegate.mostRecentSalaryArrival(in: buchungen, today: heute),
                        schonGeglaettet: geglaettet(slotId: slot.id), heute: heute)

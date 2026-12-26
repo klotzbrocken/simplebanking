@@ -172,6 +172,8 @@ enum FakeData {
                     ? 1.0 + (nextDouble(&seed) * 2 - 1) * template.variance
                     : { let _ = nextDouble(&seed); return 1.0 }()
                 amount *= varianceFactor
+                // Abo teurer: die letzten beiden Abbuchungen. Erst die zweite belegt den neuen Preis.
+                if template.merchant.hasPrefix("Netflix"), let ab = cal.date(byAdding: .month, value: -2, to: today), recurringDate > ab { amount = 25.99 }
 
                 let isIncome = amount < 0
                 let txAmount = isIncome ? abs(amount) : -amount
@@ -226,7 +228,7 @@ enum FakeData {
                     debtor: sign > 0 ? TransactionsResponse.Party(name: merchant, iban: generateIBAN(&seed), bic: "COBADEFFXXX") : nil,
                     remittanceInformation: [rem],
                     additionalInformation: pick(["ÜBERWEISUNG", "KARTENZAHLUNG", "KARTENZAHLUNG"], seed: &seed),
-                    purposeCode: pick(["RINP", "OTHR", "CCRD"], seed: &seed)
+                    purposeCode: pick(["DCRD", "OTHR", "IDCP"], seed: &seed)
                 )
                 transactions.append(tx)
             }
@@ -234,7 +236,7 @@ enum FakeData {
 
         // Inject demo anomalies for Attention Inbox testing (only main account)
         if slotProfile == 0 {
-            transactions += demoAnomalyTransactions()
+            transactions += demoAnomalyTransactions(ab: startDate)
         }
 
         transactions.sort { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") }
@@ -244,10 +246,10 @@ enum FakeData {
     // MARK: - Demo Anomalies (Attention Inbox test data)
 
     /// Injects realistic anomalies so the Attention Inbox has something to show in demo mode.
-    /// - Abo teurer:          Netflix at €25.99 (was €19.99 all year)
     /// - Neuer Händler:       Decathlon, first time ever
-    /// - Doppelte Abbuchung:  Aral Tankstelle, identical €78.50 twice within 4 days
-    private static func demoAnomalyTransactions() -> [TransactionsResponse.Transaction] {
+    /// - Doppelte Abbuchung:  Aral Tankstelle, identical €78.50 twice on the same day
+    /// - Quartalsvertrag:     Haftpflicht, for “was im Jahr kommt”
+    private static func demoAnomalyTransactions(ab start: Date) -> [TransactionsResponse.Transaction] {
         let cal  = Calendar.current
         let now  = Date()
         func daysAgo(_ n: Int) -> String {
@@ -264,20 +266,17 @@ enum FakeData {
                 additionalInformation: addInfo,
                 purposeCode: "RINP"
             )
-            // Dieselbe Gläubiger-ID wie die regulären Abbuchungen, sonst stünde Netflix zweimal da.
             if addInfo.contains("LASTSCHRIFT") { tx.creditorId = demoGlaeubigerId(for: merchant) }
             return tx
         }
 
-        return [
-            // 1. Abo teurer: Netflix hat Preis erhöht (war €19.99, jetzt €25.99)
-            expenseTx(merchant: "Netflix International B.V.",
-                      iban: "DE89200400600000099901",
-                      remittance: "NETFLIX.COM",
-                      amount: 25.99,
-                      date: daysAgo(3)),
+        // Mitte Februar, Mai, August und November
+        let quartal = monthsInRange(from: start, to: now, calendar: cal).filter { cal.component(.month, from: $0) % 3 == 2 }
+            .compactMap { cal.date(byAdding: .day, value: 14, to: $0) }.filter { $0 >= start && $0 <= now }
+            .map { expenseTx(merchant: "Fliegenfranz Versicherung AG", iban: "DE89370400440000055501", remittance: "HAFTPFLICHTVERSICHERUNG", amount: 41.70, date: formatDate($0)) }
 
-            // 2. Neuer Händler: Decathlon — bisher nie aufgetaucht
+        return quartal + [
+            // Neuer Händler: Decathlon — bisher nie aufgetaucht
             expenseTx(merchant: "Decathlon GmbH",
                       iban: "DE89370400440000123456",
                       remittance: "Kartenzahlung DECATHLON",
@@ -285,12 +284,12 @@ enum FakeData {
                       date: daysAgo(2),
                       addInfo: "KARTENZAHLUNG"),
 
-            // 3. Doppelte Abbuchung: Aral, gleicher Betrag, 4 Tage auseinander
+            // Doppelte Abbuchung: Aral, gleicher Tag, Betrag und Text
             expenseTx(merchant: "Aral Tankstelle",
                       iban: "DE89500400600000044401",
                       remittance: "Kartenzahlung ARAL",
                       amount: 78.50,
-                      date: daysAgo(5),
+                      date: daysAgo(2),
                       addInfo: "KARTENZAHLUNG"),
             expenseTx(merchant: "Aral Tankstelle",
                       iban: "DE89500400600000044401",

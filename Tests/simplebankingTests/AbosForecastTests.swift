@@ -41,7 +41,7 @@ final class AbosForecastTests: XCTestCase {
 
     func test_nextPaymentDate_yearly() {
         let next = AbosForecast.nextPaymentDate(after: date("2026-06-02"), lastDate: "2025-10-17", frequency: .yearly)
-        XCTAssertEqual(next, date("2026-10-17"))
+        XCTAssertEqual(next, date("2026-10-19"), "der 17.10. ist ein Samstag")
     }
 
     /// Bis 2.5.1 blieb ein Vertrag vom 31. nach dem Februar für immer am 28.
@@ -53,13 +53,14 @@ final class AbosForecastTests: XCTestCase {
                                       frequency: .monthly, lastDate: "2027-01-31", category: .other, confidence: 1)
         let termine = AbosForecast.project(payments: [posten], from: AbosForecast.parseDate("2027-02-01")!,
                                            until: AbosForecast.parseDate("2027-05-31")!)
-        XCTAssertEqual(termine.map { AbosForecast.dayKey($0.date) }, ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"])
+        XCTAssertEqual(termine.map { AbosForecast.dayKey($0.date) }, ["2027-03-01", "2027-03-31", "2027-04-30", "2027-05-31"],
+                       "der 28.2. ist ein Sonntag")
     }
 
     func test_nextPaymentDate_woechentlichUndHalbjaehrlich() {
         XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .weekly).map(AbosForecast.dayKey), "2026-11-23")
         XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .biweekly).map(AbosForecast.dayKey), "2026-11-30")
-        XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .halfYearly).map(AbosForecast.dayKey), "2027-05-02")
+        XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .halfYearly).map(AbosForecast.dayKey), "2027-05-03", "der 2.5. ist ein Sonntag")
     }
 
     func test_nextPaymentDate_irregular_isNil() {
@@ -105,7 +106,7 @@ final class AbosForecastTests: XCTestCase {
         let a = payment("A", amount: -1, frequency: .monthly, lastDate: "2026-05-20")
         let b = payment("B", amount: -2, frequency: .monthly, lastDate: "2026-05-05")
         let charges = AbosForecast.project(payments: [a, b], from: date("2026-06-02"), until: date("2026-06-30"))
-        XCTAssertEqual(charges.map { AbosForecast.dayKey($0.date) }, ["2026-06-05", "2026-06-20"])
+        XCTAssertEqual(charges.map { AbosForecast.dayKey($0.date) }, ["2026-06-05", "2026-06-22"], "der 20.6. ist ein Samstag")
     }
 
     // MARK: - daysUntil

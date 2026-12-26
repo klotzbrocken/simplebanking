@@ -132,8 +132,47 @@ final class AvailableBalanceTests: XCTestCase {
         XCTAssertNil(AvailableBalance.luecke(slotId: konto))
     }
 
+    /// Nur ein verfügbarer Stand kann verschweigen, was in ihm steckt. Nennt die Bank auch den gebuchten, ist es geklärt.
+    func test_unklarerStand() {
+        let konto = "test-unklar", tx = [vormerkung(-10, am: "2026-12-23")], stand = datum("2026-12-22")
+        defer { ["saldoLuecke", "saldoart"].forEach { UserDefaults.standard.removeObject(forKey: "simplebanking.\($0).\(konto)") } }
+        func unklar(_ art: String, dispo: Bool?, gebucht: String? = nil, _ b: [TransactionsResponse.Transaction]) -> Bool {
+            func s(_ betrag: String, _ art: String) -> BalancesResponse.Balance { .init(amount: betrag, currency: "EUR", balanceType: art, creditLimitIncluded: dispo) }
+            AvailableBalance.merkeLuecke(BalancesResponse(ok: true, booked: s("470.00", art), gebucht: gebucht.map { s($0, "Booked") }, expected: nil, session: nil,
+                                                          connectionData: nil, error: nil, userMessage: nil, scaRequired: nil), slotId: konto)
+            return AvailableBalance.unklar(b, slotId: konto, stand: stand)
+        }
+        XCTAssertFalse(unklar("Booked", dispo: nil, tx))
+        XCTAssertTrue(unklar("Available", dispo: false, tx), "ist die Vormerkung schon abgezogen?")
+        XCTAssertFalse(unklar("Available", dispo: false, []))
+        XCTAssertTrue(unklar("Available", dispo: nil, []), "steckt ein Dispo drin?")
+        XCTAssertFalse(unklar("Available", dispo: nil, gebucht: "470.00", tx), "beide Stände sind gleich")
+        XCTAssertFalse(unklar("Available", dispo: nil, gebucht: "480.00", tx), "die Lücke ist genau die Vormerkung")
+    }
+
+    /// Mit einem Dispo unbekannter Höhe weiß niemand, was auf dem Konto liegt.
+    func test_dispoOffen() {
+        let konto = "test-dispo", schluessel = "simplebanking.bankReportsCreditLimitIncluded.\(konto)"
+        defer { UserDefaults.standard.removeObject(forKey: schluessel) }
+        var cfg = BankSlotSettings()
+        XCTAssertFalse(AvailableBalance.dispoOffen(cfg, slotId: konto))
+        UserDefaults.standard.set(true, forKey: schluessel)
+        XCTAssertTrue(AvailableBalance.dispoOffen(cfg, slotId: konto))
+        cfg.dispoLimit = 500
+        XCTAssertFalse(AvailableBalance.dispoOffen(cfg, slotId: konto), "eingetragen ist er schon abgezogen")
+    }
+
     func test_banktagUeberspringtWochenendeUndFeiertage() {
-        XCTAssertEqual(Calendar.current.component(.day, from: AvailableBalance.banktag(nach: datum("2026-12-18"))), 21, "Freitag → Montag")
-        XCTAssertEqual(Calendar.current.component(.day, from: AvailableBalance.banktag(nach: datum("2026-12-24"))), 28, "Weihnachten und Wochenende")
+        XCTAssertEqual(Calendar.current.component(.day, from: Calendar.current.banktag(nach: datum("2026-12-18"))), 21, "Freitag → Montag")
+        XCTAssertEqual(Calendar.current.component(.day, from: Calendar.current.banktag(nach: datum("2026-12-24"))), 28, "Weihnachten und Wochenende")
+        // Karfreitag bis Ostermontag, auch im frühesten und spätesten März und April.
+        let k = Calendar.current
+        for ostern in ["2008-03-23", "2024-03-31", "2025-04-20", "2026-04-05", "2027-03-28", "2038-04-25"].map(datum) {
+            let tage = [-3, -2, 1, 2].compactMap { k.date(byAdding: .day, value: $0, to: ostern) }
+            XCTAssertEqual(tage.map(k.istBanktag), [true, false, false, true], "\(ostern)")
+        }
+        // Eine Bank, die am Wochenende bucht, behält den Kalendertag.
+        XCTAssertEqual(Faelligkeit.buchungstag(datum("2026-12-20"), amWochenende: true, k), datum("2026-12-20"))
+        XCTAssertEqual(Faelligkeit.buchungstag(datum("2026-12-20"), amWochenende: false, k), k.startOfDay(for: datum("2026-12-21")))
     }
 }

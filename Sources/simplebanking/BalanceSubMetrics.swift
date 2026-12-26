@@ -8,7 +8,7 @@ import SwiftUI
 /// Baut auf `LeftToPayCalculator.cycleEnd(...)` auf, damit der Zyklus konsistent
 /// zum Rest der App definiert ist (Salary-Day + Toleranz).
 struct BalanceSubMetrics: Equatable {
-    let availableAmount: Double   // Saldo − leftToPay (kann negativ sein)
+    let availableAmount: Double   // Saldo − leftToPay − Puffer (negativ nur ohne den Puffer)
     let daysUntilSalary: Int      // Tage bis Gehaltseingang, 0 = fällig und noch nicht da
     let dailyBudget: Double       // availableAmount / daysUntilSalary, abgerundet, 0 bei überfälligem Gehalt
     let salaryDayOfMonth: Int     // Tag-des-Monats des nächsten Gehaltseingangs
@@ -32,6 +32,7 @@ struct BalanceSubMetrics: Equatable {
     ///   - salaryDay: `BankSlotSettings.effectiveSalaryDay` (1/15/custom)
     ///   - toleranceBefore: `BankSlotSettings.salaryDayToleranceBefore` (0 oder 4)
     ///   - toleranceAfter:  `BankSlotSettings.salaryDayToleranceAfter` (0 oder 1)
+    ///   - puffer: soll auf dem Konto bleiben. Er macht den freien Betrag kleiner, aber nie „überzogen".
     ///   - today: injectable für Tests
     static func compute(
         balance: Double?,
@@ -39,6 +40,7 @@ struct BalanceSubMetrics: Equatable {
         salaryDay: Int,
         toleranceBefore: Int,
         toleranceAfter: Int,
+        puffer: Double = 0,
         today: Date = Date(),
         cycleEndOverride: Date? = nil
     ) -> BalanceSubMetrics {
@@ -73,8 +75,8 @@ struct BalanceSubMetrics: Equatable {
                                      cycleEnd: cycleEnd, state: .overdrawn)
         }
 
-        let daily = Faelligkeit.proTag(available, tage)
-        return BalanceSubMetrics(availableAmount: available, daysUntilSalary: tage,
+        let frei = max(0, available - puffer), daily = Faelligkeit.proTag(frei, tage)
+        return BalanceSubMetrics(availableAmount: frei, daysUntilSalary: tage,
                                  dailyBudget: daily, salaryDayOfMonth: salaryDom,
                                  cycleEnd: cycleEnd, state: .normal)
     }
@@ -102,14 +104,14 @@ struct BalanceSubMetricsLabel: View {
         return f
     }()
 
-    private static let shortDateDE: DateFormatter = {
+    private nonisolated static let shortDateDE: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "dd.MM."
         return f
     }()
 
-    private static let shortDateEN: DateFormatter = {
+    private nonisolated static let shortDateEN: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "M/d"
@@ -122,12 +124,14 @@ struct BalanceSubMetricsLabel: View {
 
     private func shortCycleEnd() -> String {
         // Am 26. „bis 25.11." zu lesen hieße, der Termin sei verpasst.
-        if metrics.wartet { return L10n.t("Geldeingang", "income") }
-        // Konsistent mit `L10n.t`: respektiert User-Override in den Settings (`appLanguage`)
-        // statt nur `Locale.current.language` zu lesen — sonst zeigt der Flyout das US-Format
-        // „05/15", obwohl die App-Strings auf DE stehen.
-        let isDE = AppLanguage.resolved() == .de
-        return (isDE ? Self.shortDateDE : Self.shortDateEN).string(from: metrics.cycleEnd)
+        metrics.wartet ? L10n.t("Geldeingang", "income") : Self.kurzdatum(metrics.cycleEnd)
+    }
+
+    /// „24.11.“ oder „11/24“. Konsistent mit `L10n.t`: respektiert User-Override in den Settings (`appLanguage`)
+    /// statt nur `Locale.current.language` zu lesen — sonst zeigt der Flyout das US-Format
+    /// „05/15", obwohl die App-Strings auf DE stehen.
+    nonisolated static func kurzdatum(_ d: Date) -> String {
+        (AppLanguage.resolved() == .de ? shortDateDE : shortDateEN).string(from: d)
     }
 
     /// „X € bis zum 15. verfügbar". Liegt das Zyklusende NICHT im aktuellen Monat

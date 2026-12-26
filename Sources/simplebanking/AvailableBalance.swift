@@ -44,11 +44,28 @@ enum AvailableBalance {
     }
 
     private static func lueckeSchluessel(_ slotId: String) -> String { "simplebanking.saldoLuecke.\(slotId)" }
+    private static func artSchluessel(_ slotId: String) -> String { "simplebanking.saldoart.\(slotId)" }
 
-    /// Merkt sich zum letzten Abruf, wie viele Cent zwischen dem gebuchten und dem gezeigten Stand liegen.
+    /// Merkt sich zum letzten Abruf, wie viele Cent zwischen dem gebuchten und dem gezeigten Stand liegen, und ob der
+    /// gezeigte der verfügbare ist (1), bei dem die Bank auch zum Dispo schweigt (2).
     static func merkeLuecke(_ antwort: BalancesResponse, slotId: String) {
         let cent = antwort.gebucht.flatMap { g in antwort.booked.map { Glatt.cents(AmountParser.parse(g.amount)) - Glatt.cents(AmountParser.parse($0.amount)) } }
         UserDefaults.standard.set(cent, forKey: lueckeSchluessel(slotId))
+        let art = antwort.booked?.balanceType != "Available" ? 0 : antwort.booked?.creditLimitIncluded == nil ? 2 : 1
+        UserDefaults.standard.set(art, forKey: artSchluessel(slotId))
+    }
+
+    /// Verschweigt die Bank, ob Vorgemerktes oder ein Dispo im Stand steckt? Dann verbietet sich ein „Reicht“.
+    /// Dieselbe Regel wie auf dem iPhone (`Ausblick.unsicher`).
+    static func unklar(_ buchungen: [TransactionsResponse.Transaction], slotId: String, stand: Date = Date()) -> Bool {
+        let art = UserDefaults.standard.integer(forKey: artSchluessel(slotId)), luecke = luecke(slotId: slotId)
+        if art == 0 || luecke == 0 || enthalten(buchungen, luecke: luecke, stand: stand) { return false }
+        return art == 2 || buchungen.contains { $0.istVorgemerkt && $0.parsedAmount < 0 && gehtBaldAb($0, stand: stand) }
+    }
+
+    /// Im Stand steckt ein Dispo, dessen Höhe niemand kennt.
+    static func dispoOffen(_ cfg: BankSlotSettings, slotId: String) -> Bool {
+        cfg.dispoLimit == 0 && (cfg.creditLimitIncluded || UserDefaults.standard.bool(forKey: "simplebanking.bankReportsCreditLimitIncluded.\(slotId)"))
     }
 
     static func luecke(slotId: String) -> Int? {
@@ -72,22 +89,13 @@ enum AvailableBalance {
 
     /// Geht sie bis zum nächsten Banktag ab?
     static func gehtBaldAb(_ t: TransactionsResponse.Transaction, stand: Date) -> Bool {
-        termin(t) < tag(banktag(nach: stand, plus: 1))
+        termin(t) <= tag(Calendar.current.banktag(nach: stand))
     }
+
+    static func faellig(_ t: TransactionsResponse.Transaction) -> Date? { AbosForecast.parseDate(termin(t)) }
 
     private static func termin(_ t: TransactionsResponse.Transaction) -> String {
         [t.valueDate, t.bookingDate].compactMap { $0.map { String($0.prefix(10)) } }.max() ?? ""
-    }
-
-    /// Der Tag nach dem nächsten Banktag, `plus` Tage darüber hinaus.
-    /// shortcut: Karfreitag und Ostermontag fehlen. Dann gilt eine Buchung vom Dienstag danach ein paar Tage als geplant.
-    static func banktag(nach d: Date, plus: Int = 0, _ k: Calendar = .current) -> Date {
-        func weiter(_ t: Date) -> Date { k.date(byAdding: .day, value: 1, to: k.startOfDay(for: t)) ?? t }
-        var t = weiter(d)
-        while k.isDateInWeekend(t) || [[1, 1], [5, 1], [12, 25], [12, 26]].contains([k.component(.month, from: t), k.component(.day, from: t)]) {
-            t = weiter(t)
-        }
-        return (0..<plus).reduce(t) { r, _ in weiter(r) }
     }
 
     /// Als „yyyy-MM-dd" in der Zeitzone des Macs, so wie die Bank die Tage schickt. Zeichenketten vergleichen reicht dann.
