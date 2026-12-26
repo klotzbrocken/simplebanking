@@ -227,7 +227,7 @@ struct LicenseStartScreen: View {
     }
 
     private func openKofi() {
-        if let u = URL(string: "https://ko-fi.com/N4N11K1NC") { NSWorkspace.shared.open(u) }
+        NSWorkspace.shared.open(Unterstuetzen.kofi)
         onClose()   // Fenster nach dem Öffnen von Ko-fi schließen.
     }
 }

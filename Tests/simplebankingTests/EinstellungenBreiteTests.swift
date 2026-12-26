@@ -21,8 +21,8 @@ import AppKit
 @MainActor
 final class EinstellungenBreiteTests: XCTestCase {
 
-    /// 520 Fensterbreite − 2×20 Seitenrand − 2×12 Karteninnenrand.
-    private let platzInDerKarte: CGFloat = 456
+    /// 840 Fensterbreite − 230 Leiste − 2×20 Seitenrand − 2×14 Karteninnenrand.
+    private let platzInDerKarte: CGFloat = 542
 
     private func breite<V: View>(_ view: V) -> CGFloat {
         let host = NSHostingView(rootView: view)
@@ -48,31 +48,6 @@ final class EinstellungenBreiteTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(breite(zeile), platzInDerKarte,
                                  "die Zeile drückt die ganze Einstellungsseite auseinander")
-    }
-
-    /// Die sechs Stufen von damals (10 ct bis 10 €). Seit Aufrunden „glatt" sind es vier,
-    /// die Gegenprobe braucht aber die Zeile, an der es auffiel.
-    private static let sechsStufen: [(label: String, cents: Int)] = [
-        ("10 ct", 10), ("50 ct", 50), ("1 €", 100), ("2 €", 200), ("5 €", 500), ("10 €", 1000)
-    ]
-
-    /// Die Gegenprobe, und der eigentliche Beleg: Mit **fester** 185-pt-Spalte passt
-    /// dieselbe Zeile nicht. Ohne diesen Test sähe der obige nach einer Selbstverständlichkeit
-    /// aus — er hält fest, dass genau diese Änderung die Wirkung hat.
-    func test_mitFesterSpalte_passtSieNicht() {
-        let zeile = HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("Schrittweite")
-                .font(ThemeFonts.body(size: 12))
-                .frame(width: 185, alignment: .leading)
-            Picker("", selection: .constant(100)) {
-                ForEach(Self.sechsStufen, id: \.cents) { option in
-                    Text(option.label).tag(option.cents)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-        }
-        XCTAssertGreaterThan(breite(zeile), platzInDerKarte)
     }
 
     /// Und die strukturelle Hälfte: Ein zu breites Kind darf den Inhalt nicht mitreißen.
@@ -108,6 +83,15 @@ final class EinstellungenBreiteTests: XCTestCase {
             XCTAssertLessThan(breite(knopf), platzInDerKarte,
                               "„\(text)" + "\" ist zu breit für die Karte")
         }
+    }
+
+    /// Die Einstellungen sind so groß wie die breite Umsatzliste und die Auswertungen.
+    func test_fensterIstSoGrossWieDieUmsatzliste() throws {
+        let sichtbar = try XCTUnwrap(NSScreen.main ?? NSScreen.screens.first).visibleFrame.size
+        let groesse = DashboardPanel.inhaltsgroesse(auf: nil)
+        XCTAssertEqual(groesse.width, min(TransactionsPanel.wideWidth, sichtbar.width - 24))
+        XCTAssertEqual(groesse.height, min(TransactionsPanel.panelHeight, sichtbar.height - 24))
+        XCTAssertTrue(try Quelltext.datei("SettingsPanel.swift").contains("DashboardPanel.inhaltsgroesse(auf: nil)"))
     }
 
     /// „Ziel-Puffer" und „Ziel-Sparrate" gingen in keine Rechnung ein. Wer sie ausfüllte, wartete auf eine Wirkung, die es nicht gab.

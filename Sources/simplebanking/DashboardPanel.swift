@@ -85,14 +85,17 @@ final class DashboardPanel: NSObject, NSWindowDelegate {
         model.apply(transactions: transactions, balance: balance, slot: slot, isUnified: isUnified)
     }
 
-    /// Feste Größe (auf die sichtbare Bildschirmfläche gedeckelt, falls Display kleiner) + zentriert.
+    /// So groß wie die breite Umsatzliste, kleiner nur auf kleinen Bildschirmen. Gilt auch für die Einstellungen.
+    static func inhaltsgroesse(auf schirm: NSScreen?) -> NSSize {
+        let sichtbar = (schirm ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        return NSSize(width: min(defaultWidth, sichtbar.width - 24), height: min(defaultHeight, sichtbar.height - 24))
+    }
+
+    /// Feste Größe + zentriert.
     private func clampAndCenterToScreen() {
         let visible = (panel.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let margin: CGFloat = 24
-        let w = min(Self.defaultWidth, visible.width - margin)
-        let h = min(Self.defaultHeight, visible.height - margin)
-        let size = NSSize(width: w, height: h)
+        let size = Self.inhaltsgroesse(auf: panel.screen)
         panel.setContentSize(size)
         panel.contentMinSize = size
         panel.contentMaxSize = size   // fix: keine manuelle Größenänderung nötig/möglich

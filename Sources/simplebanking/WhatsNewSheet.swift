@@ -242,6 +242,15 @@ struct WhatsNewSheet: View {
 
     private var footerButtons: some View {
         HStack(spacing: 10) {
+            Link(destination: Unterstuetzen.github) {
+                Text(L10n.t("Auf GitHub unterstützen ⭐", "Support on GitHub ⭐"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                    .foregroundColor(.sbTextPrimary)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.yellow.opacity(0.2)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.yellow, lineWidth: 1))
+            }
             Spacer()
             Button(action: { onClose() }) {
                 Text(L10n.t("Loslegen", "Get started"))

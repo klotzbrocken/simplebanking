@@ -2255,11 +2255,7 @@ private struct TransactionsPanelView: View {
 
             Divider()
 
-            Button(action: {
-                if let url = URL(string: "https://ko-fi.com/N4N11K1NC") {
-                    NSWorkspace.shared.open(url)
-                }
-            }) {
+            Button(action: { NSWorkspace.shared.open(Unterstuetzen.kofi) }) {
                 Label(L10n.t("Projekt unterstützen", "Support the project"), systemImage: "cup.and.saucer")
             }
         } label: {

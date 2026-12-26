@@ -134,10 +134,10 @@ struct Seitenleistenansicht: View {
                 .padding(.bottom, 3)
         }
         if store.realSlotCount > 1 {
-            zeile(aktiv: vm.unifiedModeEnabled,
-                  kante: true,
-                  beschriftung: L10n.t("Alle Konten", "All accounts"),
-                  betrag: gesamtsaldo) {
+            Seitenleistenzeile(aktiv: vm.unifiedModeEnabled,
+                               kante: true,
+                               beschriftung: L10n.t("Alle Konten", "All accounts"),
+                               betrag: gesamtsaldo) {
                 Image(systemName: "square.stack.3d.up.fill")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
@@ -166,10 +166,10 @@ struct Seitenleistenansicht: View {
     }
 
     private func kontoZeile(_ idx: Int, _ slot: BankSlot, gruppen: [KontoGruppe]) -> some View {
-        zeile(aktiv: !vm.unifiedModeEnabled && idx == store.activeIndex,
-              kante: true,
-              beschriftung: slot.nickname?.nilIfEmpty ?? slot.displayName,
-              betrag: saldo(slot)) {
+        Seitenleistenzeile(aktiv: !vm.unifiedModeEnabled && idx == store.activeIndex,
+                           kante: true,
+                           beschriftung: slot.nickname?.nilIfEmpty ?? slot.displayName,
+                           betrag: saldo(slot)) {
             kachel(slot)
         } aktion: {
             if vm.unifiedModeEnabled { vm.unifiedModeEnabled = false }
@@ -317,9 +317,9 @@ struct Seitenleistenansicht: View {
 
     @ViewBuilder
     private var kategorien: some View {
-        zeile(aktiv: vm.kategorieFilter == nil,
-              beschriftung: L10n.t("Alle Umsätze", "All transactions"),
-              betrag: nil) {
+        Seitenleistenzeile(aktiv: vm.kategorieFilter == nil,
+                           beschriftung: L10n.t("Alle Umsätze", "All transactions"),
+                           betrag: nil) {
             Circle().fill(Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
                 .frame(width: 18, height: 18)
         } aktion: {
@@ -327,9 +327,9 @@ struct Seitenleistenansicht: View {
             ansicht = .umsaetze
         }
         ForEach(TransactionCategory.allCases, id: \.self) { kategorie in
-            zeile(aktiv: vm.kategorieFilter == kategorie,
-                  beschriftung: kategorie.displayName,
-                  betrag: nil) {
+            Seitenleistenzeile(aktiv: vm.kategorieFilter == kategorie,
+                               beschriftung: kategorie.displayName,
+                               betrag: nil) {
                 Circle().fill(Kategoriefarbe.ton(fuer: kategorie).grundfarbe)
                     .frame(width: 8, height: 8)
                     .frame(width: 18, height: 18)
@@ -345,9 +345,9 @@ struct Seitenleistenansicht: View {
     @ViewBuilder
     private var auswertungen: some View {
         ForEach(DashboardTab.allCases) { reiter in
-            zeile(aktiv: ansicht == .auswertung(reiter),
-                  beschriftung: reiter.label,
-                  betrag: nil) {
+            Seitenleistenzeile(aktiv: ansicht == .auswertung(reiter),
+                               beschriftung: reiter.label,
+                               betrag: nil) {
                 Image(systemName: reiter.icon)
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
@@ -363,9 +363,9 @@ struct Seitenleistenansicht: View {
     @ViewBuilder
     private var senden: some View {
         ForEach(Sendeart.allCases) { art in
-            zeile(aktiv: ansicht == .senden(art),
-                  beschriftung: art.label,
-                  betrag: nil) {
+            Seitenleistenzeile(aktiv: ansicht == .senden(art),
+                               beschriftung: art.label,
+                               betrag: nil) {
                 Image(systemName: art.icon)
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
@@ -376,23 +376,43 @@ struct Seitenleistenansicht: View {
         }
     }
 
-    // MARK: - Zeile
+    private static let waehrung: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.currencyCode = "EUR"
+        f.maximumFractionDigits = 2
+        return f
+    }()
 
-    @ViewBuilder
-    /// - Parameter kante: Kontozeilen markieren die Auswahl zusätzlich mit einer schmalen
-    ///   Kante. Konto und Kategorie sind gleichzeitig hinterlegt; die Kante zeigt, zu
-    ///   welchem Konto die Liste gehört (UX-Audit 30.11.2026).
-    private func zeile<Symbol: View>(aktiv: Bool,
-                                     kante: Bool = false,
-                                     beschriftung: String,
-                                     betrag: Double?,
-                                     @ViewBuilder symbol: () -> Symbol,
-                                     aktion: @escaping () -> Void) -> some View {
+    static func euro(_ wert: Double) -> String {
+        waehrung.string(from: NSNumber(value: wert)) ?? "\(wert)"
+    }
+}
+
+// MARK: - Zeile, auch für die Leiste der Einstellungen
+
+struct Seitenleistenzeile<Symbol: View>: View {
+    let aktiv: Bool
+    /// Kontozeilen markieren die Auswahl zusätzlich mit einer schmalen Kante. Konto und Kategorie sind gleichzeitig
+    /// hinterlegt; die Kante zeigt, zu welchem Konto die Liste gehört (UX-Audit 30.11.2026).
+    var kante = false
+    let beschriftung: String
+    var betrag: Double?
+    /// Themes färben nur Flyout und Umsatzliste, nicht die Einstellungen.
+    var mitTheme = true
+    @ViewBuilder let symbol: () -> Symbol
+    let aktion: () -> Void
+
+    @Environment(\.colorScheme) private var farbschema
+    private var themed: Bool { mitTheme && !ThemeManager.shared.currentTheme.isDefault }
+
+    var body: some View {
+        let gewicht: Font.Weight = aktiv ? .semibold : .regular
         Button(action: aktion) {
             HStack(spacing: 6) {
                 symbol()
                 Text(beschriftung)
-                    .font(ThemeFonts.flyoutBody(size: 12, weight: aktiv ? .semibold : .regular))
+                    .font(mitTheme ? ThemeFonts.flyoutBody(size: 12, weight: gewicht) : ThemeFonts.body(size: 12, weight: gewicht))
                     .foregroundColor(themed ? Color.themedInk : .primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -425,17 +445,5 @@ struct Seitenleistenansicht: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(aktiv ? [.isSelected] : [])
-    }
-
-    private static let waehrung: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.currencyCode = "EUR"
-        f.maximumFractionDigits = 2
-        return f
-    }()
-
-    private static func euro(_ wert: Double) -> String {
-        waehrung.string(from: NSNumber(value: wert)) ?? "\(wert)"
     }
 }

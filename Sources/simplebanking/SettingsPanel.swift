@@ -825,45 +825,42 @@ struct SettingsView: View {
         }
     }
     
-    var body: some View {
-        VStack(spacing: 0) {
-            // Tab Bar
-            HStack(spacing: 0) {
-                TabButton(title: t("Allgemein", "General"), icon: "gearshape", isSelected: selectedTab == 0) {
-                    selectedTab = 0
-                }
-                TabButton(title: t("Konten", "Accounts"), icon: "building.columns", isSelected: selectedTab == 1) {
-                    selectedTab = 1
-                }
-                TabButton(title: t("Finanzen", "Finance"), icon: "chart.pie", isSelected: selectedTab == 2) {
-                    selectedTab = 2
-                }
-                TabButton(title: t("Verhalten", "Behavior"), icon: "cursorarrow.click.2", isSelected: selectedTab == 3) {
-                    selectedTab = 3
-                }
-                TabButton(title: t("Sicherheit", "Security"), icon: "lock.shield", isSelected: selectedTab == 4) {
-                    selectedTab = 4
-                }
-                // „Erweiterungen" passt nicht in die Reiterbreite und wurde abgeschnitten.
-                // Kürzen statt die Leiste zu sprengen: Der Begriff steht als Überschrift
-                // im Bereich selbst noch einmal vollständig da.
-                TabButton(title: t("Extras", "Extras"), icon: "puzzlepiece.extension",
-                          isSelected: selectedTab == 7) {
-                    selectedTab = 7
-                }
-                TabButton(title: "Labs", icon: "flask", isSelected: selectedTab == 6) {
-                    selectedTab = 6
-                }
-                TabButton(title: t("Über", "About"), icon: "info.circle", isSelected: selectedTab == 5) {
-                    selectedTab = 5
+    /// Die Leiste links. Die Zahlen stehen in `settingsLastTab`, darum bleibt jede bei ihrem Bereich.
+    private var bereiche: [(nummer: Int, titel: String, symbol: String)] {
+        [(0, t("Allgemein", "General"), "gearshape"),
+         (1, t("Konten", "Accounts"), "building.columns"),
+         (2, t("Finanzen", "Finance"), "chart.pie"),
+         (3, t("Verhalten", "Behavior"), "cursorarrow.click.2"),
+         (4, t("Sicherheit", "Security"), "lock.shield"),
+         (7, t("Erweiterungen", "Extensions"), "puzzlepiece.extension"),
+         (6, "Labs", "flask"),
+         (8, t("Unterstützen", "Support the project"), "heart"),
+         (5, t("Über", "About"), "info.circle")]
+    }
+
+    private var bereichsleiste: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(bereiche, id: \.nummer) { bereich in
+                Seitenleistenzeile(aktiv: selectedTab == bereich.nummer, beschriftung: bereich.titel, mitTheme: false) {
+                    Image(systemName: bereich.symbol)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .frame(width: 18, height: 18)
+                } aktion: {
+                    selectedTab = bereich.nummer
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .frame(width: Seitenleiste.breite)
+        .background(Color.primary.opacity(0.05).ignoresSafeArea(.all, edges: .top))
+    }
 
-            Divider()
-                .padding(.top, 8)
-            
+    var body: some View {
+        HStack(spacing: 0) {
+            bereichsleiste
+
             // Content
             ScrollViewReader { proxy in
                 ScrollView {
@@ -885,6 +882,8 @@ struct SettingsView: View {
                             labsSettings
                         case 7:
                             erweiterungenSettings
+                        case 8:
+                            UnterstuetzenAnsicht()
                         default:
                             EmptyView()
                         }
@@ -902,7 +901,7 @@ struct SettingsView: View {
                     .padding(20)
                     .id("settingsTop")
                 }
-                // Alle sieben Tabs teilen sich EINEN ScrollView; gewechselt wird nur der
+                // Alle Tabs teilen sich EINEN ScrollView; gewechselt wird nur der
                 // Inhalt. SwiftUI behält dabei den Scroll-Offset — wer im langen
                 // „Allgemein"-Tab nach unten gescrollt hatte und auf einen kürzeren Tab
                 // wechselte, sah eine leere Fläche und hielt den Klick für wirkungslos.
@@ -933,11 +932,9 @@ struct SettingsView: View {
                     }
                 }
             }
-
-            Spacer()
         }
-        .frame(width: 520, height: 520)
-        .background(Color.panelBackground)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.panelBackground.ignoresSafeArea())
         .tint(Color.themeAccent)
         .onAppear {
             ThemeManager.shared.ensureThemeFiles()
@@ -2697,7 +2694,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(SegmentedPickerStyle())
-                .frame(width: 180)
+                .fixedSize()
             }
 
             Divider()
@@ -3436,7 +3433,7 @@ struct SettingsView: View {
                         .font(ThemeFonts.body(size: 13))
                         .foregroundColor(.secondary)
                         .frame(width: 100, alignment: .leading)
-                    Link("klotzbrocken/simplebanking", destination: URL(string: "https://github.com/klotzbrocken/simplebanking")!)
+                    Link("klotzbrocken/simplebanking", destination: Unterstuetzen.github)
                         .font(ThemeFonts.body(size: 13))
                 }
             }
@@ -4321,36 +4318,6 @@ extension Color {
     })
 }
 
-private struct TabButton: View {
-    let title: String
-    let icon: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
-                Text(title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .foregroundColor(isSelected ? .accentColor : .secondary)
-            .overlay(alignment: .bottom) {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Color.accentColor)
-                        .frame(height: 2)
-                        .padding(.horizontal, 8)
-                }
-            }
-        }
-        .buttonStyle(PlainButtonStyle())
-    }
-}
-
 struct SettingsSectionHeader: View {
     let title: String
     let icon: String
@@ -4462,11 +4429,16 @@ final class SettingsPanel {
         
         let settingsView = SettingsView()
         let hostingController = NSHostingController(rootView: settingsView)
+        hostingController.sizingOptions = []   // Die Größe gibt das Fenster vor, nicht der Inhalt.
         
         let window = NSWindow(contentViewController: hostingController)
         window.title = localizedTitle()
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(NSSize(width: 520, height: 520))
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        // Wie die Umsatzliste: Die Leiste reicht bis unter die Ampel. Den Titel lesen noch VoiceOver und das Fenstermenü.
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.setFrame(NSWindow.frameRect(forContentRect: NSRect(origin: .zero, size: DashboardPanel.inhaltsgroesse(auf: nil)),
+                                           styleMask: .titled), display: false)
         window.center()
         window.isReleasedWhenClosed = false
         window.level = .floating

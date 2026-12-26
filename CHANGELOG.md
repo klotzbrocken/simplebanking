@@ -4,6 +4,8 @@
 
 ### Neu
 
+- **Die Einstellungen sind so groß wie die breite Umsatzliste und die Auswertungen.** Die Bereiche stehen links in einer Leiste statt in einer Reihe oben.
+- **„Unterstützen“ in den Einstellungen:** ein Kaffee über Ko-fi oder ein Stern auf GitHub. Den Stern bietet auch das „Neu in simplebanking“-Fenster nach einem Update an.
 - **simplesend ist so groß wie die schmale Umsatzliste.** Es ist genauso hoch, und die Größe bleibt beim Suchen und Aufklappen gleich. Für eine Überweisung reichen Empfänger und Betrag. Echtzeit, Termin und Beleg stehen hinter der aufklappbaren Zeile „Ausführung“.
 - **Echtzeit ist ein Schalter.** An versucht Echtzeit und weicht auf die normale Überweisung aus, wenn die Bank es nicht kann. Aus sendet normal. Die Wahl „Nur Echtzeit“ entfällt.
 - **Die Empfängersuche zeigt Bank und volle IBAN,** damit sich mehrere Konten derselben Person unterscheiden lassen.
