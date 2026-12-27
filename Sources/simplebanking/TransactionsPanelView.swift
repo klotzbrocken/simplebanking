@@ -610,30 +610,10 @@ private struct TransactionsPanelView: View {
     /// Balance card for unified mode: same visual size as defaultThemeBalanceCard.
     /// Shows total/per-slot sum prominently, then a compact slot icon strip below.
     private var unifiedBalanceCard: some View {
-        let slots = multibankingStore.slots
+        // Dieselbe Summe wie in Menüleiste und Flyout. Zwei Währungen stehen untereinander, nie zusammengezählt.
+        let summen = Glatt.summe(multibankingStore.slots).sorted { abs($0.value) > abs($1.value) }
+        let gesamt = summen.count == 1 ? summen.first : nil
 
-        // Compute per-slot balances for display
-        let slotBalances: [(slot: BankSlot, balance: Double?)] = slots.map { slot in
-            let b = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double
-            return (slot, b)
-        }
-        // Sum all available balances (same currency only if all match, else show per-slot)
-        let currencies = Set(slots.compactMap { $0.currency ?? "EUR" })
-        let allSameCurrency = currencies.count <= 1
-        let totalBalance: Double? = allSameCurrency
-            ? slotBalances.reduce(nil) { acc, item in item.balance.map { (acc ?? 0) + $0 } }
-            : nil
-        let displayCurrency = currencies.first ?? "EUR"
-
-        // Apply BalanceSignal to unified total — scale thresholds by slot count so
-        // the sentiment colors stay consistent with individual account cards.
-        let slotCount = max(1, slots.count)
-        let aggregatedThresholds = BalanceSignalThresholds(
-            deepOverdraftThreshold: normalizedBalanceThresholds.deepOverdraftThreshold * Double(slotCount),
-            lowUpperBound: normalizedBalanceThresholds.lowUpperBound * Double(slotCount),
-            mediumUpperBound: normalizedBalanceThresholds.mediumUpperBound * Double(slotCount),
-            veryGoodLowerBound: normalizedBalanceThresholds.veryGoodLowerBound * Double(slotCount)
-        )
         // Aggregat bewusst NEUTRAL (keine grün/orange-Money-Heat) — sonst springt
         // die Farbe beim Wechsel Einzelkonto↔Aggregat.
         let uDark = activeColorScheme == .dark
@@ -673,8 +653,8 @@ private struct TransactionsPanelView: View {
             kopfzeile()
 
             // Row 2: aggregated balance — same size as single-account card
-            if let total = totalBalance {
-                Text(formatBalance(total, currency: displayCurrency))
+            if let (waehrung, total) = gesamt {
+                Text(formatBalance(total, currency: waehrung))
                     .font(lofi ? ThemeFonts.flyoutHeading(size: 50, weight: .bold)
                          : themed ? ThemeFonts.flyoutHeading(size: 38, weight: .bold)
                                   : .system(size: 38, weight: .bold, design: .default))
@@ -688,7 +668,7 @@ private struct TransactionsPanelView: View {
                     .scaleEffect(x: 1, y: lofi ? 1.15 : 1.0, anchor: .leading)
                     .frame(height: lofi ? 58 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
                     .rippleBeiKlick()
-            } else if slotBalances.isEmpty || slotBalances.allSatisfy({ $0.balance == nil }) {
+            } else if summen.isEmpty {
                 Text("--,-- €")
                     .font(themed ? ThemeFonts.flyoutHeading(size: 32, weight: .bold)
                                  : .system(size: 32, weight: .bold, design: .default))
@@ -696,16 +676,14 @@ private struct TransactionsPanelView: View {
                     .padding(.trailing, 0)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(slotBalances.prefix(2), id: \.slot.id) { item in
-                        if let b = item.balance {
-                            Text(formatBalance(b, currency: item.slot.currency ?? "EUR"))
-                                .font(themed ? ThemeFonts.flyoutHeading(size: 22, weight: .bold)
-                                             : .system(size: 22, weight: .bold))
-                                .foregroundColor(themed
-                                                 ? (b < 0 ? .themedExpense : (b > 0 ? .themedIncome : .themedInk))
-                                                 : (b < 0 ? Color.expenseRed : (b > 0 ? Color.incomeGreen : .primary)))
-                                .lineLimit(1)
-                        }
+                    ForEach(summen.prefix(2), id: \.key) { waehrung, b in
+                        Text(formatBalance(b, currency: waehrung))
+                            .font(themed ? ThemeFonts.flyoutHeading(size: 22, weight: .bold)
+                                         : .system(size: 22, weight: .bold))
+                            .foregroundColor(themed
+                                             ? (b < 0 ? .themedExpense : (b > 0 ? .themedIncome : .themedInk))
+                                             : (b < 0 ? Color.expenseRed : (b > 0 ? Color.incomeGreen : .primary)))
+                            .lineLimit(1)
                     }
                 }
                 .padding(.trailing, 0)
@@ -733,8 +711,7 @@ private struct TransactionsPanelView: View {
                 HStack(alignment: .center, spacing: 0) {
                     leftContent
                     PaycheckRightZoneView(
-                        salaryDay: activeSlotSettings.effectiveSalaryDay,
-                        salaryDayTolerance: activeSlotSettings.salaryDayTolerance,
+                        zyklus: nil,
                         iban: nil,
                         ringFraction: greenZoneFraction,
                         showRing: ringVisible
@@ -758,8 +735,8 @@ private struct TransactionsPanelView: View {
         } links: {
             VStack(alignment: .leading, spacing: 8) {
                 kopfzeile()
-                if let total = totalBalance {
-                    Text(formatBalance(total, currency: displayCurrency))
+                if let (waehrung, total) = gesamt {
+                    Text(formatBalance(total, currency: waehrung))
                         .font(.system(size: groesse.saldoSchrift, weight: .bold))
                         .tracking(-0.4)
                         .foregroundColor(themed ? (total < 0 ? .themedExpense : .themedInk) : totalSignalColor)
@@ -913,14 +890,13 @@ private struct TransactionsPanelView: View {
                 .frame(minHeight: 90, alignment: .top)
             if panelIsWide {
                 PaycheckRightZoneView(
-                    salaryDay: activeSlotSettings.effectiveSalaryDay,
-                    salaryDayTolerance: activeSlotSettings.salaryDayTolerance,
+                    zyklus: vm.leftToPayCycleStart.flatMap { start in vm.leftToPayCycleEnd.map { (start, $0) } },
+                    bereit: vm.balancebarAktuell,
                     iban: vm.connectedBankIBAN,
                     ringFraction: greenZoneFraction,
                     balance: parsedBalance,
                     dispoLimit: activeSlotSettings.dispoLimit,
-                    showRing: ringVisible,
-                    wartet: vm.leftToPayCycleEnd.map { $0 <= Calendar.current.startOfDay(for: Date()) } ?? false
+                    showRing: ringVisible
                 )
                 .transition(.opacity)
             } else if ringVisible {
@@ -3687,34 +3663,23 @@ private struct TransactionsPanelView: View {
     // MARK: - simple.report Export
 
     private func exportSimpleReport(month: ReportMonth) {
-        let allTxs: [TransactionsResponse.Transaction]
-        let slot: BankSlot
-
-        if demoMode {
-            let demoSlots = ["demo-main", "demo-daily", "demo-bills"]
-            let loaded = try? TransactionsDatabase.loadUnifiedTransactions(slots: demoSlots, days: 365, bankId: "demo")
-            allTxs = (loaded?.isEmpty == false) ? loaded! : vm.transactions
-            slot = multibankingStore.activeSlot
-                ?? BankSlot(id: "demo-main", iban: "DE89200400600284202600", displayName: "Klotzbrocken AG", logoId: nil, nickname: "Hauptkonto")
-        } else {
-            guard let realSlot = multibankingStore.activeSlot else { return }
-            // Mindestens 90 Tage für die Fixkosten, sonst bis zum Anfang des Vormonats.
-            // vm.transactions only covers fetchDays (default 60) which misses early-month
-            // subscriptions and cuts off quarterly patterns entirely.
-            let slotIds: [String]? = vm.isUnifiedMode
-                ? MultibankingStore.shared.slots.map { $0.id }
-                : [TransactionsDatabase.activeSlotId]
-            allTxs = (try? TransactionsDatabase.loadUnifiedTransactions(slots: slotIds, days: month.ladetage()))
-                ?? vm.transactions
-            // Im Unified-Mode aggregieren wir Tx aus allen Slots — der Header darf
-            // dann nicht den active-slot-displayName/IBAN zeigen (wirkt für User
-            // „willkürlich"). Synthesierter Aggregat-Slot für den Header.
-            let unifiedName = L10n.t("Alle Konten", "All accounts")
-            slot = vm.isUnifiedMode
-                ? BankSlot(id: "unified", iban: "", displayName: unifiedName,
-                           logoId: nil, nickname: unifiedName)
-                : realSlot
-        }
+        guard let aktiv = multibankingStore.activeSlot else { return }
+        // vm.transactions only covers fetchDays (default 60) which misses early-month
+        // subscriptions and cuts off quarterly patterns entirely. Die Demo hat keine
+        // Datenbank, ihre Liste reicht dafür weiter zurück.
+        let slotIds: [String]? = vm.isUnifiedMode
+            ? MultibankingStore.shared.slots.map { $0.id }
+            : [TransactionsDatabase.activeSlotId]
+        let allTxs = demoMode ? vm.transactions
+            : (try? TransactionsDatabase.loadUnifiedTransactions(slots: slotIds, days: month.ladetage())) ?? vm.transactions
+        // Im Unified-Mode aggregieren wir Tx aus allen Slots — der Header darf
+        // dann nicht den active-slot-displayName/IBAN zeigen (wirkt für User
+        // „willkürlich"). Synthesierter Aggregat-Slot für den Header.
+        let unifiedName = L10n.t("Alle Konten", "All accounts")
+        let slot = vm.isUnifiedMode
+            ? BankSlot(id: "unified", iban: "", displayName: unifiedName,
+                       logoId: nil, nickname: unifiedName)
+            : aktiv
 
         let monthTxs = month.filter(allTxs)
         let prevTxs  = month.previous.filter(allTxs)
@@ -3724,8 +3689,7 @@ private struct TransactionsPanelView: View {
             transactions: monthTxs,
             previousMonth: prevTxs,
             allTransactions: allTxs,
-            // Die Demo lädt immer alle Konten.
-            ohneUmbuchungen: demoMode || vm.isUnifiedMode
+            ohneUmbuchungen: vm.isUnifiedMode
         )
         let pdfData = MonthlyReportPDFRenderer().render(report: report)
 
@@ -3792,12 +3756,14 @@ private struct TransactionsPanelView: View {
         }
 
         let slotId = MultibankingStore.shared.activeSlot?.id ?? "legacy"
+        // Der Chat sieht immer nur das aktive Konto. Unter „Alle Konten" sagt er dazu, welches.
+        let nurKonto = vm.isUnifiedMode ? multibankingStore.activeSlot.map { "Nur für \($0.nickname ?? $0.displayName): " } ?? "" : ""
 
         Task {
             do {
                 let answer = try await LLMService.ask(question: question, apiKey: apiKey, slotId: slotId)
                 await MainActor.run {
-                    chatMessages.append(ChatMessage(role: .assistant, text: answer.answerText))
+                    chatMessages.append(ChatMessage(role: .assistant, text: nurKonto + answer.answerText))
                     lastLLMSQL = answer.sql
                     lastLLMRowsPreview = rowsPreviewText(answer.resultRows)
                     chatState = .idle

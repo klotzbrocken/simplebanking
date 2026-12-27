@@ -272,17 +272,18 @@ enum AttentionInboxDetector {
         guard let v = lage.vorschau, v.urteil == .reichtNicht,
               let engster = Calendar.current.date(byAdding: .day, value: v.engster, to: lage.heute) else { return nil }
         let wechsel = seit.flatMap { $0 > 1 ? Date(timeIntervalSinceReferenceDate: $0) : nil }
-        func euro(_ ganze: Int) -> String { formatAmount(Double(ganze)).replacingOccurrences(of: ",00", with: "") }
-        let (von, bis) = (euro(v.gerundet.von), euro(v.gerundet.bis))
+        func euro(_ cent: Int) -> String { formatAmount((Double(cent) / 100).rounded()).replacingOccurrences(of: ",00", with: "") }
+        let tief = v.tief(puffer: lage.pufferCent), am = BalanceSubMetricsLabel.kurzdatum(engster)
         return AttentionCard(
             type: .moneyTight,
             priority: 1,
             title: L10n.t("Geld wird knapp", "Money is getting tight") + (konto.map { ": \($0)" } ?? ""),
             body: v.engster > 0
-                ? L10n.t("Ohne neues Geld reicht es voraussichtlich nicht, am engsten wird der \(BalanceSubMetricsLabel.kurzdatum(engster))",
-                         "Without new money it probably won't be enough. The tightest day is \(BalanceSubMetricsLabel.kurzdatum(engster)).")
-                : L10n.t("Ohne neues Geld reicht es voraussichtlich nicht.", "Without new money it probably won't be enough."),
-            detail: von == bis ? L10n.t("Üblich gehen etwa \(bis) weg", "Usually about \(bis) goes out") : L10n.t("Üblich gehen \(von) bis \(bis) weg", "Usually \(von) to \(bis) goes out"),
+                ? L10n.t("Voraussichtlich reicht es nicht, am engsten wird der \(am)", "It probably won't be enough. The tightest day is \(am).")
+                : L10n.t("Voraussichtlich reicht es nicht.", "It probably won't be enough."),
+            // Dieselbe Zahl wie der Tiefpunkt der Kurve auf dem iPhone.
+            detail: tief.stand < 0 ? L10n.t("Dann steht das Konto wohl bei \(euro(tief.stand))", "The balance will probably be \(euro(tief.stand))")
+                : L10n.t("Dann steht das Konto wohl bei \(euro(tief.stand)), das ist unter deinem Puffer", "The balance will probably be \(euro(tief.stand)), below your buffer"),
             relatedTxId: nil,
             // Schwankt das Urteil, bleibt es bis zum Gehalt bei einem Hinweis.
             snoozeKey: "tight:\(slot):\(AbosForecast.dayKey(lage.termin ?? wechsel ?? lage.heute).prefix(7))",

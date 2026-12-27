@@ -384,9 +384,11 @@ struct BisGehaltZone: View {
                       "Until next income on \(BalancebarFormat.tagMonat(daten.gehaltAm))")
     }
 
-    private var titelRechts: String? {
+    var titelRechts: String? {
         guard let daten, daten.gehaltErkannt else { return nil }
-        if daten.summe < 0.5 { return L10n.t("Alles gebucht", "All paid") }
+        if daten.summe < 0.5 {
+            return daten.punkte.isEmpty ? L10n.t("Alles gebucht", "All paid") : L10n.t("Fixkosten gebucht", "Fixed costs paid")
+        }
         // Neben „Eingang fehlt noch" läse sich die nackte Summe wie das fehlende Gehalt.
         if kompakt { return "\(BalancebarFormat.betrag(daten.summe)) €" + (wartet ? L10n.t(" offen", " due") : "") }
         let n = daten.anzahlKosten

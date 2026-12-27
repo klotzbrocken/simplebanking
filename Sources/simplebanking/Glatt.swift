@@ -57,7 +57,7 @@ enum Glatt {
             case .allesGlatt: L10n.t("Alles glatt", "All even")
             case .unterwegs: L10n.t("Übertrag unterwegs", "Transfer on its way")
             case .imMinus: L10n.t("Konto im Minus", "Account overdrawn")
-            case .knappBisGehalt: L10n.t("Knapp bis zum Gehalt", "Tight until payday")
+            case .knappBisGehalt: L10n.t("Bis zum Gehalt nichts frei", "Nothing free until payday")
             case .zuKlein: L10n.t("Unter 1 €", "Below €1")
             }
         }
@@ -221,6 +221,20 @@ enum Glatt {
         guard let s = schritt(slotId: slotId) else { return betrag }
         let offen = unterwegs(slotId: slotId).map { Double($0.cents) / 100 } ?? 0
         return saldo(betrag - offen, schrittCents: s)
+    }
+
+    /// Kontostand, wie die App ihn zeigt. `nil`, wenn nie einer geholt wurde.
+    @MainActor static func anzeigeSaldo(_ konto: BankSlot) -> Double? {
+        (UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(konto.id)") as? Double)
+            .map { anzeigeSaldo($0, slotId: konto.id) }
+    }
+
+    /// Alle Konten zusammen, je Währung: eine Rechnung für Menüleiste, Flyout, Umsatzliste und Seitenleiste.
+    /// Belegkonten (REWE, dm, Amazon) fehlen, in ihrem Saldo-Speicher steht der letzte Einkauf.
+    @MainActor static func summe(_ konten: [BankSlot], saldo: (BankSlot) -> Double? = { Glatt.anzeigeSaldo($0) }) -> [String: Double] {
+        konten.filter { !$0.isReceiptSlot }.reduce(into: [:]) { summe, konto in
+            if let betrag = saldo(konto) { summe[konto.currency ?? "EUR", default: 0] += betrag }
+        }
     }
 
     /// Gesparte Summe aus der Umsatzhistorie: Überweisungen ans Sparkonto mit „Aufrunden“

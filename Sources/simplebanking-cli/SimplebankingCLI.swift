@@ -114,7 +114,7 @@ struct BalanceCommand: ParsableCommand {
     var json = false
 
     func run() throws {
-        let slots = DataReader.loadSlots()
+        let slots = DataReader.loadSlots().filter { !$0.istBelegkonto }
         guard !slots.isEmpty else {
             print("Keine Konten gefunden. Ist simplebanking eingerichtet?")
             throw ExitCode(2)

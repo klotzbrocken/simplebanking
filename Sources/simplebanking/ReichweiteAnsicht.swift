@@ -57,7 +57,7 @@ extension Vorschau {
             return switch urteil ?? self.urteil {
             case .reicht: L10n.t("Reicht für die nächsten 30 Tage", "Enough for the next 30 days")
             case .knapp: L10n.t("Knapp in den nächsten 30 Tagen", "Tight over the next 30 days")
-            case .reichtNicht: L10n.t("Reicht voraussichtlich nicht für 30 Tage, ohne neues Geld", "Probably not enough for 30 days without new money")
+            case .reichtNicht: L10n.t("Reicht voraussichtlich nicht für die nächsten 30 Tage", "Probably not enough for the next 30 days")
             }
         }
         let bis = BalanceSubMetricsLabel.kurzdatum(termin)
@@ -68,23 +68,42 @@ extension Vorschau {
         }
     }
 
-    /// Womit das Urteil vergleicht. Die Mitte der Spanne nennt die App nie: Sie sähe genauer aus, als sie ist.
-    func satz(pufferCent: Int, heute: Date) -> String {
-        let (von, bis) = (euro(gerundet.von * 100), euro(gerundet.bis * 100)), da = euro(verfuegbar)
-        let weg = von == bis ? L10n.t("gehen üblich etwa \(bis) weg", "about \(bis) usually goes out")
-            : L10n.t("gehen üblich \(von) bis \(bis) weg", "between \(von) and \(bis) usually goes out")
-        // Kommt zwischendurch Geld, zählt der Tag davor.
-        let engster = self.engster < tage - 1 ? Calendar.current.date(byAdding: .day, value: self.engster, to: heute).map(BalanceSubMetricsLabel.kurzdatum) : nil
-        return (engster.map { L10n.t("Am engsten wird es am \($0), bis dahin \(weg).", "The tightest day is \($0). Until then, \(weg).") }
-                ?? L10n.t("Bis dahin \(weg).", "Until then, \(weg)."))
-            + " " + (verfuegbar <= 0 ? L10n.t("Verfügbar ist dafür nichts.", "Nothing is available for that.")
-                     : pufferCent == 0 ? L10n.t("Verfügbar: \(da).", "Available: \(da).")
-                     : L10n.t("Verfügbar ohne deinen Puffer: \(da).", "Available without your buffer: \(da)."))
+    /// Die Zahlen, aus denen das Urteil folgt. Bis zum Gehalt ist es „frei“ gegen den Alltag: Unter dem Mittel reicht es voraussichtlich
+    /// nicht, ab dem oberen Ende reicht es. Darüber hinaus kommt Geld herein, dann zählt der tiefste Stand.
+    func satz(bis termin: Date?, pufferCent: Int, heute: Date) -> String {
+        let am = Calendar.current.date(byAdding: .day, value: engster, to: heute).map(BalanceSubMetricsLabel.kurzdatum) ?? ""
+        var s: [String] = []
+        if termin == nil {
+            let t = tief(puffer: pufferCent)
+            s.append(engster == 0 ? L10n.t("Am tiefsten steht das Konto voraussichtlich heute mit \(euro(t.stand)).", "The balance is probably lowest today, at \(euro(t.stand)).")
+                     : L10n.t("Am tiefsten steht das Konto voraussichtlich am \(am) mit \(euro(t.stand)).", "The balance is probably lowest on \(am), at \(euro(t.stand))."))
+            s.append(L10n.t("Üblich sind \(euro(t.von)) bis \(euro(t.bis)).", "Usually that is between \(euro(t.von)) and \(euro(t.bis))."))
+            if pufferCent > 0 { s.append(L10n.t("Dein Puffer von \(euro(pufferCent)) soll dabei liegen bleiben.", "Your buffer of \(euro(pufferCent)) should stay untouched.")) }
+        } else {
+            let (von, bis) = alltag
+            s.append(frei <= 0 ? L10n.t("Frei ist bis dahin nichts.", "Nothing is free until then.") : L10n.t("Frei sind \(euro(frei)).", "\(euro(frei)) is free."))
+            s.append(bis == 0 ? L10n.t("Im Alltag geht bis dahin üblich nichts weg.", "Until then, there is usually no everyday spending.")
+                     : L10n.t("Im Alltag gehen bis dahin üblich \(euro(von)) bis \(euro(bis)) weg, im Mittel \(euro(mittel)).",
+                              "Until then, everyday spending is usually \(euro(von)) to \(euro(bis)), typically \(euro(mittel))."))
+            if kommt >= 100 {
+                s.append(L10n.t("Geschätzt kommen noch \(euro(kommt)) herein.", "An estimated \(euro(kommt)) should still come in."))
+                // Kommt zwischendurch Geld, zählt der Tag davor. Das Datum bringt seinen Punkt mit.
+                if engster < tage - 1 { s.append(L10n.t("Am engsten wird es am \(am)", "The tightest day is \(am).")) }
+            }
+        }
+        if unsicher, verfuegbar >= genug {
+            s.append(L10n.t("Was genau im Kontostand steckt, ist unsicher. Darum nur knapp.", "It's unclear what exactly the balance includes, so this is only tight."))
+        }
+        return s.joined(separator: " ")
     }
 
     /// Nur über Vergangenes, darum im Konjunktiv.
-    var frueher: String {
-        L10n.t("In \(vonZehn) von 10 vergleichbaren Zeiträumen hätte es gereicht.", "It would have been enough in \(vonZehn) out of 10 comparable periods.")
+    var frueher: String? {
+        vonZehn.map { n in
+            grenze < grenzeSicher
+                ? L10n.t("Ohne unsichere Einnahmen hätte es in \(n) von 10 vergleichbaren Zeiträumen gereicht.", "Without uncertain income, it would have been enough in \(n) out of 10 comparable periods.")
+                : L10n.t("In \(n) von 10 vergleichbaren Zeiträumen hätte es gereicht.", "It would have been enough in \(n) out of 10 comparable periods.")
+        }
     }
 
     var ausgelassen: String? {
@@ -150,7 +169,7 @@ struct Urteilsmarke: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .beschriftet(titel, wert: lage.vorschau?.satz(pufferCent: lage.pufferCent, heute: lage.heute) ?? lage.grund?.text,
+        .beschriftet(titel, wert: lage.vorschau?.satz(bis: lage.termin, pufferCent: lage.pufferCent, heute: lage.heute) ?? lage.grund?.text,
                      hinweis: L10n.t("\(titel). Klick zeigt, warum.", "\(titel). Click to see why."))
         .popover(isPresented: $offen, arrowEdge: .bottom) { ReichweiteBlatt(lage: lage, slotId: slotId) }
     }
@@ -203,7 +222,7 @@ struct ReichweiteBlatt: View {
             Label { Text(v.titel(bis: termin)).foregroundColor(.sbTextPrimary) } icon: { Image(systemName: v.urteil.zeichen).foregroundColor(v.urteil.farbe) }
                 .font(.system(size: 14, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
-            Text(v.satz(pufferCent: lage.pufferCent, heute: lage.heute))
+            Text(v.satz(bis: termin, pufferCent: lage.pufferCent, heute: lage.heute))
             ForEach(([v.frueher, v.ausgelassen] + dazu).compactMap(\.self), id: \.self) { Text($0).foregroundColor(.sbTextSecondary) }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -217,11 +236,9 @@ struct ReichweiteBlatt: View {
     }
 
     private func hilfe(_ v: Vorschau) -> String? {
-        // Auf 10 € aufgerundet, wie die Spanne.
-        let luecke = (v.luecke + 999) / 1000 * 1000
-        guard luecke > 0, let konto = ReichweiteStand.shared.hilft(luecke, slotId: slotId) else { return nil }
-        return L10n.t("Auf „\(konto.nickname ?? konto.displayName)“ liegt genug, um die Lücke von etwa \(euro(luecke)) zu schließen.",
-                      "“\(konto.nickname ?? konto.displayName)” has enough to close the gap of about \(euro(luecke)).")
+        guard v.luecke > 0, let konto = ReichweiteStand.shared.hilft(v.luecke, slotId: slotId) else { return nil }
+        return L10n.t("Mit \(euro(v.luecke)) mehr hieße es „Reicht“. So viel ist auf „\(konto.nickname ?? konto.displayName)“ übrig.",
+                      "With \(euro(v.luecke)) more, it would say “Enough”. “\(konto.nickname ?? konto.displayName)” has that much to spare.")
     }
 
     private func kauf(_ v: Vorschau) -> some View {

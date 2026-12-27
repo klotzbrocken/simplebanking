@@ -43,8 +43,6 @@ struct RecurringPayment: Identifiable {
     let lastDate: String
     let category: PaymentCategory
     let confidence: Double         // 0..1, how confident we are this is a fixed cost
-    /// Vereinbarter Tag im Monat, falls bekannt. Sonst gilt der von `lastDate`.
-    var stichtag: Int? = nil
 }
 
 enum PaymentFrequency: String, Codable {
@@ -200,20 +198,6 @@ enum FixedCostsAnalyzer {
         return recurring
             .filter { excluded.isEmpty || !excluded.contains(RecurringAssignments.canonicalKey($0.groupKey)) }
             .sorted { $0.averageAmount > $1.averageAmount }
-    }
-    
-    // MARK: - Fixed Cost Detection
-    
-    /// Returns merchant names that are identified as fixed costs
-    static func getFixedCostMerchants(transactions: [TransactionsResponse.Transaction]) -> Set<String> {
-        let recurring = analyze(transactions: transactions)
-        return Set(recurring.map { $0.merchant })
-    }
-    
-    /// Checks if a single transaction belongs to a fixed cost pattern
-    static func isFixedCost(_ tx: TransactionsResponse.Transaction, fixedMerchants: Set<String>) -> Bool {
-        let merchant = extractEffectiveMerchant(tx)
-        return fixedMerchants.contains(merchant)
     }
     
     /// Get the effective merchant name for a transaction (public access)

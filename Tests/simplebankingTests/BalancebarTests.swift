@@ -280,10 +280,59 @@ final class BalancebarTests: XCTestCase {
         XCTAssertEqual(titel(am: "2026-11-26"), fehlt)
     }
 
-    func test_gehaltUeberfaellig_nebenDerUmsatzliste() {
-        let p = SalaryProgressCalculator.progress(salaryDay: 25, from: tag("2026-11-26"))
-        XCTAssertEqual(PaycheckRightZoneView.salaryLabel(p, wartet: true), L10n.t("Gehalt noch nicht da", "Salary not in yet"))
-        XCTAssertNotEqual(PaycheckRightZoneView.salaryLabel(p, wartet: false), L10n.t("Gehalt noch nicht da", "Salary not in yet"))
+    /// Neben einer offenen Sparrate stand „Alles gebucht“.
+    func test_allesGebucht_nurWennNichtsMehrOffenIst() {
+        func titel(_ punkte: [BisGehaltPunkt]) -> String? {
+            BisGehaltZone(daten: BisGehalt(gehaltAm: tag("2026-12-15"), gehalt: nil, gehaltErkannt: true, punkte: punkte, summe: 0),
+                          groesse: .gross, heute: tag("2026-12-01")).titelRechts
+        }
+        XCTAssertEqual(titel([]), L10n.t("Alles gebucht", "All paid"))
+        XCTAssertEqual(titel([.init(datum: tag("2026-12-05"), name: "Sparplan", betrag: 75, sparen: true)]),
+                       L10n.t("Fixkosten gebucht", "Fixed costs paid"))
+    }
+
+    /// Bis 2.5.2 rechneten die Punkte neben dem Kontostand ihren Gehaltstag selbst: Vier Tage vor dem Termin galt das Gehalt
+    /// dort schon als da, während die Zeile links noch bis dahin zählte.
+    func test_punkteZaehlenBisZumSelbenGehaltstag() {
+        func z(_ heute: String, eingang: String?) -> (tage: Int, vorbei: Int, text: String) {
+            let b = LeftToPayCalculator.cycleBounds(salaryDay: 1, today: tag(heute), actualSalaryArrival: eingang.map(tag))
+            return PaycheckRightZoneView.zeitraum((b.start, b.end), heute: tag(heute))
+        }
+        // Zwei Tage vor dem Termin ist das Geld noch nicht da.
+        var r = z("2026-11-29", eingang: "2026-10-30")
+        XCTAssertEqual([r.tage, r.vorbei], [32, 30])
+        XCTAssertEqual(r.text, L10n.t("Gehalt in 2 Tagen", "Payday in 2 days"))
+        // Es kam früher, dann ist der übernächste Termin dran.
+        r = z("2026-11-27", eingang: "2026-11-27")
+        XCTAssertEqual([r.tage, r.vorbei], [35, 0])
+        XCTAssertEqual(r.text, L10n.t("Heute: Gehaltstag", "Payday today"))
+        XCTAssertEqual(z("2026-11-28", eingang: "2026-11-27").text, L10n.t("Gehalt in 34 Tagen", "Payday in 34 days"))
+        // Es ist fällig und fehlt: Alle Punkte sind vorbei, und es sind nie mehr, als nebeneinander passen.
+        r = z("2026-12-03", eingang: "2026-10-30")
+        XCTAssertEqual([r.tage, r.vorbei], [32, 32])
+        XCTAssertEqual(r.text, L10n.t("Gehalt noch nicht da", "Salary not in yet"))
+        XCTAssertEqual(PaycheckRightZoneView.zeitraum((tag("2026-10-01"), tag("2026-12-01")), heute: tag("2026-12-02")).tage, 36)
+    }
+
+    /// Ohne Gehalt und für alle Konten zusammen gibt es keinen Gehaltstag, also auch keinen Countdown dorthin.
+    func test_punkteOhneGehaltZeigenDenMonat() {
+        var r = PaycheckRightZoneView.zeitraum(nil, heute: tag("2026-11-12"))
+        XCTAssertEqual([r.tage, r.vorbei], [30, 11])
+        XCTAssertEqual(r.text, L10n.t("Noch 19 Tage im Monat", "19 days left this month"))
+        r = PaycheckRightZoneView.zeitraum(nil, heute: tag("2026-11-30"))
+        XCTAssertEqual([r.tage, r.vorbei], [30, 29])
+        XCTAssertEqual(r.text, L10n.t("Noch 1 Tag im Monat", "1 day left this month"))
+    }
+
+    /// Eine Antwort für Punkte, Zeitleiste, Urteil und CLI: Kommt hier ein Gehalt?
+    func test_gehaltKommt() {
+        let heute = tag("2026-11-30")
+        var cfg = BankSlotSettings()
+        XCTAssertFalse(Reichweite.gehaltKommt(cfg, letztes: nil, heute: heute), "der 1. ist nur die Vorgabe")
+        XCTAssertTrue(Reichweite.gehaltKommt(cfg, letztes: tag("2026-10-30"), heute: heute))
+        XCTAssertFalse(Reichweite.gehaltKommt(cfg, letztes: tag("2026-09-01"), heute: heute), "seit drei Monaten keins")
+        cfg.salaryDay = 15
+        XCTAssertTrue(Reichweite.gehaltKommt(cfg, letztes: nil, heute: heute), "selbst eingestellt")
     }
 
     /// Ein Posten unter „Sparen" wird gezeichnet, zählt aber nicht in Anzahl und Summe.

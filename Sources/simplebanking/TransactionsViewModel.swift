@@ -46,12 +46,12 @@ final class TransactionsViewModel: ObservableObject {
     @Published var errorNeedsCredentialUpdate: Bool = false
     @Published var transactions: [TransactionsResponse.Transaction] = [] {
         didSet {
-            // Indizes off-main rebuilden (Search-Index, Fixed-Costs, Subscriptions)
+            // Indizes off-main rebuilden (Suche, Verträge)
             // — bei Unified-Mode + 365-Tage-Import + 3 Banken können das schnell
             // 5–10k Transaktionen werden, jeder Resolver-Call ist nicht-trivial.
             // Vorher synchron auf MainActor → spürbarer UI-Hänger.
             // Filter wird sofort mit ALTEM Index angewandt damit die `.all`-View
-            // nicht stale ist; nach Rebuild wird re-applied (deckt Search/Subs/Fixed).
+            // nicht stale ist; nach Rebuild wird re-applied (deckt Suche und Verträge).
             applyCurrentFilter(resetPage: true)
             scheduleIndexRebuild()
         }
@@ -60,10 +60,10 @@ final class TransactionsViewModel: ObservableObject {
     private var indexGen: Int = 0
     private var indexRebuildTask: Task<Void, Never>?
 
-    /// Berechnet Search-Index, Fixed-Costs-Set und Subscription-IDs off-main
+    /// Berechnet Search-Index und Vertragsbuchungen off-main
     /// auf einem Snapshot der aktuellen Transaktionen. Älterer Rebuild wird
     /// gecancelt; Stale-Results werden via Generation-Token verworfen.
-    private func scheduleIndexRebuild() {
+    func scheduleIndexRebuild() {
         indexGen &+= 1
         let gen = indexGen
         let snapshot = transactions
@@ -78,24 +78,15 @@ final class TransactionsViewModel: ObservableObject {
             // Pure Funktionen / read-only Resolver — safe off-main.
             let search = snapshot.map { Self.computeSearchIndexText($0, cadenceMap: cadence) }
             if Task.isCancelled { return }
-            let fixed = FixedCostsAnalyzer.getFixedCostMerchants(transactions: snapshot)
+            let vertraege = Self.vertragsbuchungen(snapshot)
             if Task.isCancelled { return }
-            let subs = SubscriptionDetector.detect(in: snapshot)
-            if Task.isCancelled { return }
-            var subIDs: Set<String> = []
-            for c in subs {
-                for tx in c.matchedTransactions {
-                    subIDs.insert(TransactionRecord.fingerprint(for: tx))
-                }
-            }
             await MainActor.run {
                 guard self.indexGen == gen else { return }   // stale → discard
                 // Globalen Live-Cache erst HINTER dem Generation-Guard setzen, damit ein
                 // abgebrochener Stale-Task den Kontext nicht überschreibt (für Zeilen/DB).
                 AssignmentRules.setLiveCadence(cadence)
                 self.searchIndex = search
-                self.fixedMerchants = fixed
-                self.subscriptionTxIDs = subIDs
+                self.vertragsbuchungen = vertraege
                 // Re-apply mit frischem Index — relevant für Search/Subs/FixedCosts.
                 self.applyCurrentFilter(resetPage: false)
             }
@@ -108,7 +99,27 @@ final class TransactionsViewModel: ObservableObject {
         scheduleIndexRebuild()
     }
 
-    private var subscriptionTxIDs: Set<String> = []
+    /// Buchung → Reiter, für jeden bestätigten Posten aus „Abos & Verträge".
+    private var vertragsbuchungen: [String: SubscriptionTab] = [:]
+
+    /// Gelesen werden dieselben 400 Tage wie dort: In der Liste selbst steht eine monatliche Zahlung oft nur zweimal,
+    /// und die Filter „Abos" und „Fixkosten" fanden andere Verträge als die Ansicht.
+    nonisolated static func vertragsbuchungen(_ geladen: [TransactionsResponse.Transaction]) -> [String: SubscriptionTab] {
+        var historie = geladen
+        // Die Demo hat keine Datenbank, und ihre Liste reicht so weit zurück.
+        if !geladen.isEmpty, !UserDefaults.standard.bool(forKey: "demoMode") {
+            let konten = Set(geladen.map { $0.slotId ?? TransactionsDatabase.activeSlotId })
+            if let tief = try? TransactionsDatabase.loadUnifiedTransactions(slots: Array(konten), days: 400), tief.count > geladen.count {
+                historie = tief
+            }
+        }
+        let zuordnung = RecurringAssignments.current()
+        var ergebnis: [String: SubscriptionTab] = [:]
+        for k in Verpflichtungen.jeKonto(historie, zuordnung: zuordnung).joined() where Verpflichtungen.istBestaetigt(k, zuordnung: zuordnung) {
+            for tx in k.matchedTransactions { ergebnis[TransactionRecord.fingerprint(for: tx)] = Verpflichtungen.reiter(k, zuordnung: zuordnung) }
+        }
+        return ergebnis
+    }
     @Published var page: Int = 0
     @Published var query: String = "" {
         didSet {
@@ -138,6 +149,8 @@ final class TransactionsViewModel: ObservableObject {
     /// Ende des aktuellen Gehaltszyklus (= nächster erwarteter Gehaltseingang) — derselbe
     /// Zyklus, den `leftToPayAmount` nutzt. Treibt das "bis zum …"-Datum im Untertitel.
     @Published var leftToPayCycleEnd: Date? = nil
+    /// Beginn dazu, für die Punkte neben dem Kontostand. `nil`: Auf diesem Konto kommt kein Gehalt.
+    @Published var leftToPayCycleStart: Date? = nil
     /// Balancebar, Ansicht 2: Monatspaare der letzten sechs Monate, ohne Umbuchungen.
     @Published var einAusMonate: [EinAusMonat] = []
     /// Balancebar, Ansicht 3: offene Posten bis zum Gehalt. Aus derselben Rechnung wie
@@ -203,7 +216,6 @@ final class TransactionsViewModel: ObservableObject {
     private var queryTask: Task<Void, Never>?
     private var searchIndex: [String] = []
     private var uniqueDateCache: [String] = []
-    private var fixedMerchants: Set<String> = []
 
     deinit {
         queryTask?.cancel()
@@ -301,7 +313,7 @@ final class TransactionsViewModel: ObservableObject {
                 query: parsed,
                 transactions: transactions,
                 searchIndex: searchIndex,
-                subscriptionIDs: subscriptionTxIDs
+                subscriptionIDs: Set(vertragsbuchungen.filter { $0.value == .abos }.keys)
             )
         }
 
@@ -314,12 +326,9 @@ final class TransactionsViewModel: ObservableObject {
         case .expense:
             base = base.filter { $0.parsedAmount < 0 }
         case .subscriptions:
-            base = base.filter { tx in
-                guard tx.parsedAmount < 0 else { return false }
-                return subscriptionTxIDs.contains(TransactionRecord.fingerprint(for: tx))
-            }
+            base = base.filter { vertragsbuchungen[TransactionRecord.fingerprint(for: $0)] == .abos }
         case .fixedCosts:
-            base = base.filter { FixedCostsAnalyzer.isFixedCost($0, fixedMerchants: fixedMerchants) }
+            base = base.filter { vertragsbuchungen[TransactionRecord.fingerprint(for: $0)].map(Verpflichtungen.fixkostenReiter.contains) == true }
         case .uncategorized:
             base = base.filter { TransactionCategorizer.category(for: $0) == .sonstiges }
         case .pending:

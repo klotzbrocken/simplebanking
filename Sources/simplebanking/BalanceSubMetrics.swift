@@ -86,12 +86,12 @@ struct BalanceSubMetrics: Equatable {
 
 struct BalanceSubMetricsLabel: View {
     let metrics: BalanceSubMetrics
-    /// `true` = nur die Tages-Budget-Zeile („€ Z/Tag verfügbar") zeigen, ohne „bis zum X.".
+    /// `true` = nur die Tages-Budget-Zeile („€ Z/Tag frei") zeigen, ohne „bis zum X.".
     /// Overdrawn-Warnung bleibt unverändert (kritisch), `.unknown` rendert nichts.
     /// Fehlt das Gehalt noch, gibt es keinen Betrag pro Tag, dann steht hier der ganze.
     var dayOnly: Bool = false
     /// `true` = Kompakt-Format für schmale Container (z.B. 348-px-Flyout): „1.234 € bis 15.05."
-    /// statt „1.234 € bis zum 15. verfügbar". Der breite Transactions-Panel nutzt weiter das
+    /// statt „1.234 € frei bis zum 15.". Der breite Transactions-Panel nutzt weiter das
     /// längere Format.
     var compact: Bool = false
 
@@ -134,29 +134,26 @@ struct BalanceSubMetricsLabel: View {
         (AppLanguage.resolved() == .de ? shortDateDE : shortDateEN).string(from: d)
     }
 
-    /// „X € bis zum 15. verfügbar". Liegt das Zyklusende NICHT im aktuellen Monat
+    /// „X € frei bis zum 15.". Liegt das Zyklusende NICHT im aktuellen Monat
     /// (Gehalt kam → neuer Zyklus → Folgemonat greift), wird der Monat numerisch
-    /// ergänzt: „X € bis 15.08. verfügbar". Der ausgeschriebene Monatsname wurde
-    /// im Panel abgeschnitten („…verfü…") — das Kurzdatum passt immer.
+    /// ergänzt: „X € frei bis 15.08.". Der ausgeschriebene Monatsname wurde
+    /// im Panel abgeschnitten — das Kurzdatum passt immer.
+    /// „Frei" heißt der Betrag überall. „Verfügbar" ist der Stand ohne Vorgemerktes, wie ihn die Bank zeigt.
     func untilText() -> String {
         let cal = Calendar.current
         let amount = euro(metrics.availableAmount)
         let day = cal.component(.day, from: metrics.cycleEnd)
         let isDE = AppLanguage.resolved() == .de
         let sameMonth = cal.isDate(metrics.cycleEnd, equalTo: Date(), toGranularity: .month)
-        if sameMonth, !metrics.wartet {
-            return isDE ? "\(amount) bis zum \(day). verfügbar"
-                        : "\(amount) until \(day). available"
-        }
+        if isDE, sameMonth, !metrics.wartet { return "\(amount) frei bis zum \(day)." }
         let short = shortCycleEnd()
-        return isDE ? "\(amount) bis \(short) verfügbar"
-                    : "\(amount) until \(short) available"
+        return isDE ? "\(amount) frei bis \(short)" : "\(amount) free until \(short)"
     }
 
     func normalText() -> String {
         if dayOnly, !metrics.wartet {
             let amount = euro(metrics.dailyBudget.rounded(.down))
-            return L10n.t("\(amount)/Tag verfügbar", "\(amount)/day available")
+            return L10n.t("\(amount)/Tag frei", "\(amount)/day free")
         }
         guard compact else { return untilText() }
         let amount = euro(metrics.availableAmount)
@@ -168,9 +165,8 @@ struct BalanceSubMetricsLabel: View {
         // immer im Folgemonat — „bis 1." wäre mehrdeutig, „01.08." ist eindeutig UND kurz.
         let amount = euro(-metrics.availableAmount)
         let until = shortCycleEnd()
-        return AppLanguage.resolved() == .de
-            ? "\(amount) überzogen bis \(until)"
-            : "\(amount) overdrawn until \(until)"
+        // Nicht „überzogen": Das ist ein Konto im Minus. Hier fehlt das Geld erst nach den festen Posten.
+        return L10n.t("Es fehlen \(amount) bis \(until)", "\(amount) short until \(until)")
     }
 
     // Bei aktivem Theme trägt der Untertitel Theme-Schrift und -Farbe. BTX setzt die

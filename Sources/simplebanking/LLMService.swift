@@ -42,7 +42,11 @@ private struct DateScope {
 }
 
 private struct QueryPlan {
+    /// Was die App schon weiß, statt es hier ein zweites Mal zu raten. Steht für den zweiten Platzhalter im SQL.
+    enum Auswahl { case abos, fixkosten, gespartes }
+
     let sql: String
+    var auswahl: Auswahl?
     let renderAnswer: ([[String: String]]) -> String
 }
 
@@ -63,10 +67,6 @@ enum LLMService {
 
     private static let insuranceKeywords: [String] = [
         "versicherung", "versicher", "huk", "huk-coburg", "allianz", "axa", "generali", "barmenia", "signal iduna", "provinzial", "hansemerkur", "devk", "lvm",
-    ]
-
-    private static let subscriptionKeywords: [String] = [
-        "spotify", "netflix", "disney", "youtube", "youtube premium", "apple services", "apple.com/bill", "google", "google play", "amazon prime", "prime video", "adobe", "chatgpt", "openai", "anthropic", "claude", "figma", "notion", "dazn", "sky", "waipu",
     ]
 
     private static let merchantKeywordCandidates: [String] = [
@@ -117,10 +117,15 @@ enum LLMService {
         // (inkl. Merchant-/Suchtext-Ausdrücke) zugreifen — es verlässt nichts den Mac.
         // Der Slot-Scope gilt aber auch hier: eine Antwort muss sich auf das AKTIVE
         // Konto beziehen, sonst summiert sie über alle Konten (falsche Zahlen).
+        if containsAny(normalize(normalizedQuestion), needles: ["kontostand", "saldo"]),
+           let saldo = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slotId)") as? Double {
+            return LLMAnswer(sql: "", resultRows: [], answerText: "Dein Kontostand beim letzten Abruf: \(formatEUR(saldo)).")
+        }
         if let plan = ruleBasedPlan(for: normalizedQuestion) {
             let safeSQL = try SQLGuard.validatedReadOnlySQL(plan.sql, defaultLimit: 200)
-            let rows = try TransactionsDatabase.executeReadOnlyQuery(sql: safeSQL, arguments: [slotId])
-            return LLMAnswer(sql: safeSQL, resultRows: rows, answerText: plan.renderAnswer(rows))
+            let auswahl = try plan.auswahl.map { try Self.auswahl($0, slotId: slotId) }
+            let rows = try TransactionsDatabase.executeReadOnlyQuery(sql: safeSQL, arguments: [slotId] + (auswahl.map { [$0.ids] } ?? []))
+            return LLMAnswer(sql: safeSQL, resultRows: rows, answerText: plan.renderAnswer(rows) + (auswahl?.nachsatz ?? ""))
         }
 
         // Freitext-Frage → externer KI-Anbieter. Hier gilt Datensparsamkeit + Slot-Scope:
@@ -137,6 +142,29 @@ enum LLMService {
             apiKey: normalizedKey
         )
         return LLMAnswer(sql: safeSQL, resultRows: rows, answerText: answer)
+    }
+
+    /// Buchungen als JSON-Liste und ein Satz dazu: die Verträge aus „Abos & Verträge" oder alles Gesparte. Bis 2.5.2 galten
+    /// hier zwei Buchungen beim selben Händler als Fixkosten, also auch der Supermarkt.
+    private static func auswahl(_ art: QueryPlan.Auswahl, slotId: String) throws -> (ids: String, nachsatz: String) {
+        let zuordnung = RecurringAssignments.current()
+        let buchungen = try TransactionsDatabase.loadUnifiedTransactions(slots: [slotId], days: 400)
+        let liste = Verpflichtungen.liste(buchungen: buchungen, dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slotId),
+                                          zuordnung: zuordnung)
+        let ids: [String], nachsatz: String
+        if art == .gespartes {
+            ids = MCPSchnappschuss.nichtGezaehlt(buchungen, sparKennungen: EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
+                .filter { $0.value == "savings" }.map(\.key)
+            nachsatz = ids.isEmpty ? "" : "\nGespartes zählt nicht als Ausgabe."
+        } else {
+            let posten = liste.filter {
+                Verpflichtungen.istFixkosten($0, zuordnung: zuordnung) && (art == .fixkosten || Verpflichtungen.reiter($0, zuordnung: zuordnung) == .abos)
+            }
+            ids = posten.flatMap(\.matchedTransactions).compactMap(\.dbTxId)
+            nachsatz = posten.isEmpty ? ""
+                : "\nIm Monat sind es laut „Abos & Verträge“ \(formatEUR(posten.reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }))."
+        }
+        return (String(decoding: try JSONEncoder().encode(ids), as: UTF8.self), nachsatz)
     }
 
     // MARK: - Rule-based SQL for frequent intents
@@ -222,9 +250,10 @@ enum LLMService {
             ROUND(COALESCE(SUM(-betrag), 0), 2) AS summe_ausgaben
         FROM transactions
         WHERE betrag < 0\(scope.sqlClause)
+          AND tx_id NOT IN (SELECT value FROM json_each(?))
         """
 
-        return QueryPlan(sql: sql) { rows in
+        return QueryPlan(sql: sql, auswahl: .gespartes) { rows in
             let count = intValue(from: rows, key: "anzahl_ausgaben")
             let total = doubleValue(from: rows, key: "summe_ausgaben")
 
@@ -302,13 +331,14 @@ enum LLMService {
                    \(effectiveMerchantExpression) AS merchant
             FROM transactions
             WHERE betrag < 0\(scope.sqlClause)
+              AND tx_id NOT IN (SELECT value FROM json_each(?))
         )
         GROUP BY merchant
         ORDER BY summe_ausgaben DESC
         LIMIT 10
         """
 
-        return QueryPlan(sql: sql) { rows in
+        return QueryPlan(sql: sql, auswahl: .gespartes) { rows in
             guard !rows.isEmpty else {
                 return "Ich konnte \(scope.description) keine Ausgaben finden."
             }
@@ -394,15 +424,15 @@ enum LLMService {
             SELECT betrag,
                    \(effectiveMerchantExpression) AS merchant
             FROM transactions
-            WHERE betrag < 0
-              AND (\(containsAnyTermsClause(subscriptionKeywords)))\(scope.sqlClause)
+            WHERE betrag < 0\(scope.sqlClause)
+              AND tx_id IN (SELECT value FROM json_each(?))
         )
         GROUP BY merchant
         ORDER BY summe_ausgaben DESC
         LIMIT 20
         """
 
-        return QueryPlan(sql: sql) { rows in
+        return QueryPlan(sql: sql, auswahl: .abos) { rows in
             guard !rows.isEmpty else {
                 return "Ich konnte \(scope.description) keine Abo-Ausgaben finden."
             }
@@ -438,19 +468,19 @@ enum LLMService {
                    \(effectiveMerchantExpression) AS merchant
             FROM transactions
             WHERE betrag < 0\(scope.sqlClause)
+              AND tx_id IN (SELECT value FROM json_each(?))
         )
         GROUP BY merchant
-        HAVING anzahl_buchungen >= 2
-        ORDER BY anzahl_buchungen DESC, summe_ausgaben DESC
+        ORDER BY summe_ausgaben DESC
         LIMIT 15
         """
 
-        return QueryPlan(sql: sql) { rows in
+        return QueryPlan(sql: sql, auswahl: .fixkosten) { rows in
             guard !rows.isEmpty else {
-                return "Ich konnte \(scope.description) keine klaren Fixkosten erkennen."
+                return "Ich konnte \(scope.description) keine Fixkosten finden."
             }
 
-            var lines: [String] = ["Das sieht \(scope.description) nach deinen wahrscheinlichsten Fixkosten aus:"]
+            var lines: [String] = ["Deine Fixkosten \(scope.description):"]
             for row in rows.prefix(6) {
                 let merchant = stringValue(in: row, key: "merchant", fallback: "Unbekannt")
                 let count = intValue(in: row, key: "anzahl_buchungen")
@@ -501,9 +531,10 @@ enum LLMService {
             ROUND(COALESCE(SUM(betrag), 0), 2) AS saldo
         FROM transactions
         WHERE 1 = 1\(scope.sqlClause)
+          AND tx_id NOT IN (SELECT value FROM json_each(?))
         """
 
-        return QueryPlan(sql: sql) { rows in
+        return QueryPlan(sql: sql, auswahl: .gespartes) { rows in
             let count = intValue(from: rows, key: "anzahl_buchungen")
             let incomes = doubleValue(from: rows, key: "summe_einnahmen")
             let expenses = doubleValue(from: rows, key: "summe_ausgaben")
@@ -513,7 +544,7 @@ enum LLMService {
                 return "Ich konnte \(scope.description) keine Buchungen finden."
             }
 
-            return "Kurzüberblick \(scope.description): Du hattest \(formatEUR(incomes)) Einnahmen und \(formatEUR(expenses)) Ausgaben. Unterm Strich liegt dein Saldo bei \(formatEUR(saldo)) (\(count) Buchungen)."
+            return "Kurzüberblick \(scope.description): Du hattest \(formatEUR(incomes)) Einnahmen und \(formatEUR(expenses)) Ausgaben. Unterm Strich sind das \(formatEUR(saldo)) (\(count) Buchungen)."
         }
     }
 
@@ -609,7 +640,7 @@ enum LLMService {
 
         if containsAny(normalizedQuestion, needles: ["letzten monat", "vorherigen monat"]) {
             return DateScope(
-                sqlClause: " AND strftime('%Y-%m', buchungsdatum) = strftime('%Y-%m', date('now', '-1 month'))",
+                sqlClause: " AND strftime('%Y-%m', buchungsdatum) = strftime('%Y-%m', date('now', 'start of month', '-1 month'))",
                 description: "im letzten Monat"
             )
         }
@@ -758,6 +789,7 @@ enum LLMService {
         - Verwende vorzugsweise `buchungsdatum` für zeitliche Gruppierung.
         - Beträge < 0 sind Ausgaben, Beträge > 0 Einnahmen.
         - Für Summen von Ausgaben nutze `SUM(-betrag)` mit `WHERE betrag < 0`.
+        - Buchungen mit `kategorie = 'Sparen'` sind Gespartes und keine Ausgabe.
         - Bei "wie viel"-Fragen nutze Aggregation (SUM/COUNT) statt Einzelzeilen.
         - Für Textsuche bevorzugt `search_text` verwenden (Fallback: `effective_merchant`, `empfaenger`, `verwendungszweck`).
         - Wenn sinnvoll: Monatsaggregation über `strftime('%Y-%m', buchungsdatum)`.

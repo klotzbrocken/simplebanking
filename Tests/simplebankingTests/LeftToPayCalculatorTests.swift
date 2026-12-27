@@ -37,6 +37,14 @@ final class LeftToPayCalculatorTests: XCTestCase {
         XCTAssertEqual(b.end, day(2027, 1, 1))
     }
 
+    /// Kam das Gehalt früher, beginnt der Zyklus an diesem Tag, auch wenn der Gehaltstag inzwischen vorbei ist.
+    func test_cycleBounds_beginntMitDemEingang() {
+        for heute in [day(2026, 10, 31), day(2026, 11, 1), day(2026, 11, 20)] {
+            let b = LeftToPayCalculator.cycleBounds(salaryDay: 1, today: heute, actualSalaryArrival: day(2026, 10, 30))
+            XCTAssertEqual([b.start, b.end], [day(2026, 10, 30), day(2026, 12, 1)])
+        }
+    }
+
     /// Gehaltstag war gestern, das Geld fehlt noch: Die Periode läuft weiter, seit dem letzten Eingang.
     func test_cycleBounds_gehaltUeberfaellig() {
         let b = LeftToPayCalculator.cycleBounds(salaryDay: 25, today: day(2026, 11, 26), actualSalaryArrival: day(2026, 10, 23))

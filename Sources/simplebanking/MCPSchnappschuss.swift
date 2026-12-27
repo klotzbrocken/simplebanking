@@ -53,12 +53,13 @@ enum MCPSchnappschuss {
     /// kämen erst beim nächsten Kontowechsel zurück.
     static func schreibe(slotId: String,
                          bankName: String?,
-                         gehaltstag: Int,
+                         gehaltstag: Int?,
                          zyklusStart: Date,
                          zyklusEnde: Date,
                          liste: [SubscriptionCandidate],
                          offen: LeftToPayCalculator.Offen,
                          zuordnung: RecurringAssignments,
+                         buchungen: [TransactionsResponse.Transaction] = [],
                          lage: Reichweite.Lage? = nil) {
         // Dieselbe Liste wie „Abos & Verträge" und „Fixkosten offen" (`Verpflichtungen`).
         // Bis 2.3.1 kamen `fixed_costs` und die Summen aus einem zweiten Erkenner, ohne
@@ -96,8 +97,7 @@ enum MCPSchnappschuss {
             // Ohne Takt kein Termin. Vorher stand hier für Unregelmäßiges das Datum der
             // letzten Buchung, also ein Tag in der Vergangenheit.
             // Auch keiner, wenn der letzte so lange verstrichen ist, dass nichts mehr kommt.
-            e["next_due"] = k.naechsterTermin(heute: Date())
-                .map { tag.string(from: Faelligkeit.buchungstag($0, amWochenende: amWochenende, .current)) } ?? NSNull()
+            e["next_due"] = k.naechsteBuchung(amWochenende: amWochenende).map(tag.string) ?? NSNull()
             if let c = k.cancellationEntry {
                 e["cancellation_url"] = c.url.absoluteString
                 if let n = c.note { e["cancellation_note"] = n }
@@ -110,18 +110,26 @@ enum MCPSchnappschuss {
         let sparen = bestaetigt.filter { Verpflichtungen.reiter($0, zuordnung: zuordnung) == .sparen }
 
         /// „Reicht mein Geld?“, wie die App es zeigt. Ohne Urteil fehlt der Eintrag.
-        func urteil(_ v: Vorschau, bis: Date) -> [String: Any] {
-            ["verdict": ["reicht": "enough", "knapp": "tight", "reichtNicht": "not_enough"][v.urteil.rawValue] ?? "",
-             "until": tag.string(from: bis), "days": v.tage,
-             "usual_spending_from_eur": v.gerundet.von, "usual_spending_to_eur": v.gerundet.bis,
-             "available_eur": gerundet(Double(v.verfuegbar) / 100), "enough_in_10_periods": v.vonZehn,
-             "excluded_large_payments": v.grosse.count]
+        func urteil(_ v: Vorschau, _ lage: Reichweite.Lage, bis: Date, gehalt: Bool) -> [String: Any] {
+            func euro(_ cent: Int) -> NSDecimalNumber { gerundet(Double(cent) / 100) }
+            var e: [String: Any] = ["verdict": ["reicht": "enough", "knapp": "tight", "reichtNicht": "not_enough"][v.urteil.rawValue] ?? "",
+                                    "until": tag.string(from: bis), "days": v.tage, "buffer_eur": euro(lage.pufferCent), "excluded_large_payments": v.grosse.count]
+            e["enough_in_10_periods"] = v.vonZehn
+            let zahlen: [String: Any]
+            if gehalt {
+                zahlen = ["free_eur": euro(v.frei), "usual_spending_from_eur": euro(v.alltag.von), "usual_spending_to_eur": euro(v.alltag.bis),
+                          "expected_spending_eur": euro(v.mittel), "expected_income_eur": euro(v.kommt)]
+            } else {
+                let t = v.tief(puffer: lage.pufferCent)
+                zahlen = ["lowest_balance_eur": euro(t.stand), "lowest_balance_from_eur": euro(t.von), "lowest_balance_to_eur": euro(t.bis),
+                          "lowest_on": Calendar.current.date(byAdding: .day, value: v.engster, to: lage.heute).map(tag.string) ?? ""]
+            }
+            return e.merging(zahlen) { a, _ in a }
         }
 
         var konto: [String: Any] = [
             "bank_name": bankName ?? "",
             "updated_at": iso().string(from: Date()),
-            "salary_day": gehaltstag,
             "cycle_start": tag.string(from: zyklusStart),
             "cycle_end": tag.string(from: zyklusEnde),
             "monthly_total_eur": gerundet(kosten.reduce(0) { $0 + Verpflichtungen.monatsbetrag($1) }),
@@ -129,11 +137,13 @@ enum MCPSchnappschuss {
             "open_total_eur": gerundet(offen.kosten),
             "open_savings_eur": gerundet(offen.sparen),
             "fixed_costs": kosten.map(eintrag),
-            "subscriptions": liste.map(eintrag)
+            "subscriptions": liste.map(eintrag),
+            "not_counted": nichtGezaehlt(buchungen, sparKennungen: EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
         ]
+        konto["salary_day"] = gehaltstag
         if let lage, let monatsende = Calendar.current.date(byAdding: .day, value: 30, to: lage.heute) {
-            if let v = lage.vorschau, let termin = lage.termin { konto["forecast_until_salary"] = urteil(v, bis: termin) }
-            if let v = lage.termin == nil ? lage.vorschau : lage.monat { konto["forecast_30_days"] = urteil(v, bis: monatsende) }
+            if let v = lage.vorschau, let termin = lage.termin { konto["forecast_until_salary"] = urteil(v, lage, bis: termin, gehalt: true) }
+            if let v = lage.termin == nil ? lage.vorschau : lage.monat { konto["forecast_30_days"] = urteil(v, lage, bis: monatsende, gehalt: false) }
         }
 
         var wurzel: [String: Any] = ["schema": 1, "slots": [String: Any]()]
@@ -155,6 +165,20 @@ enum MCPSchnappschuss {
         } catch {
             AppLogger.log("Auswertungs-Schnappschuss nicht geschrieben: \(error.localizedDescription)",
                           category: "MCP", level: "WARN")
+        }
+    }
+
+    /// Was in Monatssummen nicht zählt, je Buchung mit Grund: `savings` nie, `own_transfer` (zwischen eigenen Konten) nicht
+    /// über alle Konten zusammen. Dieselbe Regel wie Balancebar, Kalender und Bericht. Ohne sie nannten `sb summary` und die
+    /// KI für denselben Monat andere Ausgaben als die App.
+    static func nichtGezaehlt(_ buchungen: [TransactionsResponse.Transaction], sparKennungen: Set<String>) -> [String: String] {
+        buchungen.reduce(into: [:]) { gruende, tx in
+            guard let id = tx.dbTxId else { return }
+            if !EinAusDaten.zaehlt(tx, sparKennungen: sparKennungen, ohneUmbuchungen: false) {
+                gruende[id] = "savings"
+            } else if TransactionCategorizer.istInterneUmbuchung(tx) {
+                gruende[id] = "own_transfer"
+            }
         }
     }
 

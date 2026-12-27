@@ -10,15 +10,13 @@ struct UpcomingCharge: Equatable, Identifiable {
     let frequency: PaymentFrequency
     let groupKey: String
     var isForecast: Bool = true
+    /// „Sparen" zählt nicht zu den Fixkosten, geht aber vom Konto. Der Kalender nennt es deshalb getrennt.
+    var sparen: Bool = false
 }
 
-/// Projects the rows of „Abos & Verträge" (`Verpflichtungen`, mapped to `RecurringPayment`) forward in time so the
-/// subscription calendar can show what's *coming*. Pure / deterministic — all reference dates are
-/// passed in explicitly (no `Date()` inside) so it is fully testable.
-///
-/// Source is auto-detection only: subscriptions billed quarterly/yearly that fall outside the
-/// visible transaction window simply won't be projected (manual marking is intentionally out of
-/// scope for now). `.irregular` payments are never projected.
+/// Puts the rows of „Abos & Verträge" (`Verpflichtungen`) on the days of the subscription calendar, booked ones and
+/// what's *coming*. Contracts billed quarterly/yearly that fall outside the loaded transactions are missing here.
+/// `.irregular` payments are never projected.
 enum AbosForecast {
 
     static let calendar: Calendar = {
@@ -59,72 +57,23 @@ enum AbosForecast {
         dateParser.string(from: date)
     }
 
-    /// First booking day strictly after `after`, anchored on `lastDate` and stepped by the frequency
-    /// (`Faelligkeit.buchungstag`). Returns `nil` for irregular/unparseable input.
-    ///
-    /// Jeder Termin wird von `lastDate` aus gezählt, nicht vom vorigen: Sonst bleibt ein
-    /// Vertrag vom 31. nach dem Februar für immer am 28. (bis 2.5.1).
-    static func nextPaymentDate(after: Date, lastDate: String, frequency: PaymentFrequency,
-                                stichtag: Int? = nil, amWochenende: Bool = false) -> Date? {
-        vereinbart(after: after, lastDate: lastDate, frequency: frequency, stichtag: stichtag, amWochenende: amWochenende)
-            .map { Faelligkeit.buchungstag($0, amWochenende: amWochenende, calendar) }
-    }
-
-    /// Der vereinbarte Termin zu `nextPaymentDate`. Von ihm aus zählen die weiteren, nicht vom verschobenen Buchungstag.
-    private static func vereinbart(after: Date, lastDate: String, frequency: PaymentFrequency, stichtag: Int?,
-                                   amWochenende: Bool) -> Date? {
-        guard let step = monthStep(frequency), let anchor = parseDate(lastDate) else { return nil }
-        let afterDay = calendar.startOfDay(for: after)
-        let tag = stichtag ?? calendar.component(.day, from: anchor)
-        var d = anchor
-        var n = 0
-        while Faelligkeit.buchungstag(d, amWochenende: amWochenende, calendar) <= afterDay {
-            n += 1
-            d = step < 0 ? calendar.termin(tag, takt: step, mal: n, nach: anchor)
-                         : calendar.folgetermin(tag, monate: step * n, nach: anchor)
-        }
-        return d
-    }
-
-    /// All expected charges in `(from, until]` for the given recurring payments.
-    /// Sorted ascending by date. Payments below `minConfidence` or `.irregular` are skipped
-    /// (same 0.6 threshold `LeftToPayCalculator` uses).
-    static func project(
-        payments: [RecurringPayment],
-        from: Date,
-        until: Date,
-        amWochenende: Bool = false,
-        minConfidence: Double = 0.6
-    ) -> [UpcomingCharge] {
-        let fromDay = calendar.startOfDay(for: from)
-        let untilDay = calendar.startOfDay(for: until)
-        guard fromDay <= untilDay else { return [] }
-
-        var charges: [UpcomingCharge] = []
-        for p in payments where p.frequency != .irregular && p.confidence >= minConfidence {
-            guard let step = monthStep(p.frequency),
-                  let erster = vereinbart(after: fromDay, lastDate: p.lastDate, frequency: p.frequency,
-                                          stichtag: p.stichtag, amWochenende: amWochenende),
-                  let ende = calendar.date(byAdding: .day, value: 1, to: untilDay)
-            else { continue }
-            let tag = p.stichtag ?? parseDate(p.lastDate).map { calendar.component(.day, from: $0) } ?? 1
-            for d in Faelligkeit.alle(ab: erster, tag: tag, monate: step, vor: ende, amWochenende: amWochenende, calendar) {
-                charges.append(UpcomingCharge(
-                    date: Faelligkeit.buchungstag(d, amWochenende: amWochenende, calendar),
-                    merchant: p.merchant,
-                    amount: -abs(p.averageAmount),
-                    frequency: p.frequency,
-                    groupKey: p.groupKey
-                ))
+    /// Every booked and expected charge of the confirmed contracts, from the lists of `Verpflichtungen.jeKonto`, up to
+    /// and including the twelfth month after this one. Expected dates are the ones „Fixkosten offen" counts
+    /// (`offeneTermine`): an overdue one stands on today, a pending one is expected until the bank has booked it.
+    static func charges(_ konten: [[SubscriptionCandidate]], zuordnung: RecurringAssignments, heute: Date = Date()) -> [UpcomingCharge] {
+        let bis = calendar.termin(1, monate: 13, nach: heute), tag = calendar.startOfDay(for: heute)
+        return konten.flatMap { liste in
+            let amWochenende = liste.buchenAmWochenende
+            return liste.filter { Verpflichtungen.istBestaetigt($0, zuordnung: zuordnung) }.flatMap { k in
+                let sparen = Verpflichtungen.reiter(k, zuordnung: zuordnung) == .sparen
+                func charge(_ datum: Date, _ betrag: Double, erwartet: Bool) -> UpcomingCharge {
+                    UpcomingCharge(date: datum, merchant: k.displayName, amount: -abs(betrag), frequency: k.cadence,
+                                   groupKey: k.id, isForecast: erwartet, sparen: sparen)
+                }
+                return k.matchedTransactions.filter { $0.parsedAmount < 0 && !$0.istVorgemerkt }.compactMap { t in
+                    parseDate(String((t.bookingDate ?? t.valueDate ?? "").prefix(10))).map { charge($0, t.parsedAmount, erwartet: false) }
+                } + k.offeneTermine(vor: bis, heute: heute, amWochenende: amWochenende).map { charge(max($0, tag), k.lastAmount, erwartet: true) }
             }
         }
-        return charges.sorted { $0.date < $1.date }
-    }
-
-    /// Whole days from `from` to `to` (start-of-day granularity). May be negative.
-    static func daysUntil(from: Date, to: Date) -> Int {
-        let a = calendar.startOfDay(for: from)
-        let b = calendar.startOfDay(for: to)
-        return calendar.dateComponents([.day], from: a, to: b).day ?? 0
     }
 }

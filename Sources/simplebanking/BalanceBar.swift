@@ -702,15 +702,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private func computeUnifiedBalanceTitle() -> String? {
         guard txVM.isUnifiedMode else { return nil }
         let store = MultibankingStore.shared
-        let slots = store.slots
         guard store.realSlotCount > 1 else { return nil }
-        // Read cached balances; skip slots without a cached value (never synced)
-        var byCurrency: [String: Double] = [:]
-        for slot in slots {
-            guard let balance = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double else { continue }
-            let currency = slot.currency ?? "EUR"
-            byCurrency[currency, default: 0] += Glatt.anzeigeSaldo(balance, slotId: slot.id)
-        }
+        let byCurrency = Glatt.summe(store.slots)
         guard !byCurrency.isEmpty else { return nil }
         // Sort by abs(balance) descending, cap at 2 currencies + "+N"
         let sorted = byCurrency.sorted { abs($0.value) > abs($1.value) }
@@ -743,8 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             // Händler-/PayPal-Slots: das Marken-Logo direkt nutzen — wird NICHT über
             // BankLogoAssets aufgelöst.
             let logo = slot.brandLogoImage ?? BankLogoStore.shared.image(for: brand)
-            let balance = (UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double)
-                .map { Glatt.anzeigeSaldo($0, slotId: slot.id) }
+            let balance = Glatt.anzeigeSaldo(slot)
             let currency = slot.currency ?? "EUR"
             let symbol: String
             switch currency {
@@ -795,12 +787,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         guard txVM.isUnifiedMode else { return [:] }
         let store = MultibankingStore.shared
         guard store.realSlotCount > 1 else { return [:] }
-        var jeWaehrung: [String: Double] = [:]
-        for slot in store.slots where !slot.isReceiptSlot {
-            guard let b = UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double else { continue }
-            jeWaehrung[slot.currency ?? "EUR", default: 0] += Glatt.anzeigeSaldo(b, slotId: slot.id)
-        }
-        return jeWaehrung
+        return Glatt.summe(store.slots)
     }
 
     /// Zahlenwert der Flyout-Summe — nur belastbar, wenn alle Konten dieselbe Währung
@@ -1639,6 +1626,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         NotificationCenter.default.addObserver(forName: .slotSettingsChanged, object: nil, queue: .main) { [weak self] _ in
             self?.refreshFlyoutIfVisible()
             self?.recomputeLeftToPay()
+            // Ein bestätigter oder verschobener Vertrag ändert auch, was die Filter finden.
+            self?.txVM.scheduleIndexRebuild()
             // Menüleisten-Button neu rendern, damit der Money-Mood-Emoji-Toggle
             // (Settings → Verhalten) sofort wirkt, statt erst beim nächsten Refresh.
             self?.updateMenuBarButton()
@@ -2858,8 +2847,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }
         MultibankingStore.shared.injectDemoSlots([demoSlot])
 
-        var seed = UInt64(truncatingIfNeeded: demoSeed)
-        let fake = FakeData.demoBalance(seed: &seed)
+        let fake = FakeData.demoSalden(seed: demoSeed, anzahl: 1)[0]
         UserDefaults.standard.set(fake, forKey: "simplebanking.cachedBalance.\(demoSlot.id)")
         merkeDemoName(demoSlot)
         spiegleDemoUmsaetze(slotIds: [demoSlot.id])
@@ -3005,12 +2993,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Keep user's unified mode preference — don't force it on for demo
 
         // Compute per-slot balances and store for flyout; save demo-specific slot settings
-        var total = 0.0
+        let stand = demoStaende()
         for (i, slot) in demoSlots.enumerated() {
-            let b = FakeData.demoBalance(seed: &seed, slotProfile: i)
-            UserDefaults.standard.set(b, forKey: "simplebanking.cachedBalance.\(slot.id)")
             merkeDemoName(slot)
-            total += b
             var settings = BankSlotSettingsStore.load(slotId: slot.id)
             settings.salaryDay  = FakeData.demoSalaryDay(slotProfile: i)
             settings.dispoLimit = FakeData.demoDispoLimit(slotProfile: i)
@@ -3018,9 +3003,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         }
         spiegleDemoUmsaetze(slotIds: demoSlots.map(\.id))
 
-        lastBalance = total
-        lastShownTitle = formatEURNoDecimals(String(format: "%.2f", total))
-        txVM.currentBalance = formatEURWithCents(total)
+        lastBalance = stand
+        lastShownTitle = formatEURNoDecimals(String(format: "%.2f", stand))
+        txVM.currentBalance = formatEURWithCents(stand)
         txVM.connectedBankIBAN = nil
         applyBalanceDisplayModeConstraints()
         updateStatusBalanceTitle()
@@ -3039,6 +3024,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         if let activeDemo = MultibankingStore.shared.activeSlot ?? demoSlots.first {
             applySlotToViewModel(activeDemo)
         }
+    }
+
+    /// Legt die Stände aller Demokonten ab und nennt den gezeigten: das aktive Konto oder alle zusammen.
+    private func demoStaende() -> Double {
+        let store = MultibankingStore.shared, salden = FakeData.demoSalden(seed: demoSeed, anzahl: store.slots.count)
+        for (slot, b) in zip(store.slots, salden) { UserDefaults.standard.set(b, forKey: "simplebanking.cachedBalance.\(slot.id)") }
+        return txVM.isUnifiedMode || !salden.indices.contains(store.activeIndex) ? salden.reduce(0, +) : salden[store.activeIndex]
     }
 
     // MARK: - REWE eBon Demo
@@ -3080,6 +3072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         for i in 0..<3 {
             UserDefaults.standard.removeObject(forKey: "simplebanking.cachedBalance.demo-slot-\(i)")
             UserDefaults.standard.removeObject(forKey: "simplebanking.demoSlotName.demo-slot-\(i)")
+            UserDefaults.standard.removeObject(forKey: Verpflichtungen.speicherschluessel("demo-slot-\(i)"))
             BankSlotSettingsStore.delete(slotId: "demo-slot-\(i)")
         }
         // REWE-eBon-Demo: Cache + Fake-Bons löschen.
@@ -4113,6 +4106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             var sawAny = false
             var gebuehr: Double? = nil
             var cycleEndForDisplay: Date? = nil   // gleicher Zyklus für die Untertitel-Anzeige
+            var cycleStartForDisplay: Date? = nil // nur, wenn hier ein Gehalt kommt
             var balanceChange: BalanceChange.Anzeige = .nichts
             var balanceChangeEuro: Double = 0
             // Balancebar: Buchungen für „Einnahmen vs. Ausgaben" (im Aggregat aller Konten)
@@ -4121,110 +4115,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             var einAusBuchungen: [TransactionsResponse.Transaction] = []
             var sparKennungen = Set<String>()
             var bisGehalt: BisGehalt? = nil
-            let gehaltsbetrag = BankSlotSettingsStore.load(slotId: activeSlot).salaryAmount
             // „Reicht mein Geld?“ je Konto, und Gehaltstage, die sich geändert haben.
             var lagen: [String: Reichweite.Lage] = [:]
             // Was davon als Mitteilung kommen darf (`Hinweismitteilung`).
             var aufgaben: [AttentionCard] = []
             let erwartet = Erstattungswunsch.alle
             var gelernt: [String: Int?] = [:]
-            /// Die 90 Tage oben reichen dafür nicht. Dieselben Buchungen wie in der Demo-Datenbank für CLI und MCP.
-            func demoLage(_ profil: Int, _ slot: String) -> Reichweite.Lage {
-                var seed = UInt64(bitPattern: Int64(truncatingIfNeeded: seedSnapshot)) &+ UInt64(profil)
-                let tief = FakeData.generateDemoTransactions(seed: &seed, days: TransactionsDatabase.demoHistorieTage, slotProfile: profil)
-                let eingang = Self.mostRecentSalaryArrival(in: tief, today: Date())
-                let (_, ende) = LeftToPayCalculator.cycleBounds(salaryDay: FakeData.demoSalaryDay(slotProfile: profil), actualSalaryArrival: eingang)
-                var l = Reichweite.lage(.init(slotId: slot, cfg: BankSlotSettingsStore.load(slotId: slot), buchungen: tief,
-                                              liste: Verpflichtungen.liste(buchungen: tief, dauerauftraege: [], zuordnung: zuordnung),
-                                              zuordnung: zuordnung, zyklusende: ende, letztesGehalt: eingang), behalten: slot == activeSlot)
-                // Zwei Demokonten sparen nie: Zurückgerechnet lägen sie weit im Minus.
-                if l.tief.map({ $0 < 0 }) == true { (l.tief, l.minus) = (nil, nil) }
-                return l
+            /// Ein Demokonto, gerechnet wie ein echtes: Urteil, offene Posten und Gehaltstag aus denselben Buchungen, auch
+            /// denen in der Demo-Datenbank für CLI und MCP.
+            func demoKonto(_ profil: Int, _ slot: String) -> (buchungen: [TransactionsResponse.Transaction], offen: LeftToPayCalculator.Offen) {
+                let tief = FakeData.demoUmsaetze(seed: seedSnapshot, profil: profil, slotId: slot)
+                let cfg = BankSlotSettingsStore.load(slotId: slot), eingang = Self.mostRecentSalaryArrival(in: tief, today: Date())
+                let zyklus = LeftToPayCalculator.cycleBounds(salaryDay: FakeData.demoSalaryDay(slotProfile: profil), actualSalaryArrival: eingang)
+                let liste = Verpflichtungen.liste(buchungen: tief, dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
+                                                  zuordnung: zuordnung)
+                let offen = LeftToPayCalculator.offen(kandidaten: liste, zuordnung: zuordnung, gehaltAm: zyklus.end)
+                lagen[slot] = ohneUrteil.contains(slot) ? nil
+                    : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
+                                            zyklusende: zyklus.end, letztesGehalt: eingang), behalten: profil == activeIdx)
+                if isUnified || profil == activeIdx {
+                    einAusBuchungen += tief
+                    sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
+                }
+                if !isUnified, profil == activeIdx {
+                    let kommt = Reichweite.gehaltKommt(cfg, letztes: eingang)
+                    (cycleStartForDisplay, cycleEndForDisplay) = (kommt ? zyklus.start : nil, zyklus.end)
+                    bisGehalt = BisGehaltDaten.aus(offen: offen, zuordnung: zuordnung, gehaltAm: zyklus.end,
+                                                   gehaltsbetrag: cfg.salaryAmount, gehaltErkannt: kommt)
+                }
+                return (tief, offen)
             }
 
             if isDemo {
-                // Generate fake history per slot profile (matches what the panel shows).
-                // Use the active demo seed so left-to-pay is consistent with visible tx list.
-                if isMulti {
-                    // Compute per profile first, then aggregate based on unified vs per-slot.
-                    var seed = UInt64(truncatingIfNeeded: seedSnapshot)
-                    var perProfile: [Double] = []
-                    var perProfileSparen: [Double] = []
-                    // Historie je Profil behalten: Das Veränderungs-Abzeichen braucht sie
-                    // unten noch. Ohne das blieb es im Multi-Banking-Demo leer, während
-                    // es im Single-Banking-Demo erschien — gemeldet am 05.08.2026 als
-                    // „geht nicht mehr", nachdem das Demo-Profil gewechselt wurde.
-                    var historieProProfil: [[TransactionsResponse.Transaction]] = []
-                    for (i, slot) in allSlots.enumerated() {
-                        lagen[slot] = demoLage(i, slot)
-                        let history = FakeData.generateDemoTransactions(
-                            seed: &seed, days: 90, slotProfile: i
-                        )
-                        historieProProfil.append(history)
-                        guard !history.isEmpty else { perProfile.append(0); continue }
-                        let (_, cycE) = LeftToPayCalculator.cycleBounds(
-                            salaryDay: FakeData.demoSalaryDay(slotProfile: i), actualSalaryArrival: nil)
-                        let liste = Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung)
-                        let o = LeftToPayCalculator.offen(
-                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE)
-                        perProfile.append(o.kosten)
-                        perProfileSparen.append(o.sparen)
-                        if isUnified || i == activeIdx {
-                            einAusBuchungen += history
-                            sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
-                        }
-                        if !isUnified, i == activeIdx {
-                            bisGehalt = BisGehaltDaten.aus(
-                                offen: o, zuordnung: zuordnung, gehaltAm: cycE, gehaltsbetrag: gehaltsbetrag,
-                                gehaltErkannt: Self.mostRecentSalaryArrival(in: history, today: Date()) != nil)
-                        }
-                    }
-                    if isUnified {
-                        total = perProfile.reduce(0, +)
-                        totalSparen = perProfileSparen.reduce(0, +)
-                        sawAny = perProfile.contains { $0 > 0 }
-                    } else if perProfile.indices.contains(activeIdx) {
-                        total = perProfile[activeIdx]
-                        totalSparen = perProfileSparen.indices.contains(activeIdx) ? perProfileSparen[activeIdx] : 0
-                        sawAny = total > 0
-                    }
-                    // Im Aggregat zählt die Summe aller Konten, sonst das aktive —
-                    // dieselbe Regel wie im Echtbetrieb.
-                    let massgeblich = BalanceChange.massgeblicheHistorie(
-                        proKonto: historieProProfil,
-                        aktivIndex: activeIdx,
-                        aggregiert: isUnified)
-                    if !massgeblich.isEmpty {
-                        (balanceChange, balanceChangeEuro) = BalanceChange.ausHistorie(
-                            massgeblich, stand: balanceSnapshot, bezug: .vormonat())
-                    }
-                } else {
-                    lagen[activeSlot] = demoLage(0, activeSlot)
-                    var seed = UInt64(truncatingIfNeeded: seedSnapshot)
-                    let history = FakeData.generateDemoTransactions(seed: &seed, days: 90, slotProfile: 0)
-                    if !history.isEmpty {
-                        let (_, cycE) = LeftToPayCalculator.cycleBounds(
-                            salaryDay: FakeData.demoSalaryDay(slotProfile: 0), actualSalaryArrival: nil)
-                        let liste = Verpflichtungen.liste(buchungen: history, dauerauftraege: [], zuordnung: zuordnung)
-                        let o = LeftToPayCalculator.offen(
-                            kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE)
-                        einAusBuchungen = history
-                        sparKennungen = EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung)
-                        bisGehalt = BisGehaltDaten.aus(
-                            offen: o, zuordnung: zuordnung, gehaltAm: cycE, gehaltsbetrag: gehaltsbetrag,
-                            gehaltErkannt: Self.mostRecentSalaryArrival(in: history, today: Date()) != nil)
-                        total = o.kosten
-                        totalSparen = o.sparen
-                        sawAny = total > 0
-                        gebuehr = Bankgebuehren.betrag(aus: history)
-
-                        // Auch im Demo-Modus rechnen — sonst ließe sich ein
-                        // Anzeige-Feature ausgerechnet dort nicht zeigen, wo die App
-                        // vorgeführt wird, und niemand sähe es je ohne echtes Konto.
-                        (balanceChange, balanceChangeEuro) = BalanceChange.ausHistorie(
-                            history, stand: balanceSnapshot, bezug: .vormonat())
-                    }
-                }
+                // Nach dem Platz in der Liste: `activeSlotId` nennt hier noch das echte Konto.
+                let konten = allSlots.enumerated().map { demoKonto($0, $1) }
+                // Im Aggregat zählt die Summe aller Konten, sonst das aktive, wie im Echtbetrieb.
+                let gezeigt = isUnified ? konten : konten.indices.contains(activeIdx) ? [konten[activeIdx]] : []
+                total = gezeigt.reduce(0) { $0 + $1.offen.kosten }
+                totalSparen = gezeigt.reduce(0) { $0 + $1.offen.sparen }
+                sawAny = !gezeigt.isEmpty
+                // Auch im Demo-Modus, sonst ließen sich Gebühr und Abzeichen ausgerechnet dort nicht zeigen, wo die App
+                // vorgeführt wird.
+                let buchungen = BalanceChange.massgeblicheHistorie(proKonto: konten.map(\.buchungen), aktivIndex: activeIdx,
+                                                                   aggregiert: isUnified)
+                gebuehr = Bankgebuehren.betrag(aus: buchungen)
+                (balanceChange, balanceChangeEuro) = BalanceChange.ausHistorie(buchungen, stand: balanceSnapshot, bezug: .vormonat())
             } else {
                 let slotIds = isUnified ? allSlots : [activeSlot]
                 for slot in slotIds {
@@ -4258,7 +4193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         "leftToPay cycle slot=\(slot) salaryDay=\(cfg.effectiveSalaryDay) salaryArrival=\(salaryArrival.map { "\($0)" } ?? "none") cStart=\(cycS) cEnd=\(cycE)",
                         category: "LeftToPay"
                     )
-                    if !isUnified { cycleEndForDisplay = cycE }   // Single-Slot: Datum für Untertitel
+                    let gehaltKommt = Reichweite.gehaltKommt(cfg, letztes: salaryArrival)
+                    // Single-Slot: Datum für Untertitel und Punkte
+                    if !isUnified { (cycleStartForDisplay, cycleEndForDisplay) = (gehaltKommt ? cycS : nil, cycE) }
 
                     // Veränderungs-Abzeichen — dieselbe Historie, kein zweiter DB-Lesezugriff.
                     // Bezug ist immer derselbe Kalendertag im Vormonat; das gilt auch
@@ -4279,7 +4216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     if !isUnified {
                         bisGehalt = BisGehaltDaten.aus(
                             offen: offen, zuordnung: zuordnung, gehaltAm: cycE,
-                            gehaltsbetrag: cfg.salaryAmount, gehaltErkannt: salaryArrival != nil)
+                            gehaltsbetrag: cfg.salaryAmount, gehaltErkannt: gehaltKommt)
                     }
                     // Diagnose: jeder Posten, der in "Noch offen" einfließt — damit
                     // sich eine zu hohe Summe nachvollziehen lässt.
@@ -4311,9 +4248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     MCPSchnappschuss.schreibe(
                         slotId: slot,
                         bankName: slotNamen[slot],
-                        gehaltstag: cfg.effectiveSalaryDay,
+                        gehaltstag: gehaltKommt ? cfg.effectiveSalaryDay : nil,
                         zyklusStart: cycS, zyklusEnde: cycE,
-                        liste: liste, offen: offen, zuordnung: zuordnung, lage: lagen[slot])
+                        liste: liste, offen: offen, zuordnung: zuordnung, buchungen: tief, lage: lagen[slot])
                 }
             }
 
@@ -4362,13 +4299,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     aufgaben += AttentionInboxDetector.aufgaben(tief, vertraege: liste, erwartet: erwartet, stand: Reichweite.abgerufenBis)
                     MCPSchnappschuss.schreibe(
                         slotId: slot, bankName: slotNamen[slot],
-                        gehaltstag: cfg.effectiveSalaryDay,
+                        gehaltstag: Reichweite.gehaltKommt(cfg, letztes: salaryArrival) ? cfg.effectiveSalaryDay : nil,
                         zyklusStart: cycS, zyklusEnde: cycE,
                         liste: liste,
                         offen: LeftToPayCalculator.offen(
                             kandidaten: liste, zuordnung: zuordnung, gehaltAm: cycE,
                             enthalten: AvailableBalance.enthalten(history, slotId: slot)),
-                        zuordnung: zuordnung, lage: lagen[slot])
+                        zuordnung: zuordnung, buchungen: tief, lage: lagen[slot])
                 }
             }
 
@@ -4412,6 +4349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 self.txVM.leftToPayAmount = sawAny ? total : nil
                 self.txVM.bankgebuehr = gebuehr
                 self.txVM.leftToPayCycleEnd = cycleEndForDisplay
+                self.txVM.leftToPayCycleStart = cycleStartForDisplay
                 self.txVM.balanceChange = balanceChange
                 self.txVM.balanceChangeEuro = balanceChangeEuro
             }
@@ -5271,20 +5209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             let slotSettings = BankSlotSettingsStore.load(slotId: MultibankingStore.shared.activeSlot?.id ?? "legacy")
             let daysToUse = slotSettings.displayDays
             if demoMode {
-                if isMultiDemo {
-                    var seed = UInt64(truncatingIfNeeded: demoSeed)
-                    let slots = MultibankingStore.shared.slots
-                    let activeIdx = MultibankingStore.shared.activeIndex
-                    for (i, slot) in slots.enumerated() {
-                        _ = FakeData.demoBalance(seed: &seed, slotProfile: i)
-                        let slotTx = FakeData.generateDemoTransactions(seed: &seed, days: daysToUse, slotId: slot.id, slotProfile: i)
-                        if i == activeIdx { txVM.transactions = slotTx }
-                    }
-                } else {
-                    var seed = UInt64(truncatingIfNeeded: demoSeed)
-                    _ = FakeData.demoBalance(seed: &seed)
-                    txVM.transactions = FakeData.generateDemoTransactions(seed: &seed, days: daysToUse)
-                }
+                txVM.transactions = FakeData.demoUmsaetze(seed: demoSeed, profil: MultibankingStore.shared.activeIndex,
+                                                          slotId: aktuellerSlotId, tage: daysToUse)
             } else {
                 if txVM.isUnifiedMode {
                     let allSlotIds = MultibankingStore.shared.slots.map { $0.id }
@@ -5823,23 +5749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Demo-Modus: Keine echten API-Calls
         if demoMode {
             if isMultiDemo {
-                var seed = UInt64(truncatingIfNeeded: demoSeed)
-                var total = 0.0
-                for (i, slot) in MultibankingStore.shared.slots.enumerated() {
-                    let b = FakeData.demoBalance(seed: &seed, slotProfile: i)
-                    UserDefaults.standard.set(b, forKey: "simplebanking.cachedBalance.\(slot.id)")
-                    total += b
-                }
-                // In unified mode show the aggregate; in per-slot mode show the active slot's balance.
-                let displayBalance: Double
-                if txVM.isUnifiedMode {
-                    displayBalance = total
-                } else if let slotId = MultibankingStore.shared.activeSlot?.id {
-                    let slotBalance = UserDefaults.standard.double(forKey: "simplebanking.cachedBalance.\(slotId)")
-                    displayBalance = slotBalance > 0 ? slotBalance : total
-                } else {
-                    displayBalance = total
-                }
+                let displayBalance = demoStaende()
                 lastBalance = displayBalance
                 lastShownTitle = formatEURNoDecimals(String(format: "%.2f", displayBalance))
                 txVM.currentBalance = formatEURWithCents(displayBalance)
@@ -5849,8 +5759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 recomputeLeftToPay()
                 return
             }
-            var seed = UInt64(truncatingIfNeeded: demoSeed)
-            let fake = FakeData.demoBalance(seed: &seed)
+            let fake = FakeData.demoSalden(seed: demoSeed, anzahl: 1)[0]
             lastShownTitle = formatEURNoDecimals(String(format: "%.2f", fake))
             lastBalance = fake
             // Cache mit demselben Wert füllen wie activateSingleDemo (beide aus `demoSeed`),
@@ -6113,38 +6022,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             txVM.toDate = isoDateDaysAgo(0)
 
             if isMultiDemo {
-                var seed = UInt64(truncatingIfNeeded: demoSeed)
                 let demoSlots = MultibankingStore.shared.slots
-                let activeIdx = MultibankingStore.shared.activeIndex
-                var slotMap: [String: BankSlot] = [:]
-                var allTx: [TransactionsResponse.Transaction] = []
-                var total = 0.0
-
-                // Always generate all slots so per-slot cached balances stay consistent.
-                // Only keep the transactions relevant to the current view mode.
-                for (i, slot) in demoSlots.enumerated() {
-                    slotMap[slot.id] = slot
-                    let b = FakeData.demoBalance(seed: &seed, slotProfile: i)
-                    UserDefaults.standard.set(b, forKey: "simplebanking.cachedBalance.\(slot.id)")
-                    total += b
-                    let slotTx = FakeData.generateDemoTransactions(seed: &seed, days: daysToFetch, slotId: slot.id, slotProfile: i)
-                    if txVM.isUnifiedMode {
-                        allTx.append(contentsOf: slotTx)
-                    } else if i == activeIdx {
-                        allTx = slotTx  // per-slot view: show only the active account
-                        // Update balance card to this slot's balance, not the total
-                        let slotBalance = UserDefaults.standard.double(forKey: "simplebanking.cachedBalance.\(slot.id)")
-                        txVM.currentBalance = formatEURWithCents(slotBalance)
-                        lastBalance = slotBalance
-                    }
-                }
-                if txVM.isUnifiedMode {
-                    txVM.currentBalance = formatEURWithCents(total)
-                    lastBalance = total
-                }
-                allTx.sort { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") }
-                txVM.slotMap = slotMap
-                txVM.transactions = allTx
+                let stand = demoStaende()
+                txVM.currentBalance = formatEURWithCents(stand)
+                lastBalance = stand
+                txVM.slotMap = Dictionary(demoSlots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                txVM.transactions = demoSlots.enumerated()
+                    .filter { txVM.isUnifiedMode || $0.offset == MultibankingStore.shared.activeIndex }
+                    .flatMap { FakeData.demoUmsaetze(seed: demoSeed, profil: $0.offset, slotId: $0.element.id, tage: daysToFetch) }
+                    .sorted { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") }
                 txVM.resetPaging()
                 txVM.isLoading = false
                 // Wie im Live-Zweig: sonst blieben die Auswertungen der Seitenleiste
@@ -6157,10 +6043,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             txVM.connectedBankDisplayName = "Demo-Bank"
             txVM.connectedBankLogoID = nil
             txVM.connectedBankIBAN = nil
-            var seed = UInt64(truncatingIfNeeded: demoSeed)
-            let fakeBalance = FakeData.demoBalance(seed: &seed)
+            let fakeBalance = FakeData.demoSalden(seed: demoSeed, anzahl: 1)[0]
             txVM.currentBalance = formatEURWithCents(fakeBalance)
-            txVM.transactions = FakeData.generateDemoTransactions(seed: &seed, days: daysToFetch)
+            txVM.transactions = FakeData.demoUmsaetze(seed: demoSeed, profil: 0, slotId: aktuellerSlotId, tage: daysToFetch)
             txVM.resetPaging()
             txVM.isLoading = false
             refreshDashboardIfOpen()
@@ -6578,7 +6463,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             password = creds.password
         }
 
-        let slot = YaxiService.activeSlotId
+        // In der Demo nennt `activeSlotId` noch das echte Konto, und die Beispiele landeten dort.
+        let slot = demoMode ? aktuellerSlotId : YaxiService.activeSlotId
         store.abrufStartet()
         Task {
             do {

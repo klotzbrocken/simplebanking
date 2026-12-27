@@ -56,6 +56,8 @@ enum FakeData {
 
     // MARK: - Recurring Payments (for Fixkosten)
 
+    /// Je Profil decken die Einnahmen im Monat ungefähr die Ausgaben, die zufälligen Käufe mitgezählt. Sonst läge das Konto
+    /// rückwärts gerechnet weit im Minus.
     struct RecurringTemplate {
         let merchant: String
         let remittance: String
@@ -87,7 +89,7 @@ enum FakeData {
 
     // Profile 1: daily/lifestyle account — subscriptions, online shopping
     private static let recurringPaymentsProfile1: [RecurringTemplate] = [
-        RecurringTemplate(merchant: "Payment & Banking GmbH",        remittance: "GEHALT",                       amount: -4200.00, variance: 0.01, dayOfMonth: 15, category: "income"),
+        RecurringTemplate(merchant: "Payment & Banking GmbH",        remittance: "GEHALT",                       amount: -1060.00, variance: 0.01, dayOfMonth: 15, category: "income"),
         RecurringTemplate(merchant: "Amazon EU S.a.r.l.",            remittance: "AMAZON PRIME MEMBERSHIP",      amount: 8.99,     variance: 0,    dayOfMonth: 5,  category: "streaming"),
         RecurringTemplate(merchant: "Disney+ (The Walt Disney Co.)", remittance: "DISNEY PLUS ABONNEMENT",       amount: 13.99,    variance: 0,    dayOfMonth: 3,  category: "streaming"),
         RecurringTemplate(merchant: "Apple Services",                remittance: "APPLE ONE SUBSCRIPTION",       amount: 19.95,    variance: 0,    dayOfMonth: 12, category: "streaming"),
@@ -99,7 +101,7 @@ enum FakeData {
 
     // Profile 2: bills/shared account — utilities, insurance, credit, software
     private static let recurringPaymentsProfile2: [RecurringTemplate] = [
-        RecurringTemplate(merchant: "Fliegenfranz GmbH",                  remittance: "GEHALT",                      amount: -2800.00, variance: 0.01, dayOfMonth: 1,  category: "income"),
+        RecurringTemplate(merchant: "Fliegenfranz GmbH",                  remittance: "GEHALT",                      amount: -1330.00, variance: 0.01, dayOfMonth: 1,  category: "income"),
         // Versicherungen — enthalten "Versicherung" im Namen → knownServices-Pattern "versicherung"
         RecurringTemplate(merchant: "Hannoversche Versicherung",          remittance: "UNFALLVERSICHERUNG BEITRAG",  amount: 20.00,    variance: 0,    dayOfMonth: 1,  category: "insurance"),
         RecurringTemplate(merchant: "Gothaer Versicherung AG",            remittance: "HAUSRATVERSICHERUNG",         amount: 35.00,    variance: 0,    dayOfMonth: 1,  category: "insurance"),
@@ -122,7 +124,8 @@ enum FakeData {
     private static let dateFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        // Mit GMT stünde das Gehalt vom 1. am letzten Tag des Vormonats.
+        fmt.timeZone = .current
         fmt.dateFormat = "yyyy-MM-dd"
         return fmt
     }()
@@ -134,7 +137,7 @@ enum FakeData {
     }
 
     // slotProfile: 0 = main account, 1 = daily/lifestyle, 2 = bills/shared
-    static func generateDemoTransactions(seed: inout UInt64, days: Int = 90, slotProfile: Int) -> [TransactionsResponse.Transaction] {
+    static func generateDemoTransactions(seed: inout UInt64, days: Int = 90, slotProfile: Int, heute today: Date = Date()) -> [TransactionsResponse.Transaction] {
         let templates: [RecurringTemplate]
         let varMerchants: [String]
         switch slotProfile {
@@ -151,7 +154,6 @@ enum FakeData {
 
         var transactions: [TransactionsResponse.Transaction] = []
         let cal = Calendar(identifier: .gregorian)
-        let today = Date()
         let boundedDays = max(1, days)
 
         guard let startDate = cal.date(byAdding: .day, value: -(boundedDays - 1), to: today) else {
@@ -236,7 +238,7 @@ enum FakeData {
 
         // Inject demo anomalies for Attention Inbox testing (only main account)
         if slotProfile == 0 {
-            transactions += demoAnomalyTransactions(ab: startDate)
+            transactions += demoAnomalyTransactions(ab: startDate, heute: today)
         }
 
         transactions.sort { ($0.bookingDate ?? "") > ($1.bookingDate ?? "") }
@@ -249,9 +251,8 @@ enum FakeData {
     /// - Neuer Händler:       Decathlon, first time ever
     /// - Doppelte Abbuchung:  Aral Tankstelle, identical €78.50 twice on the same day
     /// - Quartalsvertrag:     Haftpflicht, for “was im Jahr kommt”
-    private static func demoAnomalyTransactions(ab start: Date) -> [TransactionsResponse.Transaction] {
+    private static func demoAnomalyTransactions(ab start: Date, heute now: Date) -> [TransactionsResponse.Transaction] {
         let cal  = Calendar.current
-        let now  = Date()
         func daysAgo(_ n: Int) -> String {
             formatDate(cal.date(byAdding: .day, value: -n, to: now) ?? now)
         }
@@ -391,24 +392,36 @@ enum FakeData {
         return "DE89\(bankCode)\(accountNum)"
     }
     
-    // Demo balance based on seed
-    static func demoBalance(seed: inout UInt64) -> Double {
-        return randomEUR(seed: &seed, min: 500.0, max: 3500.0)
-    }
-
-    /// Like generateDemoTransactions but tags every transaction with slotId and uses a profile.
-    static func generateDemoTransactions(seed: inout UInt64, days: Int = 90, slotId: String, slotProfile: Int = 0) -> [TransactionsResponse.Transaction] {
-        var txs = generateDemoTransactions(seed: &seed, days: days, slotProfile: slotProfile)
+    /// Die Buchungen eines Demokontos, überall dieselben: Umsatzliste, Vorschau, CLI und MCP. Ein kürzeres Fenster ist ein
+    /// Ausschnitt davon. Bis 2.5.2 würfelte die Liste eigene, und das Urteil daneben galt für andere Beträge.
+    static func demoUmsaetze(seed: Int, profil: Int, slotId: String, tage: Int = TransactionsDatabase.demoHistorieTage,
+                             heute: Date = Date()) -> [TransactionsResponse.Transaction] {
+        var s = UInt64(bitPattern: Int64(truncatingIfNeeded: seed)) &+ UInt64(profil)
+        let ab = formatDate(heute.addingTimeInterval(-86_400 * Double(tage - 1)))
+        var txs = generateDemoTransactions(seed: &s, days: TransactionsDatabase.demoHistorieTage, slotProfile: profil, heute: heute)
+            .filter { ($0.bookingDate ?? "") >= ab }
         for i in txs.indices { txs[i].slotId = slotId }
         return txs
     }
 
-    // Demo balance — profile-aware amount ranges
-    static func demoBalance(seed: inout UInt64, slotProfile: Int) -> Double {
+    /// Die Stände aller Demokonten, ebenfalls überall dieselben. Gezogen wird, wie tief das Konto im Monat geht, der Stand von heute
+    /// folgt aus den Buchungen: Ein gezogener Stand von heute passte nur an einem Tag im Monat zu ihnen.
+    static func demoSalden(seed: Int, anzahl: Int, heute: Date = Date()) -> [Double] {
+        var s = UInt64(truncatingIfNeeded: seed)
+        let kalender = Calendar.current, h = kalender.startOfDay(for: heute)
+        return (0..<anzahl).map { profil in
+            let buchungen = demoUmsaetze(seed: seed, profil: profil, slotId: "", heute: heute).map(\.regelbuchung)
+                .compactMap { b in b.datum.map { Vorschau.Zahlung(datum: $0, cent: b.cent) } }
+            let staende = Vorschau.tagesstaende(jetzt: 0, buchungen, tage: 365, heute: h, kalender)
+            return demoTiefststand(seed: &s, slotProfile: profil) - Double(Vorschau.tiefststand(staende, heute: h, kalender) ?? 0) / 100
+        }
+    }
+
+    private static func demoTiefststand(seed: inout UInt64, slotProfile: Int) -> Double {
         switch slotProfile {
-        case 1: return randomEUR(seed: &seed, min: 150.0, max: 900.0)    // daily spending
-        case 2: return randomEUR(seed: &seed, min: -400.0, max: -50.0)   // in Dispo
-        default: return randomEUR(seed: &seed, min: 1200.0, max: 4500.0) // main account
+        case 1: return randomEUR(seed: &seed, min: 150.0, max: 600.0)      // daily spending
+        case 2: return randomEUR(seed: &seed, min: -1400.0, max: -1300.0)  // im Dispo, auch kurz nach dem Gehalt
+        default: return randomEUR(seed: &seed, min: 900.0, max: 3000.0)    // main account
         }
     }
 
@@ -422,7 +435,7 @@ enum FakeData {
 
     /// Dispo limit for demo profiles — non-zero for profile 2 so the ring fills meaningfully.
     static func demoDispoLimit(slotProfile: Int) -> Int {
-        slotProfile == 2 ? 500 : 0
+        slotProfile == 2 ? 2000 : 0
     }
 
     // MARK: - REWE eBon Demo

@@ -26,9 +26,11 @@ final class VorschauTests: XCTestCase {
     }
 
     private func vorschau(_ verfuegbar: Int, tage: Int = 14, historie: Int = 180, fest: [Vorschau.Posten] = [.init(tag: 3, cent: 7000)],
-                          eingaenge: [Vorschau.Posten] = [], unsicher: Bool = false) -> Vorschau? {
+                          eingaenge: [Vorschau.Posten] = [], erwartet: [Vorschau.Posten] = [], sonstige: [Vorschau.Zahlung] = [], davor: Int = 0,
+                          dazu: [Vorschau.Zahlung] = [], unsicher: Bool = false) -> Vorschau? {
         let heute = tag(11, 10)
-        return Vorschau(verfuegbar: verfuegbar, alltag: alltag(bis: heute, tage: historie), fest: fest, eingaenge: eingaenge, tage: tage,
+        return Vorschau(verfuegbar: verfuegbar, alltag: alltag(bis: heute, tage: historie) + dazu, fest: fest, eingaenge: eingaenge, erwartet: erwartet,
+                        sonstige: sonstige, davor: davor, tage: tage,
                         beginn: kalender.date(byAdding: .day, value: -historie, to: heute)!, heute: heute, unsicher: unsicher, kalender)
     }
 
@@ -37,8 +39,8 @@ final class VorschauTests: XCTestCase {
         XCTAssertEqual(v.bedarf.count, 167)
         XCTAssertEqual(v.spanne.von, 33400)
         XCTAssertEqual(v.spanne.bis, 48400)
-        XCTAssertEqual(v.gerundet.von, 330)
-        XCTAssertEqual(v.gerundet.bis, 490)
+        // Ohne die 70 € Strom: Das ist, was im Alltag weggeht. Daneben steht, was frei ist.
+        XCTAssertEqual([v.alltag.von, v.alltag.bis, v.mittel, v.frei], [26000, 42000, 32760, 45000])
         XCTAssertEqual(v.grosse, [.init(datum: tag(9, 14), cent: 80000)])
         XCTAssertEqual(v.urteil, .reicht)
         XCTAssertEqual(v.urteil(48000), .knapp)
@@ -52,20 +54,73 @@ final class VorschauTests: XCTestCase {
         XCTAssertEqual(bisGehalt.monat, 70200)
         XCTAssertEqual(bisGehalt.engster, 13, "ohne Eingang ist es der letzte")
         // Kommt am 10. Tag genug Geld, war es am Tag davor am engsten.
-        XCTAssertEqual(vorschau(52000, tage: 30, eingaenge: [.init(tag: 10, cent: 500_000)])?.engster, 9)
+        XCTAssertEqual(vorschau(52000, tage: 30, erwartet: [.init(tag: 10, cent: 500_000)])?.engster, 9)
         // Ein kleiner Eingang reicht nicht bis zum Ende.
-        XCTAssertEqual(vorschau(52000, tage: 30, eingaenge: [.init(tag: 10, cent: 1000)])?.engster, 29)
+        XCTAssertEqual(vorschau(52000, tage: 30, erwartet: [.init(tag: 10, cent: 1000)])?.engster, 29)
     }
 
-    /// 23 von 167 Zeiträumen dürfen teurer sein, der 24. kippt das „Reicht“.
-    func test_grenzeZwischenReichtUndKnapp() throws {
-        let v = try XCTUnwrap(vorschau(0)), genug = v.luecke
-        XCTAssertEqual(v.bedarf.count { $0 > genug } <= 23, true)
-        XCTAssertEqual(v.urteil(genug), .reicht)
-        XCTAssertEqual(v.urteil(genug - 1), .knapp)
-        XCTAssertGreaterThan(v.bedarf.count { $0 > genug - 1 }, 23)
-        XCTAssertEqual(v.urteil, .reichtNicht)
+    /// Unter dem erwarteten Verlauf reicht es nicht, ab dem oberen Ende der Spanne reicht es, dazwischen ist es knapp.
+    func test_dieDreiUrteile() throws {
+        let v = try XCTUnwrap(vorschau(0))
+        XCTAssertEqual([v.grenze, v.genug], [7000 + 32760, 7000 + 42000])
+        XCTAssertEqual([v.urteil(v.grenze - 1), v.urteil(v.grenze), v.urteil(v.genug - 1), v.urteil(v.genug)], [.reichtNicht, .knapp, .knapp, .reicht])
+        XCTAssertEqual(v.luecke, v.genug)
         XCTAssertEqual(v.vonZehn, 0)
+    }
+
+    /// Was daneben steht, begründet das Urteil: auf jeden Cent, mit und ohne Puffer.
+    func test_urteilFolgtAusDenGezeigtenZahlen() throws {
+        for geld in stride(from: -20000, through: 160_000, by: 777) {
+            let v = try XCTUnwrap(vorschau(geld)), m = try XCTUnwrap(vorschau(geld, tage: 30, eingaenge: [.init(tag: 15, cent: 90000)], erwartet: [.init(tag: 14, cent: 95000)]))
+            XCTAssertEqual(v.urteil, v.frei >= v.alltag.bis ? .reicht : v.frei >= v.mittel ? .knapp : .reichtNicht)
+            XCTAssertTrue((v.alltag.von...v.alltag.bis).contains(v.mittel))
+            for puffer in [0, 20500] {
+                let t = m.tief(puffer: puffer)
+                XCTAssertEqual(m.urteil, t.von >= puffer ? .reicht : t.stand >= puffer ? .knapp : .reichtNicht)
+                XCTAssertTrue((t.von...t.bis).contains(t.stand))
+            }
+            XCTAssertEqual(m.urteil(geld + m.luecke), .reicht)
+        }
+    }
+
+    /// Geld ohne Termin senkt nur, was im erwarteten Verlauf nötig ist. Ein „Reicht“ baut nie darauf.
+    func test_unsicheresGeldMachtKeinReicht() throws {
+        let sonstige = (1...180).map { Vorschau.Zahlung(datum: kalender.date(byAdding: .day, value: -$0, to: tag(11, 10))!, cent: 500) }
+        let ohne = try XCTUnwrap(vorschau(0)), mit = try XCTUnwrap(vorschau(0, sonstige: sonstige))
+        XCTAssertEqual([mit.kommt, ohne.kommt], [7000, 0])
+        XCTAssertEqual([mit.grenze, mit.genug, mit.spanne.von], [ohne.grenze - 7000, ohne.genug, ohne.spanne.von])
+        XCTAssertEqual([mit.urteil(35000), ohne.urteil(35000)], [.knapp, .reichtNicht])
+    }
+
+    /// Was bis zum Gehalt knapp ist, reicht nicht für 30 Tage.
+    func test_dreissigTageNieBesserAlsBisZumGehalt() throws {
+        let gehalt = [Vorschau.Posten(tag: 0, cent: 500_000)]
+        XCTAssertEqual(try XCTUnwrap(vorschau(20000, tage: 30, eingaenge: gehalt, erwartet: gehalt)).urteil, .reicht)
+        XCTAssertEqual(try XCTUnwrap(vorschau(20000, tage: 30, eingaenge: gehalt, erwartet: gehalt, davor: 49000)).urteil, .knapp)
+    }
+
+    /// Eine Abrechnung, die jeden Monat an denselben geht, ist groß, aber nicht selten. Sie gehört zum üblichen Monat.
+    func test_monatlicheAbrechnungIstNichtSelten() throws {
+        let karte = (5...10).map { Vorschau.Zahlung(datum: tag($0, 28), cent: 90000, wer: "Kartenbank Muster") }
+        let v = try XCTUnwrap(vorschau(0, dazu: karte + [.init(datum: tag(8, 14), cent: 120_000, wer: "Autohaus Muster")]))
+        XCTAssertEqual(v.grosse.map(\.wer), ["Autohaus Muster"])
+        XCTAssertGreaterThan(v.monat, 150_000)
+        // In zehn Tagen fällt sie meistens nicht an. Hätte es darum oft gereicht und jetzt trotzdem voraussichtlich nicht, bleibt der Blick zurück weg.
+        let grenze = try XCTUnwrap(vorschau(0, tage: 10, dazu: karte)).grenze, kurz = try XCTUnwrap(vorschau(grenze - 1000, tage: 10, dazu: karte))
+        XCTAssertGreaterThan(2 * kurz.bedarf.count { $0 <= kurz.verfuegbar }, kurz.bedarf.count)
+        XCTAssertEqual(kurz.urteil, .reichtNicht)
+        XCTAssertNil(kurz.vonZehn)
+    }
+
+    func test_einUeblicherMonat() {
+        let heute = tag(11, 10)
+        func monat(_ tage: Int) -> Int? {
+            Vorschau.mittlererMonat((1...tage).map { .init(datum: kalender.date(byAdding: .day, value: -$0, to: heute)!, cent: 1000) },
+                                    beginn: kalender.date(byAdding: .day, value: -tage, to: heute)!, heute: heute, kalender)
+        }
+        XCTAssertEqual([13, 14, 29, 30, 200].map(monat), [nil, 30000, 30000, 30000, 30000], "unter 14 Tagen gibt es keinen")
+        XCTAssertEqual((0..<30).reduce(0) { $0 + Vorschau.anteil(70199, $1) }, 70199, "kein Cent geht verloren")
+        XCTAssertEqual((0..<14).reduce(0) { $0 + Vorschau.anteil(70200, $1) }, 32760)
     }
 
     func test_ohneGenugUmsaetzeKeinUrteil() {
@@ -81,9 +136,8 @@ final class VorschauTests: XCTestCase {
 
     /// Bei genau dem Vierfachen darf kein einziger Zeitraum danebenliegen.
     func test_kurzerRueckblickIstStrenger() throws {
-        let v = try XCTUnwrap(vorschau(0, tage: 30, historie: 120)), teuerster = try XCTUnwrap(v.bedarf.last)
-        XCTAssertEqual(v.urteil(teuerster), .reicht)
-        XCTAssertEqual(v.urteil(teuerster - 1), .knapp)
+        let v = try XCTUnwrap(vorschau(0, tage: 30, historie: 120))
+        XCTAssertEqual(v.spanne.bis, v.bedarf.last)
     }
 
     func test_ohneKlarenKontostandKeineZusage() throws {
@@ -110,7 +164,7 @@ final class VorschauTests: XCTestCase {
         let v = try XCTUnwrap(Vorschau(verfuegbar: 0, alltag: [], fest: [], tage: 14, beginn: tag(1, 1), heute: heute, kalender))
         XCTAssertEqual(v.urteil, .reicht)
         XCTAssertEqual(v.urteil(-1), .reichtNicht)
-        XCTAssertEqual(v.gerundet.bis, 0)
+        XCTAssertEqual([v.alltag.von, v.alltag.bis, v.mittel], [0, 0, 0])
     }
 
     // MARK: - Früher

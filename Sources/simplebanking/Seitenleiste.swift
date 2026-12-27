@@ -29,6 +29,8 @@ struct Seitenleistenansicht: View {
 
     @ObservedObject private var logoStore = BankLogoStore.shared
     @ObservedObject private var gruppenStore = KontoGruppenStore.shared
+    /// Aufrunden an oder aus: Die Salden zeichnen neu.
+    @ObservedObject private var glatt = GlattAnsicht.shared
     @Environment(\.colorScheme) private var farbschema
     /// Konto, für das gerade eine neue Gruppe benannt wird.
     @State private var neueGruppeFuer: String?
@@ -169,7 +171,7 @@ struct Seitenleistenansicht: View {
         Seitenleistenzeile(aktiv: !vm.unifiedModeEnabled && idx == store.activeIndex,
                            kante: true,
                            beschriftung: slot.nickname?.nilIfEmpty ?? slot.displayName,
-                           betrag: saldo(slot)) {
+                           betrag: Glatt.anzeigeSaldo(slot)) {
             kachel(slot)
         } aktion: {
             if vm.unifiedModeEnabled { vm.unifiedModeEnabled = false }
@@ -210,8 +212,7 @@ struct Seitenleistenansicht: View {
     /// Konto ein Saldo bekannt ist (dieselbe Regel wie bei „Alle Konten").
     private func gruppenKopf(_ gruppe: KontoGruppe) -> some View {
         let mitglieder = store.slots.filter { gruppe.slotIds.contains($0.id) }
-        let werte = mitglieder.compactMap { saldo($0) }
-        let summe: Double? = werte.count == mitglieder.count && !werte.isEmpty ? werte.reduce(0, +) : nil
+        let summe = self.summe(mitglieder)
         return Button {
             withAnimation(.easeInOut(duration: 0.15)) {
                 gruppenStore.aendern { KontoGruppenRegeln.umschalten(gruppe.id, in: $0) }
@@ -283,11 +284,11 @@ struct Seitenleistenansicht: View {
         .task(id: marke?.id) { logoStore.preload(brand: marke) }
     }
 
-    /// Der gespeicherte Saldo dieses Kontos. `nil`, wenn nie einer geholt wurde.
-    private func saldo(_ slot: BankSlot) -> Double? {
-        let schluessel = "simplebanking.cachedBalance.\(slot.id)"
-        guard UserDefaults.standard.object(forKey: schluessel) != nil else { return nil }
-        return UserDefaults.standard.double(forKey: schluessel)
+    /// Summe in Euro, aber nur, wenn zu jedem Konto ein Saldo bekannt ist und alle in Euro geführt werden.
+    private func summe(_ konten: [BankSlot]) -> Double? {
+        guard !konten.contains(where: { !$0.isReceiptSlot && Glatt.anzeigeSaldo($0) == nil }) else { return nil }
+        let jeWaehrung = Glatt.summe(konten)
+        return jeWaehrung.count == 1 ? jeWaehrung["EUR"] : nil
     }
 
     /// Summe über alle Konten, aber **nur**, wenn von jedem ein Zeitpunkt bekannt ist.
@@ -296,11 +297,8 @@ struct Seitenleistenansicht: View {
     /// zu einem Konto der Zeitpunkt, bleibt die Zeile ohne Zahl.
     private var gesamtsaldo: Double? {
         let echte = store.slots.filter { !$0.isReceiptSlot }
-        guard !echte.isEmpty,
-              echte.allSatisfy({ Saldoalter.zeitpunkt(slotId: $0.id) != nil }) else { return nil }
-        let werte = echte.compactMap { saldo($0) }
-        guard werte.count == echte.count else { return nil }
-        return werte.reduce(0, +)
+        guard echte.allSatisfy({ Saldoalter.zeitpunkt(slotId: $0.id) != nil }) else { return nil }
+        return summe(echte)
     }
 
     /// Eine Zeile für alle: Wie alt die Zahlen sind, zählt der älteste Abruf.

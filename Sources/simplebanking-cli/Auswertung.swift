@@ -45,12 +45,22 @@ enum Auswertung {
             .appendingPathComponent("auswertung.json")
     }
 
-    static func lade(slot: String?) throws -> [Konto] {
+    private static func slots() -> [String: Any] {
         guard let daten = try? Data(contentsOf: dateiURL),
-              let wurzel = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
-              let slots = wurzel["slots"] as? [String: Any], !slots.isEmpty else {
-            throw Fehler.keinStand
+              let wurzel = try? JSONSerialization.jsonObject(with: daten) as? [String: Any] else { return [:] }
+        return wurzel["slots"] as? [String: Any] ?? [:]
+    }
+
+    /// Buchungen, die in Monatssummen nicht zählen, mit Grund (`MCPSchnappschuss.nichtGezaehlt`). Schlüssel `Konto|Buchung`.
+    static func nichtGezaehlt() -> [String: String] {
+        slots().reduce(into: [:]) { alle, konto in
+            for (id, grund) in (konto.value as? [String: Any])?["not_counted"] as? [String: String] ?? [:] { alle["\(konto.key)|\(id)"] = grund }
         }
+    }
+
+    static func lade(slot: String?) throws -> [Konto] {
+        let slots = Self.slots()
+        guard !slots.isEmpty else { throw Fehler.keinStand }
         var konten: [Konto] = []
         for (slotId, roh) in slots.sorted(by: { $0.key < $1.key }) {
             if let slot, !slot.isEmpty, slot != slotId { continue }
@@ -85,16 +95,18 @@ enum Auswertung {
         return "vor \(s / 86_400) Tagen"
     }
 
-    /// „Reicht bis 2026-11-24  üblich gehen 330 bis 490 € weg, verfügbar 520 €“
+    /// „Reicht bis 2026-11-24  frei 450 €, im Alltag üblich 260 bis 420 €“, über das Gehalt hinaus „tiefster Stand 120 €, üblich -50 bis 480 €“
     static func urteilszeile(_ u: [String: Any]) -> String {
-        func euro(_ feld: String) -> Int { Int(((u[feld] as? NSNumber)?.doubleValue ?? 0).rounded(.down)) }
+        func euro(_ feld: String) -> Int { Int(((u[feld] as? NSNumber)?.doubleValue ?? 0).rounded()) }
         let wort = switch u["verdict"] as? String {
         case "enough": ANSIColor.green("Reicht")
         case "tight": ANSIColor.yellow("Knapp")
         default: ANSIColor.red("Reicht wohl nicht")
         }
         return "\(wort) bis \(u["until"] as? String ?? "?")"
-            + ANSIColor.dim("  üblich gehen \(euro("usual_spending_from_eur")) bis \(euro("usual_spending_to_eur")) € weg, verfügbar \(euro("available_eur")) €")
+            + ANSIColor.dim(u["free_eur"] == nil
+                ? "  tiefster Stand \(euro("lowest_balance_eur")) €, üblich \(euro("lowest_balance_from_eur")) bis \(euro("lowest_balance_to_eur")) €"
+                : "  frei \(euro("free_eur")) €, im Alltag üblich \(euro("usual_spending_from_eur")) bis \(euro("usual_spending_to_eur")) €")
     }
 
     private static func betrag(_ e: [String: Any]) -> Double {
@@ -168,11 +180,13 @@ enum Auswertung {
                     // überhaupt aufruft — deshalb steht es am Zeilenende, wo das Auge
                     // beim Überfliegen hängenbleibt.
                     let link = a["cancellation_url"] != nil ? ANSIColor.dim("  ↗ kündbar") : ""
+                    // Wie in der App: „Mögliches" zählt nicht zu den Fixkosten.
+                    let moeglich = a["confirmed"] as? Bool == false ? ANSIColor.dim("  möglich") : ""
                     print("  \(Format.pad(a["name"] as? String ?? "?", to: 28))"
                           + "\(Format.padRightANSI(Format.colorMoney(-betrag(a)), to: 12))"
                           + ANSIColor.dim("   \(Format.pad(a["tab"] as? String ?? "", to: 18))"
                                           + "nächste \(a["next_due"] as? String ?? "–")")
-                          + link)
+                          + moeglich + link)
                 }
             }
             if k.slotId != konten.last?.slotId { print("") }

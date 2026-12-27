@@ -4,7 +4,7 @@
 
 ### Neu
 
-- **„Reicht mein Geld?“** Vor dem freien Betrag steht jetzt ein Urteil bis zum Gehalt: „Reicht“, „Knapp“ oder „Reicht wohl nicht“. Die App vergleicht mit dem, was gleich lange Zeiträume im letzten halben Jahr auf diesem Konto wirklich gekostet haben. Ein Klick zeigt die übliche Spanne, den engsten Tag, große Zahlungen, die nicht eingerechnet sind, was in den nächsten zwölf Monaten fällig wird, und beantwortet „Kann ich mir das leisten?“. Fehlen Umsätze oder steckt ein unbekannter Dispo im Kontostand, gibt es kein Urteil, sondern den Grund. Auch im Widget, in `sb fixed` und für KI-Programme.
+- **„Reicht mein Geld?“** Vor dem freien Betrag steht jetzt ein Urteil bis zum Gehalt: „Reicht“, „Knapp“ oder „Reicht wohl nicht“. Die App vergleicht mit dem, was gleich lange Zeiträume im letzten halben Jahr auf diesem Konto wirklich gekostet haben. „Reicht“ heißt: auch für die obere Grenze dieser Spanne. Ein Klick zeigt die übliche Spanne, den engsten Tag, große Zahlungen, die nicht eingerechnet sind, was in den nächsten zwölf Monaten fällig wird, und beantwortet „Kann ich mir das leisten?“. Fehlen Umsätze oder steckt ein unbekannter Dispo im Kontostand, gibt es kein Urteil, sondern den Grund. Auch im Widget, in `sb fixed` und für KI-Programme.
 - **„Wo zahle ich zu viel?“** In „Abos & Verträge“ steht oben, was in den letzten zwölf Monaten auffiel: teurere Verträge mit den Mehrkosten im Jahr, Gebühren und Zinsen, wohl doppelt Abgebuchtes, Tage im Minus und eine Summe. Darunter stehen mehrere Verträge derselben Art. Verglichen wird nur mit deinen eigenen Buchungen. Dorthin führt eine Zeile über der Vertragsliste, die schon die Summe nennt.
 - **Ein Vertrag zeigt seine Geschichte:** Kosten im Jahr, seit wann er läuft und was er vor einem Jahr kostete. Wurde er teurer, steht dabei, wann in Deutschland eine Kündigung möglich ist.
 - **„Was muss ich tun?“ hinter der Glocke.** Neu sind vier Hinweise: Eine Zahlung ging zurück und ist wohl noch offen. Ein regelmäßiger Eingang fehlt, ab dem vierten Mal und nach drei Banktagen. Eine erwartete Erstattung ist nach 14 Tagen nicht da. Das Geld reicht voraussichtlich nicht bis zum Gehalt. Die durchgestrichene Glocke an jedem Hinweis lässt ihn eine Woche oder für immer schweigen.
@@ -41,6 +41,7 @@
 ### Geändert
 
 - **Der freie Betrag bis zum Gehalt rechnet ohne deinen persönlichen Puffer.** Das gilt auch für den Vorschlag, aufzurunden.
+- **Der Betrag bis zum Gehalt heißt überall „frei“.** „Verfügbar“ meint nur noch den Kontostand ohne Vorgemerktes. Bisher stand dasselbe Wort für beides.
 - **Beim Einrichten holt die App ein halbes Jahr Umsätze und speichert sie gleich.** Für mehr als 90 Tage verlangen Banken eine eigene Freigabe. Lehnst du sie ab, werden es 90 Tage. Bisher waren es 60, und gespeichert wurden sie erst beim Öffnen der Umsatzliste.
 - **Kategorien entstehen nach denselben Regeln wie auf dem iPhone.** Beide Apps lesen dieselbe Händlerliste und zuerst den Code, den die Bank mitschickt, dann den Text. Die Liste kennt jetzt mehr Alltagswörter, etwa Friseur, Reifen oder Deutschlandticket. Unbekannte Zahlungen mit Apple Pay stehen wie unbekannte Kartenzahlungen unter „Essen & Alltag“ statt unter „Sonstiges“. Was du selbst gewählt hast, bleibt.
 - **Im Dunkelmodus sind Bankzeichen einfarbig, wie in der Menüleiste.** Farbige Logos waren dort kaum zu lesen, etwa ein blaues auf Dunkelgrün. Im hellen Modus bleiben sie farbig. Das gilt überall, wo ein Konto steht, auch im Widget. Die Zeichen liefert YAXI, sonst ist es der Umriss des Logos.
@@ -55,6 +56,14 @@
 
 ### Behoben
 
+- **Dieselbe Frage bekommt überall dieselbe Antwort.** Bisher rechneten mehrere Ansichten auf eigene Art.
+  - Gehaltstag: Die Punkte neben dem Kontostand, die Zeile darunter, „Bis zum Geldeingang“ und `sb fixed` zählen bis zum selben Tag.
+  - Fixkosten: Kalender, Monatsbericht, die Filter der Umsatzliste und der Chat nehmen die Verträge aus „Abos & Verträge“, samt deinen Korrekturen.
+  - Einnahmen und Ausgaben im Monat: Kalender, Monatsbericht, `sb`, KI-Programme und der Chat zählen wie die Balancebar. Gespartes ist keine Ausgabe, und bei „Alle Konten“ fehlen Überträge zwischen eigenen Konten. Kalender, Bericht und `sb` sagen dazu, was sie auslassen.
+  - Alle Konten: Menüleiste, Flyout, Fenster und Seitenleiste nennen dieselbe Summe, auch mit „Aufrunden“. Der letzte Einkauf bei REWE, dm oder Amazon zählt nicht als Kontostand.
+  - Monatsbericht: Kategorien heißen wie in der Umsatzliste, auch umbenannte. Der Vergleich je Kategorie misst jetzt am Vormonat, bisher wurden aus 50 % mehr nur 33 %.
+  - Demo-Modus: Umsatzliste, Urteil und `sb` zeigen dieselben Buchungen, und der Kontostand passt dazu. Gehalt und Abbuchungen stehen am richtigen Tag, bisher einen Tag zu früh.
+- **Der Chat nennt Cent.** Bisher schnitt er sie ab, aus 13,99 € wurden 13,00 €.
 - **Fehlt das Gehalt, bleibt die Rechnung beim fälligen Termin.** Bisher sprang „bis zum Geldeingang“ am Gehaltstag einen Monat weiter, auch ohne Geld. Jetzt steht dort bis zu fünf Tage „Geldeingang noch nicht da“, und einen Betrag pro Tag gibt es so lange nicht.
 - **Vorgemerktes wird nicht mehr doppelt abgezogen.** Nennt die Bank neben dem verfügbaren auch den gebuchten Stand und passt der Abstand auf den Cent, hat sie es schon abgezogen.
 - **Wöchentliche, zweiwöchentliche, zweimonatliche und halbjährliche Daueraufträge zählen mit.** Bisher standen sie mit 0 € in den Fixkosten. Gespeicherte Aufträge bekommen ihren Takt beim nächsten Abruf.

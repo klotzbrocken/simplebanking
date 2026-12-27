@@ -100,8 +100,10 @@ struct RecurringAssignments: Codable, Equatable {
         return json
     }
 
+    /// Für jede Änderung des Nutzers. „Fixkosten offen", Urteil, `sb` und die Filter der Umsatzliste rechnen dann neu.
     func save() {
         UserDefaults.standard.set(jsonString, forKey: Self.storageKey)
+        NotificationCenter.default.post(name: .slotSettingsChanged, object: nil)
     }
 
     // MARK: Queries
@@ -177,7 +179,7 @@ struct RecurringAssignments: Codable, Equatable {
             store.byKey[ck] = a
         }
 
-        store.save()
+        defaults.set(store.jsonString, forKey: storageKey)
         defaults.set(true, forKey: migratedFlagKey)
     }
 }

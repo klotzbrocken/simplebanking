@@ -662,8 +662,7 @@ enum TransactionsDatabase {
         let now = currentTimestamp()
 
         for (profile, slotId) in slotIds.enumerated() {
-            var s = UInt64(bitPattern: Int64(truncatingIfNeeded: seed)) &+ UInt64(profile)
-            let txs = FakeData.generateDemoTransactions(seed: &s, days: demoHistorieTage, slotId: slotId, slotProfile: profile)
+            let txs = FakeData.demoUmsaetze(seed: seed, profil: profile, slotId: slotId)
 
             try? queue.write { db in
                 try db.execute(sql: "DELETE FROM transactions WHERE slot_id = ?", arguments: [slotId])
@@ -1576,22 +1575,15 @@ enum TransactionsDatabase {
     }
 
     private static func stringValue(for value: DatabaseValue) -> String {
-        if value.isNull {
-            return "NULL"
+        // Nach dem gespeicherten Typ, nicht der Reihe nach probieren: `Int64` nahm auch 13,99 und machte 13 daraus, der
+        // Chat nannte jeden Betrag ohne Cent.
+        switch value.storage {
+        case .null: "NULL"
+        case .string(let text): text
+        case .int64(let zahl): String(zahl)
+        case .double(let zahl): String(zahl)
+        case .blob: String(describing: value)
         }
-        if let text = String.fromDatabaseValue(value) {
-            return text
-        }
-        if let int = Int64.fromDatabaseValue(value) {
-            return String(int)
-        }
-        if let double = Double.fromDatabaseValue(value) {
-            return String(double)
-        }
-        if let bool = Bool.fromDatabaseValue(value) {
-            return bool ? "true" : "false"
-        }
-        return String(describing: value)
     }
 
     /// Alle `tx_id`s eines Slots — für Tests und Diagnose.

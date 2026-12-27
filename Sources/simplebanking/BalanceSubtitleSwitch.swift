@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Subtitle unter dem großen Kontostand mit Toggle zwischen drei Modi:
 /// • `0` = Classic: „Fixkosten offen: X €" / „Alle Fixkosten gebucht"
-/// • `1` = Sub-Metrics: „€ 847 bis zum 1. verfügbar"
-/// • `2` = Day-only: „€ 34/Tag verfügbar"
+/// • `1` = Sub-Metrics: „847 € frei bis zum 1."
+/// • `2` = Day-only: „34 €/Tag frei"
 /// • `3` = Bankgebühren: „Bankgebühren 5,00 €" — **nur vorhanden, wenn welche erkannt
 ///   wurden.** Ohne Gebühren wird die Position übersprungen; „Bankgebühren 0,00 €" wäre
 ///   keine Auskunft, sondern eine Behauptung.
@@ -18,7 +18,7 @@ struct BalanceSubtitleSwitch: View {
     var slotId: String? = nil
     let balance: Double?
     let leftToPayAmount: Double?
-    /// Offene Posten unter „Sparen" und Vorgemerktes. „Fixkosten offen" zeigt sie nicht, „Verfügbar" und
+    /// Offene Posten unter „Sparen" und Vorgemerktes. „Fixkosten offen" zeigt sie nicht, „Frei" und
     /// das Tagesbudget ziehen sie ab: Das Geld geht vor dem Gehalt vom Konto.
     var offeneSparen: Double = 0
     /// Soll auf dem Konto bleiben (Einstellungen, „Persönlicher Puffer“).
@@ -92,7 +92,7 @@ struct BalanceSubtitleSwitch: View {
     /// Hat diese Position gerade etwas zu sagen? 0 und 1 immer, 3 und 4 nur mit Wert.
     ///
     /// 2 (Tagesbudget) nicht bei überzogenem Konto: Ein Tagesbudget gibt es dann nicht,
-    /// und das Etikett wiederholte die Zeile von 1 wörtlich („100 € überzogen bis 15.12.").
+    /// und das Etikett wiederholte die Zeile von 1 wörtlich („Es fehlen 100 € bis 15.12.").
     /// Gemeldet am 20.11.2026 als „2x überzogen". Auch nicht, solange ein fälliges Gehalt
     /// fehlt: Der Betrag je Tag wäre derselbe wie in 1.
     private func hatInhalt(_ stil: Int) -> Bool {
@@ -127,7 +127,7 @@ struct BalanceSubtitleSwitch: View {
 
     private var currentModeLabel: String {
         switch style {
-        case 1: return L10n.t("Sub-Metrics", "Sub-metrics")
+        case 1: return L10n.t("Frei bis zum Gehalt", "Free until payday")
         case 2: return L10n.t("Tagesbudget", "Daily budget")
         case 3: return L10n.t("Bankgebühren", "Bank fees")
         case 4: return L10n.t("Verfügbar", "Available")
@@ -137,7 +137,7 @@ struct BalanceSubtitleSwitch: View {
 
     private var nextModeLabel: String {
         switch (style + 1) % 5 {
-        case 1: return L10n.t("Sub-Metrics", "Sub-metrics")
+        case 1: return L10n.t("Frei bis zum Gehalt", "Free until payday")
         case 2: return L10n.t("Tagesbudget", "Daily budget")
         case 3: return L10n.t("Bankgebühren", "Bank fees")
         case 4: return L10n.t("Verfügbar", "Available")

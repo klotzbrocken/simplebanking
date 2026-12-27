@@ -261,7 +261,7 @@ private func drawKPIRow(ctx: CGContext, top: CGFloat, summary: ReportSummaryData
 
     let labels = ["EINNAHMEN", "AUSGABEN", "SALDO", "BUCHUNGEN"]
     let values = [fmtAmt(summary.incomeTotal), fmtAmt(abs(summary.expenseTotal)),
-                  fmtAmt(abs(summary.netTotal)), "\(summary.transactionCount)"]
+                  fmtAmt(summary.netTotal), "\(summary.transactionCount)"]
     let colors: [CGColor] = [
         R.green, R.red,
         summary.netTotal >= 0 ? R.teal : R.red,
@@ -345,7 +345,7 @@ private func drawInsights(ctx: CGContext, baseline: CGFloat, insights: [InsightI
         switch insight.kind {
         case .largestExpense: dotColor = R.red
         case .largestIncome:  dotColor = R.green
-        case .netSummary:     dotColor = insight.text.contains("gespart") ? R.green : R.red
+        case .netSummary:     dotColor = insight.text.contains("mehr eingenommen") ? R.green : R.red
         default:              dotColor = R.labelGray
         }
         ctx.setFillColor(dotColor)
@@ -380,6 +380,8 @@ private func drawPage2(ctx: CGContext, report: MonthlyReport, totalPages: Int) {
 
     // Fixkosten
     drawSectionHeader(ctx, "Fixkosten", x: R.marginL, baseline: y)
+    drawText(ctx, fmtAmt(report.recurring.reduce(0) { $0 + $1.amount }), x: R.pageWidth - R.marginR, baseline: y,
+             font: R.mono(9, bold: true), color: R.textBlack, align: .right)
     y -= 18
     y = drawFixkosten(ctx: ctx, baseline: y, recurring: report.recurring)
     y -= 14
@@ -415,13 +417,12 @@ private func drawCategories(ctx: CGContext, baseline: CGFloat, categories: [Cate
                  R.barTeal.copy(alpha: 0.70) ?? R.barTeal)
         drawText(ctx, fmtAmt(row.amount), x: amtX, baseline: y,
                  font: R.mono(8), color: R.textBlack, align: .right)
-        drawText(ctx, "\(Int(row.share * 100))%", x: pctX + 22, baseline: y,
+        drawText(ctx, "\(Int((row.share * 100).rounded()))%", x: pctX + 22, baseline: y,
                  font: R.mono(8), color: R.labelGray, align: .right)
-        if let delta = row.deltaVsPreviousMonth, row.amount > 0 {
-            let pct = Int(abs(Double(truncating: (delta / row.amount * 100) as NSDecimalNumber)))
-            let sign = delta >= 0 ? "↑" : "↓"
-            let col  = delta >= 0 ? R.red : R.green
-            drawText(ctx, "\(sign)\(pct)%", x: dltX, baseline: y,
+        if let delta = row.veraenderung {
+            let sign = delta == 0 ? "" : delta > 0 ? "↑" : "↓"
+            let col  = delta == 0 ? R.labelGray : delta > 0 ? R.red : R.green
+            drawText(ctx, "\(sign)\(abs(delta))%", x: dltX, baseline: y,
                      font: R.mono(8), color: col, align: .right)
         }
         y -= 15
@@ -580,7 +581,7 @@ private func drawTxListPage(
         guard y > 30 else { break }
         let dateStr = txShortDate(tx)
         let merchant = txMerchantName(tx)
-        let cat  = tx.category ?? "Sonstiges"
+        let cat  = TransactionCategorizer.category(for: tx).displayName
         let amt  = txAmount(tx)
         let amtStr = (amt >= 0 ? "+" : "") + fmtAmt(amt)
         let amtColor: CGColor = amt >= 0 ? R.green : R.textBlack

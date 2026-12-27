@@ -25,8 +25,8 @@ enum LeftToPayCalculator {
     /// Tatsächliche Zyklusgrenzen für „Noch offen":
     /// - Standard = NOMINALER Gehaltszyklus (Gehaltstag → Gehaltstag, OHNE Toleranz).
     /// - Wenn `actualSalaryArrival` gesetzt ist (real erkannte Gehalts-Gutschrift)
-    ///   und aktueller als der nominale Start liegt (= Gehalt kam diesen Monat,
-    ///   evtl. früher) → Start = dieses Eingangsdatum.
+    ///   und zu diesem Zyklus gehört (bis zu fünf Tage vor dem Gehaltstag oder danach)
+    ///   → Start = dieses Eingangsdatum.
     /// - Ende = der nächste Gehaltstag. Kam das Gehalt bis zu fünf Tage davor, der übernächste.
     ///   Ist es fällig und noch nicht da, bleibt es bis zu fünf Tage beim fälligen Tag, und die
     ///   Periode läuft seit dem letzten Eingang weiter (`Faelligkeit.gehalt`).
@@ -44,7 +44,7 @@ enum LeftToPayCalculator {
         let ende = Faelligkeit.gehalt(tag: salaryDay, heute: today, letzterEingang: passend, cal)
         if let arrival = actualSalaryArrival {
             let a = cal.startOfDay(for: arrival), heute = cal.startOfDay(for: today)
-            if (a > nominalStart || ende <= heute) && a <= heute { return (a, ende) }
+            if (cal.tage(von: a, bis: nominalStart) <= 5 || ende <= heute) && a <= heute { return (a, ende) }
         }
         return (nominalStart, ende)
     }
@@ -246,6 +246,11 @@ extension SubscriptionCandidate {
             termin = kalender.termin(tag, takt: monate, mal: n, nach: lastDate)
         }
         return termin
+    }
+
+    /// Der Tag, an dem die Bank das nächste Mal abbucht. Dieselbe Angabe in der Liste, im Detailblatt, in `sb` und MCP.
+    func naechsteBuchung(heute: Date = Date(), amWochenende: Bool) -> Date? {
+        naechsterTermin(heute: heute).map { Faelligkeit.buchungstag($0, amWochenende: amWochenende, .current) }
     }
 
     /// Der Termin, an dem die Abbuchung ausblieb (`Faelligkeit.ueberfaellig`). `nil`, solange offen ist, bis wann die Umsätze

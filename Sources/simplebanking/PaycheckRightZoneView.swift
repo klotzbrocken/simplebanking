@@ -402,39 +402,46 @@ private struct PaycheckDotsGrid: View {
 // MARK: - PaycheckRightZoneView
 
 struct PaycheckRightZoneView: View {
-    let salaryDay: Int
-    var salaryDayTolerance: Int = 0
+    /// Vom letzten bis zum nächsten Gehalt, dieselben Tage wie in der Zeile unter dem Kontostand und im Urteil.
+    /// `nil`: Hier kommt keins oder jedes Konto hat sein eigenes, dann ist es der Kalendermonat.
+    let zyklus: (start: Date, ende: Date)?
+    /// Solange dieses Konto noch gerechnet wird, bleibt der Platz leer.
+    var bereit: Bool = true
     let iban: String?
     let ringFraction: Double
     var balance: Double? = nil
     var dispoLimit: Int = 0
     var showRing: Bool = true
-    /// Das Gehalt ist fällig und noch nicht da.
-    var wartet: Bool = false
 
     @State private var dotsGridWidth: CGFloat = 0
 
-    private var progress: SalaryProgressCalculator.Progress {
-        SalaryProgressCalculator.progress(salaryDay: salaryDay, tolerance: salaryDayTolerance)
-    }
-
-    static func salaryLabel(_ progress: SalaryProgressCalculator.Progress, wartet: Bool) -> String {
-        if wartet { return L10n.t("Gehalt noch nicht da", "Salary not in yet") }
-        let d = progress.daysLeft
-        if progress.elapsed == 0 { return L10n.t("Heute: Gehaltstag", "Payday today") }
-        return L10n.t("Gehalt in \(d) Tag\(d == 1 ? "" : "en")",
-                      "Payday in \(d) day\(d == 1 ? "" : "s")")
+    /// Wie viele Punkte, wie viele davon vorbei und was darüber steht.
+    static func zeitraum(_ zyklus: (start: Date, ende: Date)?, heute: Date = Date()) -> (tage: Int, vorbei: Int, text: String) {
+        let k = Calendar.current
+        guard let zyklus else {
+            let tage = k.range(of: .day, in: .month, for: heute)?.count ?? 30, vorbei = k.component(.day, from: heute) - 1, rest = tage - vorbei
+            return (tage, vorbei, L10n.t("Noch \(rest) Tag\(rest == 1 ? "" : "e") im Monat", "\(rest) day\(rest == 1 ? "" : "s") left this month"))
+        }
+        // Fehlt das Gehalt, kann das letzte zwei Monate her sein. Mehr als 36 Punkte passen nicht, und länger ist kein
+        // Zyklus: ein Monat und fünf Tage, wenn das Geld früher kam.
+        let rest = max(0, k.tage(von: heute, bis: zyklus.ende)), tage = min(36, max(rest, k.tage(von: zyklus.start, bis: zyklus.ende)))
+        return (tage, tage - rest, rest == 0 ? L10n.t("Gehalt noch nicht da", "Salary not in yet")
+            : k.isDate(zyklus.start, inSameDayAs: heute) ? L10n.t("Heute: Gehaltstag", "Payday today")
+            : L10n.t("Gehalt in \(rest) Tag\(rest == 1 ? "" : "en")", "Payday in \(rest) day\(rest == 1 ? "" : "s")"))
     }
 
     var body: some View {
+        let z = Self.zeitraum(zyklus)
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(Self.salaryLabel(progress, wartet: wartet))
+                Text(z.text)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                     .padding(.bottom, 8)
+                    .opacity(bereit ? 1 : 0)
 
-                PaycheckDotsGrid(totalDays: progress.totalDays, elapsed: wartet ? progress.totalDays : progress.elapsed)
+                PaycheckDotsGrid(totalDays: z.tage, elapsed: z.vorbei)
+                    .opacity(bereit ? 1 : 0)
 
                 if let iban {
                     IBANLabel(iban: iban)

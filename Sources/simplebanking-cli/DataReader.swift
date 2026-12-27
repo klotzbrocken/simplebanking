@@ -9,6 +9,8 @@ struct Slot {
     let displayName: String
     let nickname: String?
     let currency: String?
+    /// REWE, dm, Amazon: In ihrem Saldo-Speicher steht der letzte Einkauf, kein Kontostand.
+    var istBelegkonto = false
 }
 
 /// Eine Transaktion wie sie der CLI anzeigt. Direkt aus der SQLite-Tabelle gelesen.
@@ -99,7 +101,8 @@ enum DataReader {
                 iban: iban,
                 displayName: displayName,
                 nickname: dict["nickname"] as? String,
-                currency: dict["currency"] as? String
+                currency: dict["currency"] as? String,
+                istBelegkonto: ["rewe", "dm", "amazon"].contains(dict["source"] as? String ?? "")
             )
         }
     }

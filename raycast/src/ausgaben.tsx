@@ -37,12 +37,13 @@ function tageBisMonatsanfang(heute = new Date()): number {
  * jede Währung für sich. Im Normalfall (alles Euro) kommt genau ein Bild heraus.
  *
  * Die Regeln entsprechen `sb summary`: Ausgaben sind negative Beträge, Einnahmen positive,
- * Kategorien werden nur für Ausgaben gebildet.
+ * Kategorien werden nur für Ausgaben gebildet, Gespartes und Überträge zwischen eigenen
+ * Konten zählen nicht.
  */
 export function monatsbilder(alle: Buchung[], monat: string): Monatsbild[] {
   const jeWaehrung = new Map<string, Buchung[]>();
   for (const b of alle) {
-    if (!b.date.startsWith(monat)) continue;
+    if (!b.date.startsWith(monat) || b.notCounted) continue;
     const w = b.currency || "EUR";
     jeWaehrung.set(w, [...(jeWaehrung.get(w) ?? []), b]);
   }

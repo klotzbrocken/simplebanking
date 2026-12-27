@@ -11,9 +11,6 @@ enum CalendarMode {
 
 struct CalendarHeatmapView: View {
 
-    @AppStorage("demoMode") private var demoMode: Bool = false
-    @AppStorage("demoSeed") private var demoSeed: Int = 123456
-
     /// Modus — steuert Header, Forecast und Zukunfts-Navigation.
     var mode: CalendarMode = .spending
     /// Abo-Buchungen für den `.subscriptions`-Modus — vergangene (`isForecast == false`) UND
@@ -25,17 +22,19 @@ struct CalendarHeatmapView: View {
     /// `true`, wenn die View in einen Container eingebettet ist (kein eigener Schließen-Button,
     /// keine feste Fenstergröße).
     var embedded: Bool = false
-    /// Wenn gesetzt (Dashboard-Einbettung), nutzt der Kalender DIESEN Snapshot statt selbst aus
-    /// der aktiven DB zu laden — so zeigen Kalender und die übrigen Dashboard-Tabs immer dasselbe
+    /// Der Snapshot des Dashboards — so zeigen Kalender und die übrigen Dashboard-Tabs immer dasselbe
     /// Konto (sonst driftet der Kalender im Unified-Modus / nach Slot-Wechsel auseinander).
-    var injectedTransactions: [TransactionsResponse.Transaction]? = nil
+    /// Im `.subscriptions`-Modus ungenutzt.
+    var injectedTransactions: [TransactionsResponse.Transaction] = []
+    /// Bei „Alle Konten" zählen Überträge dazwischen nicht, beim einzelnen Konto schon (`EinAusDaten.zaehlt`).
+    var ohneUmbuchungen = false
     /// Wechselt bei Slot-Wechsel/Refresh (Dashboard-`snapshotID`) → lädt via `.task(id:)`
     /// neu, auch wenn sich der Slot nicht ändert (Same-Slot-Refresh). Default 0 = einmalig.
     var reloadToken: Int = 0
 
     @StateObject private var logoStore = SubscriptionLogoStore.shared
 
-    @State private var records: [TransactionRecord] = []
+    @State private var ladung = Ladung()
     @State private var isLoading = true
     @State private var displayedMonth: Date = {
         let comps = Calendar.current.dateComponents([.year, .month], from: Date())
@@ -46,15 +45,12 @@ struct CalendarHeatmapView: View {
 
     // (b) Fixkosten/Alle-Filter (nur Geldfluss-Modus).
     @State private var fixkostenOnly = false
-    /// txIDs der als wiederkehrend (Fixkosten) erkannten Buchungen — exakt per
-    /// `SubscriptionDetector`-matchedTransactions ermittelt (Fingerprint → txID).
-    @State private var recurringTxIDs: Set<String> = []
 
     /// Records gemäß Fixkosten-Filter. `hasData`/Monatsauswahl nutzen bewusst die
     /// VOLLEN records, damit ein Monat mit Umsätzen wählbar bleibt.
     private var filteredRecords: [TransactionRecord] {
-        guard fixkostenOnly else { return records }
-        return records.filter { recurringTxIDs.contains($0.txID) }
+        guard fixkostenOnly else { return ladung.records }
+        return ladung.records.filter { ladung.fixkosten.contains($0.txID) }
     }
 
     // Sheet state
@@ -119,7 +115,7 @@ struct CalendarHeatmapView: View {
         var result: [Int: DayData] = [:]
         let monthKey = displayedMonthKey
         for rec in filteredRecords {
-            let dateStr = rec.datum
+            let dateStr = rec.buchungsdatum
             guard dateStr.count >= 10,
                   String(dateStr.prefix(7)) == monthKey,
                   let day = Int(String(dateStr.dropFirst(8).prefix(2))) else { continue }
@@ -165,7 +161,7 @@ struct CalendarHeatmapView: View {
         let monthKey = displayedMonthKey
         for rec in filteredRecords {
             guard rec.betrag < 0 else { continue }
-            let dateStr = rec.datum
+            let dateStr = rec.buchungsdatum
             guard dateStr.count >= 10,
                   String(dateStr.prefix(7)) == monthKey,
                   let day = Int(String(dateStr.dropFirst(8).prefix(2))) else { continue }
@@ -583,7 +579,7 @@ struct CalendarHeatmapView: View {
         .background(Color.panelBackground)
         // `.task(id:)` lädt beim Erscheinen UND bei Slot-Wechsel/Refresh neu (Same-Slot-
         // Refresh inklusive) — ersetzt das frühere `.id(slot)` am Einbettungsort.
-        .task(id: reloadToken) { await loadFromDatabase() }
+        .task(id: reloadToken) { await laden() }
         .sheet(isPresented: $showDaySheet) {
             CalendarDaySheet(
                 day: sheetDay,
@@ -629,6 +625,10 @@ struct CalendarHeatmapView: View {
                             value: "\(gap >= 0 ? "+" : "-")\(formatAmount(abs(gap)))",
                             color: gap > 0 ? Color.incomeGreen : (gap < 0 ? Color.expenseRed : tertiary))
             }
+
+            if let ausgelassen {
+                Text(verbatim: ausgelassen).font(.system(size: 11)).foregroundColor(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -641,6 +641,24 @@ struct CalendarHeatmapView: View {
                 )
         )
         .animation(.easeInOut(duration: 0.15), value: selectedDay)
+    }
+
+    /// Was in den drei Zahlen fehlt, für den gezeigten Monat oder Tag.
+    private var ausgelassen: String? {
+        func imBlick(_ rec: TransactionRecord) -> Bool {
+            rec.buchungsdatum.hasPrefix(displayedMonthKey)
+                && selectedDay.map { rec.buchungsdatum.hasSuffix(String(format: "-%02d", $0)) } ?? true
+        }
+        guard !fixkostenOnly else { return nil }
+        let gespart = ladung.gespart.filter(imBlick).reduce(0) { $0 + abs($1.betrag) }
+        let uebertraege = ladung.uebertraege.filter(imBlick).count
+        let teile = [
+            gespart > 0 ? L10n.t("\(formatAmount(gespart)) Sparen", "\(formatAmount(gespart)) savings") : nil,
+            uebertraege == 1 ? L10n.t("1 Übertrag zwischen eigenen Konten", "1 transfer between your own accounts") : nil,
+            uebertraege > 1 ? L10n.t("\(uebertraege) Überträge zwischen eigenen Konten",
+                                     "\(uebertraege) transfers between your own accounts") : nil
+        ].compactMap { $0 }
+        return teile.isEmpty ? nil : L10n.t("Nicht mitgezählt: ", "Not counted: ") + teile.joined(separator: ", ")
     }
 
     private var summaryDivider: some View {
@@ -673,6 +691,15 @@ struct CalendarHeatmapView: View {
                 .font(.system(size: 32, weight: .bold, design: .serif))
                 .foregroundColor(monthSubscriptionTotal > 0 ? Color.expenseRed : Color(NSColor.tertiaryLabelColor))
                 .monospacedDigit()
+
+            let sparen = monthCharges.filter(\.sparen).reduce(0) { $0 + abs($1.amount) }
+            if sparen > 0 {
+                Text(L10n.t("Fixkosten \(formatAmount(monthSubscriptionTotal - sparen)) · Sparen \(formatAmount(sparen))",
+                            "Fixed costs \(formatAmount(monthSubscriptionTotal - sparen)) · Savings \(formatAmount(sparen))"))
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
 
             if let cls = monthClassification {
                 Text(cls.text)
@@ -748,80 +775,52 @@ struct CalendarHeatmapView: View {
         }
     }
 
+    /// Was der Kalender zeigt, und was er auslässt (`EinAusDaten.zaehlt`).
+    struct Ladung {
+        var records: [TransactionRecord] = []
+        var gespart: [TransactionRecord] = []
+        var uebertraege: [TransactionRecord] = []
+        /// txIDs der Fixkosten: dieselben Posten wie „Monatl. Fixkosten" in „Abos & Verträge", also ohne Mögliches,
+        /// Ausgeblendetes und Sparen.
+        var fixkosten: Set<String> = []
+    }
+
+    nonisolated static func ladung(_ buchungen: [TransactionsResponse.Transaction], ohneUmbuchungen: Bool) -> Ladung {
+        let jetzt = ISO8601DateFormatter().string(from: Date()), zuordnung = RecurringAssignments.current()
+        let posten = Verpflichtungen.jeKonto(buchungen, zuordnung: zuordnung).flatMap { $0 }
+        let sparen = EinAusDaten.sparKennungen(liste: posten, zuordnung: zuordnung)
+        let fix = Set(posten.filter { Verpflichtungen.istFixkosten($0, zuordnung: zuordnung) }
+            .flatMap(\.matchedTransactions).map { MMIViewModel.savingsKey(for: $0) })
+        var l = Ladung()
+        for tx in buchungen {
+            guard let rec = try? TransactionRecord(transaction: tx, updatedAt: jetzt, txID: tx.dbTxId, slotId: tx.slotId) else { continue }
+            if EinAusDaten.zaehlt(tx, sparKennungen: sparen, ohneUmbuchungen: ohneUmbuchungen) {
+                l.records.append(rec)
+                if fix.contains(MMIViewModel.savingsKey(for: tx)) { l.fixkosten.insert(rec.txID) }
+            } else if ohneUmbuchungen, TransactionCategorizer.istInterneUmbuchung(tx) {
+                l.uebertraege.append(rec)
+            } else {
+                l.gespart.append(rec)
+            }
+        }
+        return l
+    }
+
     /// Läuft im `.task(id: reloadToken)`-Kontext: schwere Arbeit off-main via
     /// `Task.detached`, danach `Task.isCancelled`-Guard vor dem Zuweisen — so kann ein
     /// veralteter Lauf (nach schnellem Slot-Wechsel) die Daten des neuen Kontos nicht
     /// überschreiben (Cancellation propagiert über `.task(id:)`).
     @MainActor
-    private func loadFromDatabase() async {
-        // Dashboard-Einbettung: DENSELBEN Snapshot wie die übrigen Tabs verwenden,
-        // statt eigenständig aus der aktiven DB zu laden.
-        if let injected = injectedTransactions {
-            let now = ISO8601DateFormatter().string(from: Date())
-            let result = await Task.detached(priority: .userInitiated) {
-                () -> (records: [TransactionRecord], recurring: Set<String>) in
-                let conv = injected.compactMap { try? TransactionRecord(transaction: $0, updatedAt: now) }
-                return (conv, CalendarHeatmapView.computeRecurringTxIDs(from: conv))
-            }.value
+    private func laden() async {
+        if mode == .spending {
+            let buchungen = injectedTransactions, ohne = ohneUmbuchungen
+            let ergebnis = await Task.detached(priority: .userInitiated) { Self.ladung(buchungen, ohneUmbuchungen: ohne) }.value
             guard !Task.isCancelled else { return }
-            applyLoadResult(result)
-            return
+            ladung = ergebnis
         }
-        if demoMode {
-            let now = ISO8601DateFormatter().string(from: Date())
-            let seedValue = demoSeed
-            let fetchDays = UserDefaults.standard.integer(forKey: "fetchDays")
-            let days = fetchDays > 0 ? fetchDays : 60
-            let result = await Task.detached(priority: .userInitiated) {
-                () -> (records: [TransactionRecord], recurring: Set<String>) in
-                var seed = UInt64(truncatingIfNeeded: seedValue)
-                let fake = FakeData.generateDemoTransactions(seed: &seed, days: days)
-                let converted = fake.compactMap { try? TransactionRecord(transaction: $0, updatedAt: now) }
-                return (converted, CalendarHeatmapView.computeRecurringTxIDs(from: converted))
-            }.value
-            guard !Task.isCancelled else { return }
-            applyLoadResult(result)
-            return
-        }
-        let result: (records: [TransactionRecord], recurring: Set<String>)?
-            = await Task.detached(priority: .userInitiated) {
-                guard let loaded = try? TransactionsDatabase.loadAllTransactions() else { return nil }
-                return (loaded, CalendarHeatmapView.computeRecurringTxIDs(from: loaded))
-            }.value
-        guard !Task.isCancelled else { return }
-        if let result {
-            applyLoadResult(result)
-        } else {
-            isLoading = false
-            records = []
-        }
-    }
-
-    @MainActor
-    private func applyLoadResult(_ result: (records: [TransactionRecord], recurring: Set<String>)) {
-        records = result.records
-        recurringTxIDs = result.recurring
         isLoading = false
         jumpToLatestWithDataIfNeeded()
         preloadAboLogos()
-    }
-
-    /// txIDs aller Buchungen, die zu einem wiederkehrenden Posten gehören — exakt
-    /// über `SubscriptionDetector.matchedTransactions` (Fingerprint → txID).
-    nonisolated private static func computeRecurringTxIDs(
-        from records: [TransactionRecord]
-    ) -> Set<String> {
-        let pairs: [(rec: TransactionRecord, tx: TransactionsResponse.Transaction)] =
-            records.compactMap { rec in rec.toTransaction().map { (rec, $0) } }
-        guard !pairs.isEmpty else { return [] }
-        // Dieselben Posten wie „Abos & Verträge", also ohne Ausgeblendetes.
-        let candidates = Verpflichtungen.liste(buchungen: pairs.map { $0.tx }, dauerauftraege: [],
-                                               zuordnung: RecurringAssignments.current())
-        let recurringFPs = Set(candidates.flatMap { $0.matchedTransactions }
-            .map { TransactionRecord.fingerprint(for: $0) })
-        return Set(pairs
-            .filter { recurringFPs.contains(TransactionRecord.fingerprint(for: $0.tx)) }
-            .map { $0.rec.txID })
     }
 
     private func preloadAboLogos() {
@@ -850,9 +849,7 @@ struct CalendarHeatmapView: View {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM"
         let key = fmt.string(from: month)
-        return records.contains { rec in
-            rec.datum.count >= 7 && String(rec.datum.prefix(7)) == key
-        }
+        return ladung.records.contains { $0.buchungsdatum.hasPrefix(key) }
     }
 }
 
@@ -905,8 +902,8 @@ private struct CalendarDaySheet: View {
                         .font(.system(size: 12))
                         .foregroundColor(anyForecast ? Color.sbOrangeStrong : .secondary)
                     Text(anyForecast
-                         ? L10n.t("Vorgemerkt – basiert auf erkannten Abos · erwartet \(formatAmount(-forecastTotal))",
-                                  "Forecast – based on detected subscriptions · expected \(formatAmount(-forecastTotal))")
+                         ? L10n.t("Erwartet laut Abos & Verträge · \(formatAmount(-forecastTotal))",
+                                  "Expected from subscriptions & contracts · \(formatAmount(-forecastTotal))")
                          : L10n.t("Abo-Abbuchungen · \(formatAmount(-forecastTotal))",
                                   "Subscription charges · \(formatAmount(-forecastTotal))"))
                         .font(.system(size: 11))
@@ -920,14 +917,15 @@ private struct CalendarDaySheet: View {
             ScrollView {
                 VStack(spacing: 8) {
                     if isForecast {
-                        ForEach(forecast) { charge in
+                        // Nach dem Platz: Zwei Konten können denselben Vertrag am selben Tag haben.
+                        ForEach(Array(forecast.enumerated()), id: \.offset) { _, charge in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(charge.merchant)
                                         .font(.system(size: 13, weight: .medium))
                                         .lineLimit(1)
                                     Text(charge.isForecast
-                                         ? L10n.t("\(charge.frequency.rawValue) · vorgemerkt", "\(charge.frequency.rawValue) · forecast")
+                                         ? L10n.t("\(charge.frequency.rawValue) · erwartet", "\(charge.frequency.rawValue) · expected")
                                          : charge.frequency.rawValue)
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary)

@@ -24,13 +24,17 @@ enum Shortcuts {
                 let category: String?
                 let slotId: String
                 let status: String
+                /// `savings` oder `own_transfer`: zählt nicht in Monatssummen.
+                let notCounted: String?
             }
+            let gruende = Auswertung.nichtGezaehlt()
             let items = rows.map { r in
                 Out(date: r.bookingDate, amount: r.amount, currency: r.currency,
                     merchant: r.effectiveMerchant.isEmpty
                         ? (r.amount < 0 ? (r.empfaenger ?? "") : (r.absender ?? ""))
                         : r.effectiveMerchant,
-                    category: r.category, slotId: r.slotId, status: r.status)
+                    category: r.category, slotId: r.slotId, status: r.status,
+                    notCounted: gruende["\(r.slotId)|\(r.txID)"])
             }
             print(Format.json(items))
             return
@@ -69,7 +73,15 @@ enum Shortcuts {
         let rows = try DataReader.loadTransactions(
             slotId: slot, sinceDaysAgo: daysAgo, category: nil, limit: nil
         )
-        let inMonth = rows.filter { $0.bookingDate.hasPrefix(targetMonth) }
+        // Gezählt wird wie in der App: ohne Gespartes, über alle Konten auch ohne Überträge zwischen eigenen Konten.
+        let gruende = Auswertung.nichtGezaehlt()
+        let alle = rows.filter { $0.bookingDate.hasPrefix(targetMonth) }
+        func grund(_ r: TxRow) -> String? {
+            gruende["\(r.slotId)|\(r.txID)"].flatMap { $0 == "own_transfer" && slot != nil ? nil : $0 }
+        }
+        let inMonth = alle.filter { grund($0) == nil }
+        let gespart = alle.filter { grund($0) == "savings" }.reduce(0) { $0 - $1.amount }
+        let uebertraege = alle.filter { grund($0) == "own_transfer" }.count
         let expenses = inMonth.filter { $0.amount < 0 }
         let incomes  = inMonth.filter { $0.amount > 0 }
 
@@ -108,6 +120,9 @@ enum Shortcuts {
         print("Einnahmen:  \(Format.padRightANSI(Format.colorMoney(totalInc), to: 14))")
         print("Ausgaben:   \(Format.padRightANSI(Format.colorMoney(-totalExp), to: 14))")
         print("Netto:      \(Format.padRightANSI(Format.colorMoney(net), to: 14))")
+        let ausgelassen = [gespart > 0 ? "\(Format.money(gespart)) Sparen" : nil,
+                           uebertraege > 0 ? "\(uebertraege) \(uebertraege == 1 ? "Übertrag" : "Überträge") zwischen eigenen Konten" : nil].compactMap { $0 }
+        if !ausgelassen.isEmpty { print(ANSIColor.dim("Nicht mitgezählt: \(ausgelassen.joined(separator: ", "))")) }
         if !sortedExp.isEmpty {
             print("")
             print(ANSIColor.dim("Ausgaben nach Kategorie:"))

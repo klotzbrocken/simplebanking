@@ -56,7 +56,7 @@ enum Reichweite {
     struct Lage: Sendable {
         /// Bis zum Gehalt, ohne Gehalt für 30 Tage.
         let vorschau: Vorschau?
-        /// Zusätzlich die nächsten 30 Tage, wenn hier ein Gehalt kommt.
+        /// Zusätzlich die nächsten 30 Tage, wenn hier vorher ein Gehalt kommt.
         let monat: Vorschau?
         /// Warum es bis zum Gehalt kein Urteil gibt.
         let grund: Grund?
@@ -79,11 +79,11 @@ enum Reichweite {
 
     /// `behalten`: mit allen Buchungen, für das gezeigte Konto.
     static func lage(_ k: Konto, behalten: Bool = false) -> Lage {
-        let v = vorschau(k), fehlen = fehlendeTage(k)
+        let v = vorschau(k), monat = k.gehalt == nil ? nil : vorschau(k, monat: true), fehlen = fehlendeTage(k)
         let grund: Lage.Grund? = v != nil ? nil : k.dispoOffen ? .dispo : k.saldo == nil ? nil
             : k.gehalt.map { $0.termin <= Calendar.current.startOfDay(for: k.heute) } == true ? .gehaltFehlt : fehlen > 0 ? .umsaetze(tage: fehlen) : nil
         let staende = tagesstaende(k, tage: 365)
-        return Lage(vorschau: v, monat: k.gehalt == nil ? nil : vorschau(k, monat: true), grund: grund, termin: k.gehalt?.termin, jahr: imJahr(k),
+        return Lage(vorschau: v, monat: monat?.tage == v?.tage ? nil : monat, grund: grund, termin: k.gehalt?.termin, jahr: imJahr(k),
                     tief: staende.flatMap { Vorschau.tiefststand($0, heute: Calendar.current.startOfDay(for: k.heute), .current) },
                     minus: staende.map { .init(tage: $0.count { $0 < 0 }, von: $0.count, dauerhaft: Hinweisregeln.dauerhaftImDispo($0, dispo: k.dispoCent)) }, pufferCent: k.pufferCent, heute: k.heute, konto: behalten ? k : nil)
     }
@@ -103,6 +103,12 @@ enum Reichweite {
         return Calendar.current.stichtag(gehaelter)
     }
 
+    /// Kommt auf diesem Konto ein Gehalt? Steht der Tag nur auf der Vorgabe und kam in zwei Monaten keins, wohl nicht.
+    static func gehaltKommt(_ cfg: BankSlotSettings, letztes: Date?, heute: Date = Date()) -> Bool {
+        letztes.map { $0 > heute.addingTimeInterval(-62 * 86400) } ?? false
+            || cfg.salaryAmount > 0 || cfg.salaryDayPreset != 2 || cfg.salaryDay != 1
+    }
+
     /// Die Einstellungen eines Kontos mit dem Gehaltstag aus seinen Umsätzen, dazu das letzte Gehalt. Ein neuer Tag
     /// kommt nach `neu` und wird später auf dem MainActor gespeichert, dort speichert auch das Einstellungsfenster.
     static func gehaltLernen(_ buchungen: [TransactionsResponse.Transaction], slotId: String, _ neu: inout [String: Int?]) -> (BankSlotSettings, Date?) {
@@ -115,21 +121,21 @@ enum Reichweite {
     // MARK: - Reicht es?
 
     /// Reicht es bis zum Gehalt? Ohne Gehalt und mit `monat` zählen die nächsten 30 Tage, dann auch Geld, auf das Verlass ist.
+    /// Kommt das Gehalt erst danach, wie kurz nach dem Zahltag, ist es dieselbe Frage.
     /// `nil`, solange das Gehalt überfällig ist, Umsätze fehlen oder der Kontostand nichts taugt.
     static func vorschau(_ k: Konto, monat: Bool = false) -> Vorschau? {
-        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute)
+        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), bisGehalt = k.gehalt.map { kalender.tage(von: h, bis: $0.termin) }
         // Ist es überfällig, weiß niemand, wie lange das Geld reichen muss.
-        if !monat, let g = k.gehalt { return vorschau(k, tage: kalender.tage(von: h, bis: g.termin), eingaenge: []) }
-        let ein = k.gebucht.filter { $0.regel.cent > 0 && $0.datum <= h }
-        let arbeitgeber = Eingaenge.gehaelter(ein.map(\.eingang), heute: h).map { ein[$0].eingang }
-        let reihen = Eingaenge.reihen(ein.filter { !$0.eigen && $0.regel.name != arbeitgeber.first?.name }.map(\.eingang), heute: h, kalender)
-        let kommt = arbeitgeber.contains { $0.datum > h.addingTimeInterval(-62 * 86400) }
-        return Eingaenge.verlaesslich(reihen, gehalt: kommt ? k.gehalt.map { (arbeitgeber, $0.termin, $0.tag) } : nil, tage: 30, heute: h, kalender)
-            .flatMap { vorschau(k, tage: 30, eingaenge: $0) }
+        if let bisGehalt, !monat || bisGehalt >= 30 { return vorschau(k, tage: bisGehalt) }
+        let ein = einnahmen(k), davor = bisGehalt.flatMap { vorschau(k, tage: $0)?.genug } ?? 0
+        // Hier soll ein Gehalt kommen, aber die Umsätze zeigen keins: Ohne es wäre jedes Urteil über den Gehaltstag hinaus falsch.
+        guard k.gehalt == nil || !ein.gehaelter.isEmpty else { return nil }
+        return Eingaenge.verlaesslich(ein.reihen, gehalt: k.gehalt.map { (ein.gehaelter, $0.termin, $0.tag) }, tage: 30, heute: h, kalender)
+            .flatMap { vorschau(k, tage: 30, eingaenge: $0, davor: davor) }
     }
 
-    private static func vorschau(_ k: Konto, tage: Int, eingaenge: [Vorschau.Posten]) -> Vorschau? {
-        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute)
+    private static func vorschau(_ k: Konto, tage: Int, eingaenge: [Vorschau.Posten] = [], davor: Int = 0) -> Vorschau? {
+        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), ein = einnahmen(k)
         guard let saldo = k.saldo, let beginn = k.beginn,
               let ende = kalender.date(byAdding: .day, value: tage, to: h) else { return nil }
         let offen = LeftToPayCalculator.offen(kandidaten: k.liste, zuordnung: k.zuordnung, gehaltAm: ende, heute: h, enthalten: k.enthalten)
@@ -139,14 +145,38 @@ enum Reichweite {
         return Vorschau(verfuegbar: Glatt.cents(saldo) - Glatt.cents(unterwegs) - k.pufferCent, alltag: alltag(k),
                         fest: offen.posten.flatMap { p in (offen.faellig[p.id] ?? []).map { posten($0, p.lastAmount) } }
                             + LeftToPayCalculator.termine(k.buchungen, ohne: offen, vor: ende, heute: h).map(posten),
-                        eingaenge: eingaenge, tage: tage, beginn: beginn, heute: h, unsicher: k.unsicher, kalender)
+                        eingaenge: eingaenge,
+                        // Was heute oder früher fällig war, zählt erst, wenn es da ist.
+                        erwartet: ein.fest.flatMap { r in
+                            Faelligkeit.alle(ab: r.termin, tag: r.tag, monate: 1, vor: ende, amWochenende: true, kalender).filter { $0 > h }
+                                .map { .init(tag: kalender.tage(von: h, bis: $0), cent: r.cent) }
+                        },
+                        sonstige: ein.sonstige, davor: davor, tage: tage, beginn: beginn, heute: h, unsicher: k.unsicher, kalender)
+    }
+
+    /// Was hier wieder hereinkommt: das laufende Gehalt und andere Zahler mit festem Tag, je so hoch wie zuletzt, und Geld ohne Termin.
+    private static func einnahmen(_ k: Konto)
+        -> (gehaelter: [Eingaenge.Eingang], reihen: [Eingaenge.Reihe], fest: [(cent: Int, termin: Date, tag: Int)], sonstige: [Vorschau.Zahlung]) {
+        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), ein = k.gebucht.filter { $0.regel.cent > 0 && $0.datum <= h }
+        var gehaelter = Eingaenge.gehaelter(ein.map(\.eingang), heute: h).map { ein[$0].eingang }.sorted { $0.datum < $1.datum }
+        // Ein zweites Gehalt kommt an seinem Tag.
+        let andere = ein.filter { !$0.eigen && !($0.regel.name == gehaelter.last?.name && $0.eingang.gehalt) }, e = andere.map(\.eingang)
+        let reihen = Eingaenge.reihen(e, heute: h, kalender)
+        var fest = reihen.filter { !$0.vorbei }.map { (cent: e[$0.letzte].cent, termin: $0.termin, tag: $0.tag) }
+        // Kam zwei Monate lang keins, ist offen, ob noch eins kommt.
+        if let letztes = gehaelter.last, letztes.datum > h.addingTimeInterval(-62 * 86400), let g = k.gehalt {
+            fest.append((letztes.cent, g.termin, g.tag))
+        } else { gehaelter = [] }
+        let zurueck = Set(Erstattungen.finde(k.gebucht.map(\.regel), .current).paare.map { k.gebucht[$0.eingang].schluessel })
+        return (gehaelter, reihen, fest, Eingaenge.sonstige(e, reihen, heute: h, kalender)
+            .filter { !zurueck.contains(andere[$0].schluessel) }.map { .init(datum: e[$0].datum, cent: e[$0].cent) })
     }
 
     /// Alles außer laufenden, bestätigten Posten. Ein beendeter zählt mit: Vielleicht geht er nur unter anderem Namen weiter.
     static func alltag(_ k: Konto) -> [Vorschau.Zahlung] {
         let fest = Set(k.liste.filter { LeftToPayCalculator.zaehlt($0, zuordnung: k.zuordnung) && $0.naechsterTermin(heute: k.heute, enthalten: k.enthalten) != nil }
             .flatMap(\.matchedTransactions).map(\.anreicherungsSchluessel))
-        return ausgaben(k.gebucht).filter { !$0.eigen && !fest.contains($0.schluessel) }.map { .init(datum: $0.datum, cent: -$0.regel.cent) }
+        return ausgaben(k.gebucht).filter { !$0.eigen && !fest.contains($0.schluessel) }.map { .init(datum: $0.datum, cent: -$0.regel.cent, wer: $0.regel.name ?? "") }
     }
 
     /// Ohne Käufe, deren Geld zurückkam.
@@ -179,7 +209,7 @@ enum Reichweite {
 
     private static func stimmt(_ k: Konto, von: Date, bis: Date) -> Bool? {
         let kalender = Calendar.current, damals = damals(k, am: von)
-        guard let v = vorschau(damals, tage: kalender.tage(von: von, bis: bis), eingaenge: []) else { return nil }
+        guard let v = vorschau(damals, tage: kalender.tage(von: von, bis: bis)) else { return nil }
         return (v.spanne.von...v.spanne.bis).contains(abgang(k, von: von, bis: bis))
     }
 
@@ -227,14 +257,11 @@ extension Reichweite.Konto {
     init(slotId: String, cfg: BankSlotSettings, buchungen: [TransactionsResponse.Transaction], liste: [SubscriptionCandidate],
          zuordnung: RecurringAssignments, zyklusende: Date, letztesGehalt: Date?, heute: Date = Date()) {
         let dispoOffen = AvailableBalance.dispoOffen(cfg, slotId: slotId)
-        // Steht der Gehaltstag nur auf der Vorgabe und kam in zwei Monaten keins, gibt es hier wohl keins.
-        let kommt = letztesGehalt.map { $0 > heute.addingTimeInterval(-62 * 86400) } ?? false
-            || cfg.salaryAmount > 0 || cfg.salaryDayPreset != 2 || cfg.salaryDay != 1
         self.init(buchungen: buchungen, gebucht: buchungen.compactMap(Reichweite.Buchung.init), liste: liste, zuordnung: zuordnung,
                   saldo: dispoOffen ? nil : UserDefaults.standard.object(forKey: "simplebanking.cachedBalance.\(slotId)") as? Double, dispoOffen: dispoOffen,
                   pufferCent: max(0, cfg.pufferCent), dispoCent: cfg.dispoLimit * 100, enthalten: AvailableBalance.enthalten(buchungen, slotId: slotId),
                   unsicher: AvailableBalance.unklar(buchungen, slotId: slotId),
-                  gehalt: kommt ? (zyklusende, cfg.effectiveSalaryDay) : nil,
+                  gehalt: Reichweite.gehaltKommt(cfg, letztes: letztesGehalt, heute: heute) ? (zyklusende, cfg.effectiveSalaryDay) : nil,
                   lueckenlosAb: Reichweite.lueckenlos(slotId), heute: heute)
     }
 }

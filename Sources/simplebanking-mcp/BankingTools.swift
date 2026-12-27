@@ -22,7 +22,7 @@ struct BankingTools {
             ),
             tool(
                 name: "get_transactions",
-                description: "Returns transactions with optional filters. Amounts are negative for expenses, positive for income. Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
+                description: "Returns transactions with optional filters. Amounts are negative for expenses, positive for income. Leave out rows with `not_counted` when you add up income or expenses: `savings` always, `own_transfer` (between the user's own accounts) unless you look at one account only. Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
                 properties: [
                     "days":        prop("integer", "How many days back to look (default: 30)"),
                     "account_id":  prop("string",  "Filter by account slot ID (optional)"),
@@ -34,7 +34,7 @@ struct BankingTools {
             ),
             tool(
                 name: "get_spending_summary",
-                description: "Returns expenses grouped by category for a period. Totals are negative (money spent). Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
+                description: "Returns expenses grouped by category for a period. Totals are negative (money spent). Counts like the app: without money put into savings and, across all accounts, without transfers between the user's own accounts (known for the last 400 days). Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
                 properties: [
                     "days":       prop("integer", "How many days back (default: 30)"),
                     "account_id": prop("string",  "Filter by account slot ID (optional)")
@@ -42,7 +42,7 @@ struct BankingTools {
             ),
             tool(
                 name: "get_monthly_overview",
-                description: "Returns income vs. expenses per calendar month. Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
+                description: "Returns income vs. expenses per calendar month. Counts like the app: without money put into savings and, across all accounts, without transfers between the user's own accounts (known for the last 400 days). Reads what the simplebanking app stored at its last bank refresh; it does not contact the bank.",
                 properties: [
                     "months":     prop("integer", "How many months back (default: 6)"),
                     "account_id": prop("string",  "Filter by account slot ID (optional)")
@@ -77,8 +77,11 @@ struct BankingTools {
                 timestamp – mention it if the data looks stale. `open_this_cycle` marks the \
                 items counted towards `open_total_eur`. `forecast_until_salary` and \
                 `forecast_30_days` say whether the money lasts (enough, tight or not_enough), \
-                judged by what comparable past periods on this account really cost. Quote the \
-                range, not a single expected amount, and never as a promise. They are missing \
+                judged by what comparable past periods on this account really cost. Until the \
+                salary, compare `free_eur` (balance minus pending, fixed costs, savings and \
+                buffer) with the usual everyday spending. Beyond it, `lowest_balance_eur` is the \
+                expected low point. Quote the range and never as a promise. With the salary 30 \
+                or more days away, only `forecast_until_salary` is there. Both are missing \
                 when the app has too little history or no usable balance.
                 """,
                 properties: [
@@ -91,8 +94,9 @@ struct BankingTools {
                 Detected subscriptions and contracts per account, grouped the same way as the \
                 app's \"Abos & Verträge\" view, including the user's own corrections. Each entry \
                 carries its tab (abos, vertraege, sparen, verbindlichkeiten), the next expected \
-                charge and, where known, a cancellation link. Read from the same snapshot as \
-                get_fixed_costs – check `updated_at`.
+                charge and, where known, a cancellation link. `confirmed: false` marks a guess: \
+                the app lists it as possible and leaves it out of the fixed costs. Read from the \
+                same snapshot as get_fixed_costs – check `updated_at`.
                 """,
                 properties: [
                     "account_id": prop("string", "Filter by account slot ID (optional)"),
@@ -295,6 +299,7 @@ struct BankingTools {
             LIMIT 500
             """
 
+        let gruende = nichtGezaehlt()
         let rows = try query(sql: sql, binds: binds) { stmt -> [String: Any] in
             // DB-Identität ist seit Migration v19 (tx_id, slot_id) als Composite-PK.
             // Zwei Slots dürfen denselben tx_id haben (Bank-Fingerprint kann kollidieren).
@@ -317,6 +322,7 @@ struct BankingTools {
             if let v = col(stmt, 8) { row["category"]    = v }
             row["account_id"] = slotID
             if let v = col(stmt, 10) { row["note"]       = v }
+            row["not_counted"] = gruende["\(slotID)|\(txID)"]
             return row
         }
 
@@ -341,8 +347,9 @@ struct BankingTools {
     private static func spendingRows(cutoff: String, accountId: String?) throws -> [[String: Any]] {
         // Nur Buchungsdatum, wie die Monatssumme in `get_overview`. Mit `datum OR
         // buchungsdatum` zählten Randbuchungen in den Kategorien, aber nicht in der Summe.
-        var conditions = ["betrag < 0", "buchungsdatum >= ?"]
-        var binds: [BindValue] = [.text(cutoff)]
+        let gezaehlt = nurGezaehltes(accountId: accountId)
+        var conditions = ["betrag < 0", "buchungsdatum >= ?", gezaehlt.bedingung]
+        var binds: [BindValue] = [.text(cutoff), gezaehlt.wert]
 
         if let aid = accountId { conditions.append("slot_id = ?"); binds.append(.text(aid)) }
 
@@ -375,8 +382,9 @@ struct BankingTools {
         // Durchgehend `buchungsdatum`: Filter UND Gruppierung nutzen dasselbe
         // kanonische Datum, sonst kann eine Buchung im Zeitraum liegen aber unter
         // dem Monat ihres abweichenden Wertstellungsdatums (`datum`) erscheinen.
-        var conditions = ["buchungsdatum >= ?"]
-        var binds: [BindValue] = [.text(cutoff)]
+        let gezaehlt = nurGezaehltes(accountId: accountId)
+        var conditions = ["buchungsdatum >= ?", gezaehlt.bedingung]
+        var binds: [BindValue] = [.text(cutoff), gezaehlt.wert]
 
         if let aid = accountId { conditions.append("slot_id = ?"); binds.append(.text(aid)) }
 
@@ -425,6 +433,11 @@ struct BankingTools {
         // mischt MCP Live-Konten mit Demo-Daten, was insbesondere für Claude-Antworten
         // verwirrend wäre.
         let demo = isDemoMode
+        // Belegkonten (REWE, dm, Amazon) haben keinen Kontostand, in ihrem Saldo-Speicher steht der letzte Einkauf.
+        let konten = UserDefaults(suiteName: appDomain)?.data(forKey: "simplebanking.multibanking.slots")
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+        let belegkonten = Set(konten.filter { ["rewe", "dm", "amazon"].contains($0["source"] as? String ?? "") }
+            .compactMap { $0["id"] as? String } + ["demo-slot-rewe"])
         var cachedBalances: [String: Double] = [:]
         if let prefs = UserDefaults(suiteName: appDomain)?.dictionaryRepresentation() {
             for (key, value) in prefs {
@@ -432,7 +445,7 @@ struct BankingTools {
                    let balance = value as? Double {
                     let slotId = String(key.dropFirst("simplebanking.cachedBalance.".count))
                     let slotIsDemo = slotId.hasPrefix("demo-slot-")
-                    guard slotIsDemo == demo else { continue }
+                    guard slotIsDemo == demo, !belegkonten.contains(slotId) else { continue }
                     cachedBalances[slotId] = balance
                 }
             }
@@ -516,11 +529,12 @@ struct BankingTools {
 
         if Zugang.befund().bereiche.contains(.auswertung) {
             let monatsbeginn = monthCutoffDate(monthsBack: 0)
+            let gezaehlt = nurGezaehltes(accountId: nil)
             let monat = try query(sql: """
                 SELECT SUM(CASE WHEN betrag > 0 THEN betrag ELSE 0 END),
                        SUM(CASE WHEN betrag < 0 THEN betrag ELSE 0 END)
-                FROM transactions WHERE buchungsdatum >= ?
-                """, binds: [.text(monatsbeginn)]) { stmt -> (Double, Double) in
+                FROM transactions WHERE buchungsdatum >= ? AND \(gezaehlt.bedingung)
+                """, binds: [.text(monatsbeginn), gezaehlt.wert]) { stmt -> (Double, Double) in
                 (sqlite3_column_double(stmt, 0), sqlite3_column_double(stmt, 1))
             }.first ?? (0, 0)
             ergebnis["this_month"] = [
@@ -711,6 +725,20 @@ struct BankingTools {
               let wurzel = try? JSONSerialization.jsonObject(with: daten) as? [String: Any],
               let slots = wurzel["slots"] as? [String: Any], !slots.isEmpty else { return nil }
         return slots
+    }
+
+    /// Buchungen, die in Monatssummen nicht zählen, als `Konto|Buchung` mit Grund. Entschieden von der App
+    /// (`MCPSchnappschuss.nichtGezaehlt`), damit hier dieselben Summen stehen wie dort.
+    private static func nichtGezaehlt() -> [String: String] {
+        (auswertungSlots() ?? [:]).reduce(into: [:]) { alle, konto in
+            for (id, grund) in (konto.value as? [String: Any])?["not_counted"] as? [String: String] ?? [:] { alle["\(konto.key)|\(id)"] = grund }
+        }
+    }
+
+    /// Überträge zwischen eigenen Konten zählen beim einzelnen Konto mit, über alle zusammen nicht.
+    private static func nurGezaehltes(accountId: String?) -> (bedingung: String, wert: BindValue) {
+        let heraus = nichtGezaehlt().filter { accountId == nil || $0.value == "savings" }
+        return ("COALESCE(slot_id, '') || '|' || tx_id NOT IN (SELECT value FROM json_each(?))", .text(jsonString(Array(heraus.keys))))
     }
 
     private static func auswertung(args: [String: Any], feld: String) -> (String, Bool) {

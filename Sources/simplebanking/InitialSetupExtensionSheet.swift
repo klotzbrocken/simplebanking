@@ -264,8 +264,8 @@ struct InitialSetupExtensionSheet: View {
             stepTitle(L10n.t("Wann kommt dein Gehalt?",
                              "When does your salary arrive?"))
             stepDescription(L10n.t(
-                "simplebanking erkennt dein Gehalt automatisch und nutzt es z.B. um zu zeigen, wie viel diesen Monat noch übrig ist. Wann erwartest du es typischerweise?",
-                "simplebanking auto-detects your salary and uses it to show how much is left this month. When do you typically expect it?"
+                "simplebanking erkennt dein Gehalt automatisch und nutzt es z.B. um zu zeigen, wie viel bis zum nächsten Gehalt noch frei ist. Wann erwartest du es typischerweise?",
+                "simplebanking auto-detects your salary and uses it to show how much is free until the next one. When do you typically expect it?"
             ))
 
             VStack(spacing: 8) {

@@ -2,9 +2,12 @@ import Foundation
 
 struct MonthlyReportBuilder {
 
+    /// Summen nach `EinAusDaten.zaehlt`, Fixkosten nach `Verpflichtungen`: dieselben Zahlen wie in Balancebar, Kalender
+    /// und „Abos & Verträge".
+    ///
     /// - Parameters:
     ///   - ohneUmbuchungen: Bei „Alle Konten" stünde ein Übertrag zwischen eigenen Konten einmal als Ausgabe und einmal
-    ///     als Einnahme da. Beim einzelnen Konto zählt er (`EinAusDaten.monate`).
+    ///     als Einnahme da. Beim einzelnen Konto zählt er.
     ///   - heute: Ein laufender Monat wird nur mit denselben Tagen des Vormonats verglichen.
     func build(
         slot: BankSlot,
@@ -15,26 +18,36 @@ struct MonthlyReportBuilder {
         ohneUmbuchungen: Bool = false,
         heute: Date = Date()
     ) -> MonthlyReport {
-        func gezaehlt(_ txs: [TransactionsResponse.Transaction]) -> [TransactionsResponse.Transaction] {
-            ohneUmbuchungen ? txs.filter { !TransactionCategorizer.istInterneUmbuchung($0) } : txs
+        // Die Verträge, wie sie am Monatsende liefen: Was danach endete, gehörte noch dazu.
+        let zuordnung = RecurringAssignments.current()
+        let posten = Verpflichtungen.jeKonto(allTransactions, zuordnung: zuordnung, jetzt: min(heute, month.ende)).flatMap { $0 }
+        let sparen = EinAusDaten.sparKennungen(liste: posten, zuordnung: zuordnung)
+        func zaehlt(_ tx: TransactionsResponse.Transaction) -> Bool {
+            EinAusDaten.zaehlt(tx, sparKennungen: sparen, ohneUmbuchungen: ohneUmbuchungen)
         }
-        let monat    = gezaehlt(transactions)
-        let vormonat = deduplicateBoundaryTxs(current: monat, previous: gezaehlt(previousMonth))
+        let monat    = transactions.filter(zaehlt)
+        // Was nicht zählt, ist ein Übertrag zwischen eigenen Konten oder gespart.
+        let uebertraege = ohneUmbuchungen ? transactions.filter(TransactionCategorizer.istInterneUmbuchung).count : 0
+        let gespart  = transactions.filter { !zaehlt($0) && !(ohneUmbuchungen && TransactionCategorizer.istInterneUmbuchung($0)) }
+            .reduce(Decimal(0)) { $0 - amount($1) }
+        let vormonat = deduplicateBoundaryTxs(current: monat, previous: previousMonth.filter(zaehlt))
         let bisTag   = laufenderTag(month, heute: heute)
         let gleicheTage = bisTag.map { t in vormonat.filter { dayOfMonth($0) <= t } } ?? vormonat
         let summary  = buildSummary(txs: monat, anzahl: transactions.count)
         let prevSum  = buildSummary(txs: gleicheTage, anzahl: gleicheTage.count)
         let cats     = buildCategories(txs: monat, prevTxs: gleicheTage)
+        let fixkosten = buildRecurring(posten.filter { Verpflichtungen.istFixkosten($0, zuordnung: zuordnung) }, current: monat)
 
         return MonthlyReport(
             header:          buildHeader(slot: slot, month: month),
             summary:         summary,
             narrative:       buildNarrative(summary: summary, categories: cats, prevSummary: prevSum,
-                                            laeuftNoch: bisTag != nil, uebertraege: transactions.count - monat.count),
+                                            laeuftNoch: bisTag != nil, uebertraege: uebertraege, gespart: gespart,
+                                            vorgemerkt: vorgemerkt(allTransactions, in: month)),
             cashflow:        buildCashflow(summary: summary),
-            insights:        buildInsights(txs: monat, prevTxs: vormonat, summary: summary, categories: cats),
+            insights:        buildInsights(txs: monat, summary: summary, categories: cats, recurring: fixkosten),
             categories:      cats,
-            recurring:       buildRecurring(current: transactions, allHistory: allTransactions),
+            recurring:       fixkosten,
             highlights:      buildHighlights(txs: monat),
             allTransactions: transactions.sorted { ($0.bookingDate ?? $0.valueDate ?? "") < ($1.bookingDate ?? $1.valueDate ?? "") }
         )
@@ -95,7 +108,9 @@ struct MonthlyReportBuilder {
         categories: [CategoryRow],
         prevSummary: ReportSummaryData,
         laeuftNoch: Bool,
-        uebertraege: Int
+        uebertraege: Int,
+        gespart: Decimal,
+        vorgemerkt: Int
     ) -> NarrativeData {
         var lines: [String] = []
         let fmt = currencyFormatter()
@@ -113,27 +128,28 @@ struct MonthlyReportBuilder {
         }
 
         // Delta vs previous month
-        if prevSummary.expenseTotal != 0 {
-            let prevExp = abs(prevSummary.expenseTotal)
-            let curExp  = abs(summary.expenseTotal)
-            let delta   = prevExp > 0 ? Double(truncating: ((curExp - prevExp) / prevExp * 100) as NSDecimalNumber) : 0
-            let absDelta = abs(delta)
-            if absDelta >= 5 {
-                let dir = delta > 0 ? "höher" : "niedriger"
-                let bezug = laeuftNoch ? "im Vormonat bis zum gleichen Tag" : "im Vormonat"
-                lines.append("Die Gesamtausgaben lagen \(Int(absDelta))% \(dir) als \(bezug).")
-            }
+        if let delta = veraenderung(abs(summary.expenseTotal), gegen: abs(prevSummary.expenseTotal)), abs(delta) >= 5 {
+            let dir = delta > 0 ? "höher" : "niedriger"
+            let bezug = laeuftNoch ? "im Vormonat bis zum gleichen Tag" : "im Vormonat"
+            lines.append("Die Gesamtausgaben lagen \(abs(delta))% \(dir) als \(bezug).")
         }
 
         // Dominant category
         if let top = categories.first, top.share > 0.25 {
-            let pct = Int(top.share * 100)
+            let pct = Int((top.share * 100).rounded())
             lines.append("\(top.category) war mit \(pct)% deine größte Ausgabenkategorie.")
         }
 
         if uebertraege > 0 {
             lines.append(uebertraege == 1 ? "1 Übertrag zwischen eigenen Konten ist nicht mitgezählt."
                                           : "\(uebertraege) Überträge zwischen eigenen Konten sind nicht mitgezählt.")
+        }
+        if gespart > 0, let betrag = fmt.string(from: gespart as NSDecimalNumber) {
+            lines.append("Gespart hast du \(betrag). Das zählt nicht als Ausgabe.")
+        }
+        if vorgemerkt > 0 {
+            lines.append(vorgemerkt == 1 ? "1 vorgemerkte Buchung ist noch nicht dabei."
+                                         : "\(vorgemerkt) vorgemerkte Buchungen sind noch nicht dabei.")
         }
 
         return NarrativeData(lines: lines)
@@ -153,9 +169,9 @@ struct MonthlyReportBuilder {
 
     private func buildInsights(
         txs: [TransactionsResponse.Transaction],
-        prevTxs: [TransactionsResponse.Transaction],
         summary: ReportSummaryData,
-        categories: [CategoryRow]
+        categories: [CategoryRow],
+        recurring: [RecurringRow]
     ) -> [InsightItem] {
         var items: [InsightItem] = []
         let fmt = currencyFormatter()
@@ -182,7 +198,7 @@ struct MonthlyReportBuilder {
         if summary.netTotal >= 0 {
             let val = fmt.string(from: summary.netTotal as NSDecimalNumber) ?? ""
             items.append(InsightItem(kind: .netSummary,
-                text: "Du hast diesen Monat \(val) gespart – gut gemacht.",
+                text: "Du hast diesen Monat \(val) mehr eingenommen als ausgegeben.",
                 priority: 3))
         } else {
             let val = fmt.string(from: abs(summary.netTotal) as NSDecimalNumber) ?? ""
@@ -193,22 +209,21 @@ struct MonthlyReportBuilder {
 
         // 4. Dominant category
         if let top = categories.first, top.share > 0.20 {
-            let pct = Int(top.share * 100)
+            let pct = Int((top.share * 100).rounded())
             items.append(InsightItem(kind: .dominantCategory,
                 text: "\(top.category) war mit \(pct)% deine größte Ausgabenkategorie.",
                 priority: 4))
         }
 
         // 5. Fixed costs share
-        let recurring = buildRecurring(current: txs, allHistory: txs + prevTxs)
         if !recurring.isEmpty {
             let fixTotal = recurring.reduce(Decimal(0)) { $0 + $1.amount }
             let expTotal = abs(summary.expenseTotal)
             if expTotal > 0 {
-                let share = Double(truncating: (fixTotal / expTotal * 100) as NSDecimalNumber)
+                let share = Double(truncating: (fixTotal / expTotal * 100) as NSDecimalNumber).rounded()
                 let fixStr = fmt.string(from: fixTotal as NSDecimalNumber) ?? ""
                 items.append(InsightItem(kind: .fixedCostsShare,
-                    text: "Fixkosten belaufen sich auf \(fixStr) – das sind \(Int(share))% deiner Ausgaben.",
+                    text: "Fixkosten in diesem Monat: \(fixStr), das sind \(Int(share))% deiner Ausgaben.",
                     priority: 5))
             }
         }
@@ -229,11 +244,11 @@ struct MonthlyReportBuilder {
         var prevSums: [String: Decimal] = [:]
 
         for tx in expenses {
-            let cat = tx.category ?? "Sonstiges"
+            let cat = TransactionCategorizer.category(for: tx).displayName
             sums[cat, default: 0] += amount(tx)
         }
         for tx in prevExpenses {
-            let cat = tx.category ?? "Sonstiges"
+            let cat = TransactionCategorizer.category(for: tx).displayName
             prevSums[cat, default: 0] += amount(tx)
         }
 
@@ -245,15 +260,18 @@ struct MonthlyReportBuilder {
             .map { (cat, val) in
                 let absVal  = abs(val)
                 let share   = total != 0 ? Double(truncating: (absVal / abs(total)) as NSDecimalNumber) : 0
-                let prevVal = prevSums[cat]
-                let delta   = prevVal.map { abs(val) - abs($0) }
                 return CategoryRow(
                     category: cat,
                     amount:   absVal,
                     share:    share,
-                    deltaVsPreviousMonth: delta
+                    veraenderung: prevSums[cat].flatMap { veraenderung(absVal, gegen: abs($0)) }
                 )
             }
+    }
+
+    /// Überall im Bericht gemessen am Vormonat. Die Tabelle maß am laufenden Monat und machte aus 50 % mehr ein „↑33%“.
+    private func veraenderung(_ neu: Decimal, gegen alt: Decimal) -> Int? {
+        alt > 0 ? Int(Double(truncating: ((neu - alt) / alt * 100) as NSDecimalNumber).rounded()) : nil
     }
 
     // MARK: - Boundary deduplication
@@ -307,23 +325,20 @@ struct MonthlyReportBuilder {
 
     // MARK: - Recurring
 
-    private func buildRecurring(
-        current: [TransactionsResponse.Transaction],
-        allHistory: [TransactionsResponse.Transaction]
-    ) -> [RecurringRow] {
-        let payments = FixedCostsAnalyzer.analyze(transactions: allHistory)
-        let currentMerchants = Set(current.map { FixedCostsAnalyzer.merchantName(for: $0) })
-        return payments
-            .filter { currentMerchants.contains($0.merchant) }
-            .sorted { $0.averageAmount > $1.averageAmount }
-            .prefix(10)
-            .map { p in
-                RecurringRow(
-                    merchant: p.merchant,
-                    amount:   Decimal(p.averageAmount),
-                    category: p.category.rawValue
-                )
-            }
+    /// Was jeder Vertrag in diesem Monat wirklich gekostet hat.
+    private func buildRecurring(_ posten: [SubscriptionCandidate], current: [TransactionsResponse.Transaction]) -> [RecurringRow] {
+        let monat = Set(current.map { MMIViewModel.savingsKey(for: $0) })
+        return posten.compactMap { k in
+            let summe = k.matchedTransactions.filter { amount($0) < 0 && monat.contains(MMIViewModel.savingsKey(for: $0)) }
+                .reduce(Decimal(0)) { $0 - amount($1) }
+            return summe > 0 ? RecurringRow(merchant: k.displayName, amount: summe, category: k.category.rawValue) : nil
+        }
+        .sorted { $0.amount > $1.amount }
+    }
+
+    /// Der Bericht zählt nur Gebuchtes. Balancebar und Kalender zählen Vorgemerktes schon mit.
+    private func vorgemerkt(_ txs: [TransactionsResponse.Transaction], in month: ReportMonth) -> Int {
+        txs.filter { $0.istVorgemerkt && ($0.bookingDate ?? $0.valueDate ?? "").hasPrefix(month.id) }.count
     }
 
     // MARK: - Highlights

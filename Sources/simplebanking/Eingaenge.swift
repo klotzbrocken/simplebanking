@@ -75,16 +75,18 @@ enum Eingaenge {
     // MARK: - Für ein Urteil
 
     /// Was in den nächsten `tage` Tagen so sicher kommt, dass ein „Reicht“ darauf bauen darf: ab dem vierten Mal, mit dem kleinsten
-    /// der letzten drei Beträge und einen Tag später. Was heute oder früher fällig war, zählt erst, wenn es da ist.
+    /// der letzten drei Beträge und einen Tag später. Was heute oder früher fällig war, zählt erst, wenn es da ist. Vor dem Gehalt
+    /// zählt gar nichts, so wie im Urteil bis zum Gehalt.
     /// `gehalt`: die Zahlungen des Arbeitgebers und ihr nächster Termin. Kam es seltener, gibt es kein Urteil darüber hinaus: `nil`.
     static func verlaesslich(_ reihen: [Reihe], gehalt: (zahlungen: [Eingang], termin: Date, tag: Int)?, tage: Int, heute: Date,
                              _ kalender: Calendar) -> [Vorschau.Posten]? {
         var posten: [Vorschau.Posten] = []
+        let erster = max(1, gehalt.map { kalender.tage(von: heute, bis: $0.termin) } ?? 1)
         func dazu(_ cent: Int, _ tag: Int, ab: Date) {
             var n = 0, t = ab
             while kalender.tage(von: heute, bis: t) + 1 < tage {
                 let wann = kalender.tage(von: heute, bis: t)
-                if wann > 0 { posten.append(.init(tag: wann + 1, cent: cent)) }
+                if wann >= erster { posten.append(.init(tag: wann + 1, cent: cent)) }
                 n += 1
                 t = kalender.termin(tag, monate: n, nach: ab)
             }
@@ -96,5 +98,17 @@ enum Eingaenge {
         }
         for r in reihen where r.mal >= 4 && !r.vorbei { dazu(r.cent, r.tag, ab: r.termin) }
         return posten
+    }
+
+    // MARK: - Für die Kurve
+
+    /// Geld ohne festen Termin, das sich wiederholt, als Stellen in `e`: Wer im letzten halben Jahr in mindestens zwei Monaten gezahlt
+    /// hat, zahlt vermutlich wieder. Einmaliges wird nicht fortgeschrieben. Was einen Termin hat, steht in `reihen`.
+    static func sonstige(_ e: [Eingang], _ reihen: [Reihe], heute: Date, _ kalender: Calendar) -> [Int] {
+        let fest = Set(reihen.flatMap(\.alle))
+        let ein = e.indices.filter { !e[$0].gehalt && !fest.contains($0) && (1...180).contains(kalender.tage(von: e[$0].datum, bis: heute)) }
+        return Dictionary(grouping: ein) { e[$0].name }.values.filter { z in
+            Set(z.map { kalender.dateComponents([.year, .month], from: e[$0].datum) }).count >= 2
+        }.flatMap(\.self).sorted()
     }
 }

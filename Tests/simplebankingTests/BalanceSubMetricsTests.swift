@@ -68,6 +68,19 @@ final class BalanceSubMetricsTests: XCTestCase {
         XCTAssertFalse(BalanceSubMetrics.compute(balance: nil, leftToPay: 80, salaryDay: 25, toleranceBefore: 0, toleranceAfter: 0).wartet)
     }
 
+    /// Ein Wort je Zahl: „frei“ ist nach den festen Posten, „verfügbar“ und „überzogen“ meint die Bank.
+    @MainActor
+    func test_derFreieBetragHeisstUeberallFrei() {
+        func text(_ saldo: Double, nurTag: Bool = false) -> String {
+            let l = BalanceSubMetricsLabel(metrics: .compute(balance: saldo, leftToPay: 200, salaryDay: 1, toleranceBefore: 0,
+                                                             toleranceAfter: 0, today: date(2026, 4, 15)), dayOnly: nurTag)
+            return l.metrics.state == .overdrawn ? l.overdrawnText() : l.normalText()
+        }
+        XCTAssertTrue(text(1000).contains(L10n.t("frei bis", "free until")) && text(1000).contains("800"), text(1000))
+        XCTAssertTrue(text(1000, nurTag: true).contains(L10n.t("/Tag frei", "/day free")), text(1000, nurTag: true))
+        XCTAssertTrue(text(150).contains(L10n.t("Es fehlen", "short until")) && text(150).contains("50"), text(150))
+    }
+
     // MARK: - Unknown state (fallback)
 
     func test_unknown_whenLeftToPayIsNil() {

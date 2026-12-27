@@ -71,6 +71,39 @@ final class DemoDatenbankTests: XCTestCase {
         XCTAssertEqual(try anzahl(slot: "demo-slot-0"), vorher)
     }
 
+    /// Die Umsatzliste würfelte eigene Buchungen: dasselbe Demokonto, aber andere Beträge als Urteil, CLI und MCP.
+    func test_umsatzlisteIstEinAusschnittDerDatenbank() throws {
+        TransactionsDatabase.writeDemoDB(seed: 4711, slotIds: ["demo-slot-0", "demo-slot-1"])
+        let liste = FakeData.demoUmsaetze(seed: 4711, profil: 1, slotId: "demo-slot-1", tage: 60)
+        let ab = try XCTUnwrap(liste.compactMap(\.bookingDate).min())
+        let gespeichert = try demoQueue().read {
+            try Double.fetchAll($0, sql: "SELECT betrag FROM transactions WHERE slot_id = 'demo-slot-1' AND buchungsdatum >= ? ORDER BY betrag",
+                                arguments: [ab])
+        }
+        XCTAssertGreaterThan(liste.count, 20)
+        XCTAssertEqual(liste.compactMap { Double($0.amount?.amount ?? "") }.sorted(), gespeichert)
+        XCTAssertEqual(Set(liste.map(\.slotId)), ["demo-slot-1"], "ohne Konto landeten die echten Daueraufträge in der Demo")
+        XCTAssertEqual(FakeData.demoSalden(seed: 4711, anzahl: 3).prefix(2), FakeData.demoSalden(seed: 4711, anzahl: 2)[...])
+    }
+
+    /// Zwei Demokonten nahmen jeden Monat viel mehr ein, als sie ausgaben: Rückwärts gerechnet ging es bis auf -14.000 € herunter.
+    /// Und der Stand von heute war gezogen, ohne auf den Tag im Monat zu achten.
+    func test_standPasstAnJedemTagZuDenBuchungen() throws {
+        for tag in ["2026-03-01", "2026-03-02", "2026-03-15", "2026-03-31"] {
+            let heute = try XCTUnwrap(AbosForecast.parseDate(tag))
+            for (profil, saldo) in FakeData.demoSalden(seed: 4711, anzahl: 3, heute: heute).enumerated() {
+                let b = FakeData.demoUmsaetze(seed: 4711, profil: profil, slotId: "a", heute: heute), fall = "Konto \(profil) am \(tag)"
+                let tief = try XCTUnwrap(Reichweite.lage(.init(buchungen: b, gebucht: b.compactMap(Reichweite.Buchung.init), liste: [],
+                                                               zuordnung: RecurringAssignments(), saldo: saldo, heute: heute)).tief)
+                XCTAssertGreaterThanOrEqual(tief, -100 * FakeData.demoDispoLimit(slotProfile: profil), fall)
+                XCTAssertLessThan(tief, 300_000, fall)
+                XCTAssertLessThan(abs(saldo), 5000, fall)
+                XCTAssertEqual(Set(b.filter { $0.purposeCode == "SALA" }.compactMap { $0.bookingDate.flatMap { Int($0.suffix(2)) } }),
+                               [FakeData.demoSalaryDay(slotProfile: profil)], fall)
+            }
+        }
+    }
+
     /// Derselbe Seed muss denselben Bestand ergeben — sonst wackeln Screenshots und
     /// die Salden in den Preferences passen nicht mehr zu den Buchungen.
     func test_gleicherSeedGleicherBestand() throws {

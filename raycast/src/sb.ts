@@ -118,6 +118,8 @@ export interface Buchung {
   currency: string;
   category: string | null;
   status: string;
+  /** Zählt nicht in Monatssummen: Gespartes oder ein Übertrag zwischen eigenen Konten. */
+  notCounted?: string | null;
 }
 
 export const konten = () => sb<Konto[]>(["balance"]);

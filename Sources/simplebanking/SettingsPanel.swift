@@ -2155,8 +2155,10 @@ struct SettingsView: View {
                                         ? currentSlotSettings.salaryAmount
                                         : detectedSalary
                                     if refSalary > 0 {
-                                        let quarter = refSalary / 4
-                                        Text(t("Vorschlag: \(quarter) € (¼ Gehalt)", "Suggested: \(quarter) € (¼ salary)"))
+                                        let vorschlag = suggestedComfortZone(salary: refSalary, low: currentSlotSettings.balanceSignalLowUpperBound)
+                                        let viertel = vorschlag == refSalary / 4
+                                        Text(t("Vorschlag: \(vorschlag) €\(viertel ? " (¼ Gehalt)" : "")",
+                                               "Suggested: \(vorschlag) €\(viertel ? " (¼ salary)" : "")"))
                                             .font(ThemeFonts.body(size: 11)).foregroundColor(.secondary.opacity(0.7))
                                     }
                                 }

@@ -240,10 +240,9 @@ extension Dauerauftrag {
     ///   Schwelle von 10 für „bestätigt" ist damit nicht knapp überschritten, sondern
     ///   gegenstandslos.
     /// - `lastDate: naechsteFaelligkeit` — hier steht die **nächste**, nicht die letzte
-    ///   Ausführung. `AbosForecast.nextPaymentDate` nimmt dieses Datum als Anker und
-    ///   gibt den ersten Termin danach zurück; liegt der Anker schon in der Zukunft,
-    ///   ist er selbst das Ergebnis. Die Vorschau stimmt also, und `vonDerBank` sorgt
-    ///   dafür, dass die Zeile „Nächste" schreibt statt „Zuletzt".
+    ///   Ausführung. `naechsterTermin` nimmt dieses Datum als Anker und zählt von dort
+    ///   weiter, sobald es verstrichen oder gebucht ist. `vonDerBank` sorgt dafür, dass
+    ///   die Zeile „Nächste" schreibt statt „Zuletzt".
     /// - `matchedTransactions: []` — es gibt keine. Das ist der Gewinn des Abrufs:
     ///   Ein Auftrag, der noch nie gebucht wurde, ist für `SubscriptionDetector`
     ///   unsichtbar und steht hier trotzdem.
@@ -370,7 +369,6 @@ final class DauerauftragStore: ObservableObject {
         if let roh = try? JSONEncoder().encode(liste) {
             UserDefaults.standard.set(roh, forKey: schluessel(slotId))
         }
-        guard slotId == YaxiService.activeSlotId else { return }
         auftraege = liste
     }
 

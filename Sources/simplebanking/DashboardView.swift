@@ -143,7 +143,8 @@ struct DashboardView: View {
     private var umbuchungshinweis: some View {
         // Nicht bei den Abos: Dort stehen die Überträge seit 2.3.1 drin, der Satz
         // wäre schlicht falsch.
-        if model.umbuchungenImSnapshot > 0, model.tab != .rules, model.tab != .subscriptions {
+        // Der Kalender sagt es selbst, für den gezeigten Monat.
+        if model.umbuchungenImSnapshot > 0, model.tab != .rules, model.tab != .subscriptions, model.tab != .calendar {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 10))
@@ -242,7 +243,8 @@ struct DashboardView: View {
                     // `reloadToken` (= snapshotID) deckt Slot-Wechsel UND Same-Slot-Refresh ab;
                     // ersetzt das frühere `.id(slot)`, das nur den Slot-Wechsel erfasste.
                     CalendarHeatmapView(mode: .spending, embedded: true,
-                                        injectedTransactions: model.auswertbareTransaktionen,
+                                        injectedTransactions: model.transactions,
+                                        ohneUmbuchungen: model.isUnified,
                                         reloadToken: model.snapshotID)
                 case .moneyAge:
                     MoneyAgeSheet(transactions: model.auswertbareTransaktionen, embedded: true)

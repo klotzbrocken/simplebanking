@@ -15,7 +15,8 @@ struct EinAusMonat: Equatable {
 
 enum EinAusDaten {
 
-    /// Monatspaare der letzten `anzahl` Kalendermonate, der laufende eingeschlossen.
+    /// Zählt diese Buchung in der Summe eines Monats? Die eine Regel für Balancebar, Kalender und Monatsbericht, sonst
+    /// nennen sie für denselben Monat verschiedene Ausgaben.
     ///
     /// Heraus fallen Sparraten (Entscheidung vom 21.11.2026): an eine Spar- oder
     /// Anlagemarke außerhalb der App (`istGeparkt`) und Buchungen wiederkehrender Posten
@@ -26,6 +27,13 @@ enum EinAusDaten {
     /// zählten sie doppelt. Beim einzelnen Konto zählen sie: Ein Ausgabenkonto lebt von
     /// Überweisungen vom Girokonto, und ohne sie stand dort „0 ein", obwohl Geld
     /// eingegangen war.
+    static func zaehlt(_ tx: TransactionsResponse.Transaction, sparKennungen: Set<String>, ohneUmbuchungen: Bool) -> Bool {
+        if ohneUmbuchungen, TransactionCategorizer.istInterneUmbuchung(tx) { return false }
+        return tx.parsedAmount >= 0
+            || !(TransactionCategorizer.istGeparkt(tx) || sparKennungen.contains(MMIViewModel.savingsKey(for: tx)))
+    }
+
+    /// Monatspaare der letzten `anzahl` Kalendermonate, der laufende eingeschlossen.
     ///
     /// Monate vor der ältesten Buchung entfallen: Ein leeres Balkenpaar sähe aus wie ein
     /// Monat ohne Geld, nicht wie ein Monat ohne Daten.
@@ -46,13 +54,11 @@ enum EinAusDaten {
                   let monat = cal.date(from: cal.dateComponents([.year, .month], from: tag))
             else { continue }
             aeltester = min(aeltester ?? monat, monat)
-            if ohneUmbuchungen, TransactionCategorizer.istInterneUmbuchung(tx) { continue }
+            guard zaehlt(tx, sparKennungen: sparKennungen, ohneUmbuchungen: ohneUmbuchungen) else { continue }
             let betrag = tx.parsedAmount
             if betrag > 0 {
                 summen[monat, default: (0, 0)].ein += betrag
-            } else if betrag < 0 {
-                if TransactionCategorizer.istGeparkt(tx)
-                    || sparKennungen.contains(MMIViewModel.savingsKey(for: tx)) { continue }
+            } else {
                 summen[monat, default: (0, 0)].aus += -betrag
             }
         }

@@ -42,7 +42,8 @@ struct SubscriptionsView: View {
 
     @State private var viewMode: SubViewMode = .liste
     @State private var activeTab: SubscriptionTab = .abos
-    @State private var detectedCandidates: [SubscriptionCandidate] = []
+    /// Je Konto eine Liste, erkannt und mit den Daueraufträgen der Bank zusammengeführt (`Verpflichtungen.jeKonto`).
+    @State private var listen: [[SubscriptionCandidate]] = []
     @State private var belege = Zuviel.Belege()
     @State private var isLoading = true
     @State private var detailCandidate: SubscriptionCandidate? = nil
@@ -105,25 +106,9 @@ struct SubscriptionsView: View {
         SubscriptionStatsCalc.compute(payments: bestaetigtePosten.map(recurringPayment(from:))).avgMonthly
     }
 
-    /// Abo-Buchungen für den Kalender: echte vergangene (aus `matchedTransactions`, deckungsgleich
-    /// mit den Listen-Einträgen) + projizierte Zukunft (bis +12 Monate).
-    private var subscriptionCalendarCharges: [UpcomingCharge] {
-        var charges: [UpcomingCharge] = []
-        for c in bestaetigtePosten {
-            for tx in c.matchedTransactions where tx.parsedAmount < 0 {
-                let raw = tx.bookingDate ?? tx.valueDate ?? ""
-                guard let d = AbosForecast.parseDate(String(raw.prefix(10))) else { continue }
-                charges.append(UpcomingCharge(
-                    date: d, merchant: c.displayName, amount: -abs(tx.parsedAmount),
-                    frequency: c.cadence, groupKey: c.id, isForecast: false
-                ))
-            }
-        }
-        let cal = Calendar(identifier: .gregorian)
-        let until = cal.date(byAdding: .month, value: 12, to: Date()) ?? Date()
-        charges += AbosForecast.project(payments: bestaetigtePosten.map(recurringPayment(from:)), from: Date(), until: until,
-                                        amWochenende: detectedCandidates.buchenAmWochenende)
-        return charges
+    /// Bucht die Bank dieses Kontos auch am Wochenende?
+    private func amWochenende(_ c: SubscriptionCandidate) -> Bool {
+        listen.first { $0.contains { $0.id == c.id && $0.lastDate == c.lastDate } }?.buchenAmWochenende ?? false
     }
 
     /// Seit wann der Vertrag läuft und was er vor einem Jahr kostete.
@@ -140,34 +125,35 @@ struct SubscriptionsView: View {
     private var assignments: RecurringAssignments { RecurringAssignments.decode(assignmentsRaw) }
 
 
+    // `save` statt `assignmentsRaw`: Es meldet die Änderung auch an „Fixkosten offen" und das Urteil.
     private func confirm(_ key: String) {
-        assignmentsRaw = assignments.setting(key) { a in
+        assignments.setting(key) { a in
             if a.state != .excluded { a.state = .confirmed }
-        }.jsonString
+        }.save()
     }
     private func exclude(_ key: String) {
-        assignmentsRaw = assignments.setting(key) { a in
+        assignments.setting(key) { a in
             a.state = .excluded
             a.tab = nil
-        }.jsonString
+        }.save()
     }
     private func setTab(_ key: String, _ tab: SubscriptionTab) {
-        assignmentsRaw = assignments.setting(key) { a in
+        assignments.setting(key) { a in
             a.tab = tab.rawValue
             if a.state == .neutral { a.state = .confirmed }
-        }.jsonString
+        }.save()
     }
 
     // MARK: Derived data
 
-    /// Erkannte Abos und abgerufene Daueraufträge in einer Liste.
-    ///
-    /// Bei einem Treffer gewinnt die Bank: Ihre Fassung kennt den vereinbarten Betrag
-    /// und den nächsten Termin, die Erkennung nur den Mittelwert der Vergangenheit.
+    /// Alle Konten in einer Liste. Ausgeblendetes verschwindet sofort, nicht erst mit der nächsten Erkennung.
     private var allCandidates: [SubscriptionCandidate] {
-        Verpflichtungen.zusammenfuehren(erkannt: detectedCandidates,
-                                        dauerauftraege: dauerauftraege.auftraege,
-                                        zuordnung: assignments)
+        listen.joined().filter { !assignments.isExcluded($0.id) }
+    }
+
+    /// Wovon die Liste abhängt. Ändert sich eins davon, wird neu gerechnet.
+    private struct Stand: Equatable {
+        let token: Int, zuordnung: String, auftraege: [Dauerauftrag]
     }
 
     private func effectiveTab(_ c: SubscriptionCandidate) -> SubscriptionTab {
@@ -358,9 +344,11 @@ struct SubscriptionsView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(conf) { sub in
+                        // Nach dem Platz: Zwei Konten können denselben Vertrag haben.
+                        ForEach(Array(conf.enumerated()), id: \.offset) { _, sub in
                             SubscriptionRow(
                                 subscription: sub,
+                                naechste:     sub.naechsteBuchung(amWochenende: amWochenende(sub)),
                                 currentTab:   activeTab,
                                 moveOptions:  moveOptions(for: sub.id, currentTab: activeTab),
                                 onExclude:   { exclude(sub.id) }
@@ -375,7 +363,7 @@ struct SubscriptionsView: View {
                                 .padding(.horizontal, 4)
                                 .padding(.top, 6)
 
-                            ForEach(poss) { sub in
+                            ForEach(Array(poss.enumerated()), id: \.offset) { _, sub in
                                 SubscriptionRow(
                                     subscription: sub,
                                     dimmed:      true,
@@ -394,7 +382,7 @@ struct SubscriptionsView: View {
             }
             } else if viewMode == .kalender {
                 CalendarHeatmapView(mode: .subscriptions,
-                                    subscriptionCharges: subscriptionCalendarCharges,
+                                    subscriptionCharges: AbosForecast.charges(listen, zuordnung: assignments),
                                     subscriptionAvgMonthly: subscriptionAvgMonthly,
                                     embedded: true)
             } else {
@@ -405,24 +393,23 @@ struct SubscriptionsView: View {
         .frame(maxWidth: embedded ? .infinity : nil, maxHeight: embedded ? .infinity : nil)
         .background(Color.panelBackground)
         .sheet(item: $detailCandidate) { candidate in
-            SubscriptionDetailView(candidate: candidate, amWochenende: detectedCandidates.buchenAmWochenende,
+            SubscriptionDetailView(candidate: candidate, amWochenende: amWochenende(candidate),
                                    verlauf: verlauf(candidate))
         }
         // `.task(id:)` feuert beim Erscheinen UND bei Slot-Wechsel/Refresh → frische
         // Abo-Detektion. Detect läuft off-main; bei Token-Wechsel wird der Task gecancelt
         // und ein veraltetes Ergebnis vor dem Schreiben verworfen.
-        .task(id: reloadToken) {
-            RecurringAssignments.migrateLegacyIfNeeded()
-            dauerauftraege.laden()
-            let txSnapshot = transactions
+        .task(id: reloadToken) { dauerauftraege.laden() }
+        .task(id: Stand(token: reloadToken, zuordnung: assignmentsRaw, auftraege: dauerauftraege.auftraege)) {
+            let txSnapshot = transactions, ids = konten.map(\.id)
             let (result, belege) = await Task.detached(priority: .userInitiated) {
-                (SubscriptionDetector.detect(in: txSnapshot), Zuviel.belege(txSnapshot))
+                (Verpflichtungen.jeKonto(txSnapshot, konten: ids, zuordnung: .current()), Zuviel.belege(txSnapshot))
             }.value
             if Task.isCancelled { return }
-            detectedCandidates = result
+            listen = result
             self.belege = belege
             isLoading = false
-            logoStore.preloadInitial(displayNames: result.map(\.displayName))
+            logoStore.preloadInitial(displayNames: result.joined().map(\.displayName))
         }
     }
 
@@ -602,6 +589,8 @@ struct SubscriptionsView: View {
 
     private struct SubscriptionRow: View {
         let subscription: SubscriptionCandidate
+        /// Wann die Bank das nächste Mal abbucht. Gezeigt bei Daueraufträgen, sonst steht die letzte Buchung da.
+        var naechste: Date? = nil
         var dimmed: Bool = false
         var currentTab: SubscriptionTab = .abos
         var moveOptions: [(label: String, systemImage: String, action: () -> Void)] = []
@@ -642,7 +631,8 @@ struct SubscriptionsView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(dimmed ? .secondary : .primary)
                         HStack(spacing: 6) {
-                            Text(subscription.lastDate == .distantPast ? "Termin unbekannt" : "\(subscription.vonDerBank ? "Nächste" : "Zuletzt"): \(SubscriptionsView.fmtDate(subscription.lastDate))")
+                            let termin = subscription.vonDerBank ? naechste ?? subscription.lastDate : subscription.lastDate
+                            Text(termin == .distantPast ? "Termin unbekannt" : "\(subscription.vonDerBank ? "Nächste" : "Zuletzt"): \(SubscriptionsView.fmtDate(termin))")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                             if subscription.cadence != .irregular {
@@ -834,23 +824,13 @@ private struct SubscriptionDetailView: View {
         return Self.dateFormatter.string(from: d)
     }
 
-    private static let isoOut: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone.current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
-    /// „17.10.2026 (in 138 Tagen)" — nächste erwartete Abbuchung aus Frequenz + letztem Datum.
+    /// „17.10.2026 (in 138 Tagen)": derselbe Termin, der in „Fixkosten offen" steckt.
     private var nextPaymentText: String? {
-        let lastStr = Self.isoOut.string(from: candidate.lastDate)
-        guard let next = AbosForecast.nextPaymentDate(after: Date(), lastDate: lastStr, frequency: candidate.cadence,
-                                                      stichtag: candidate.stichtag, amWochenende: amWochenende)
-        else { return nil }
-        let days = AbosForecast.daysUntil(from: Date(), to: next)
-        let dateStr = Self.dateFormatter.string(from: next)
-        return "\(dateStr) (\(L10n.t("in \(days) Tagen", "in \(days) days")))"
+        guard let next = candidate.naechsteBuchung(amWochenende: amWochenende) else { return nil }
+        let days = Calendar.current.tage(von: Date(), bis: next)
+        let wann = days < 0 ? L10n.t("überfällig", "overdue") : days == 0 ? L10n.t("heute", "today")
+            : days == 1 ? L10n.t("morgen", "tomorrow") : L10n.t("in \(days) Tagen", "in \(days) days")
+        return "\(Self.dateFormatter.string(from: next)) (\(wann))"
     }
 
     /// Summe der sichtbaren Buchungen — „(sichtbar)", weil das Datenfenster begrenzt ist.

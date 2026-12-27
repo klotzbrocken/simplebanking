@@ -50,13 +50,28 @@ final class EingaengeTests: XCTestCase {
         func posten(_ lohn: [Eingaenge.Eingang], _ miete: [Eingaenge.Eingang], termin: Date? = nil, tage: Int = 30) -> [Vorschau.Posten]? {
             Eingaenge.verlaesslich(reihen(miete, heute), gehalt: (lohn, termin ?? tag(11, 25), 25), tage: tage, heute: heute, kalender)
         }
-        XCTAssertEqual(posten(lohn, miete), [.init(tag: 16, cent: 230000), .init(tag: 3, cent: 40000)])
-        XCTAssertEqual(posten(lohn, Array(miete.dropFirst())), [.init(tag: 16, cent: 230000)])
+        let nebenbei = [7, 8, 9, 10].map { Eingaenge.Eingang(name: "Hausverwaltung", datum: tag($0, 28), cent: 25000) }
+        XCTAssertEqual(posten(lohn, nebenbei), [.init(tag: 16, cent: 230000), .init(tag: 19, cent: 25000)])
+        XCTAssertEqual(posten(lohn, Array(nebenbei.dropFirst())), [.init(tag: 16, cent: 230000)])
+        // Vor dem Gehalt zählt nichts, so wie im Urteil bis zum Gehalt. Ohne Gehalt zählt der ganze Zeitraum.
+        XCTAssertEqual(posten(lohn, miete), [.init(tag: 16, cent: 230000)])
+        XCTAssertEqual(Eingaenge.verlaesslich(reihen(miete, heute), gehalt: nil, tage: 30, heute: heute, kalender), [.init(tag: 3, cent: 40000)])
         XCTAssertNil(posten(Array(lohn.dropFirst()), miete), "nach drei Gehältern reicht das Urteil nur bis zum nächsten")
         // Am letzten Tag käme das Geld zu spät.
         XCTAssertEqual(posten(lohn, [], tage: 16), [])
         // Ein überfälliges Gehalt zählt erst zum nächsten Termin.
         XCTAssertEqual(posten(lohn, [], termin: tag(11, 9)), [])
         XCTAssertEqual(Eingaenge.verlaesslich([], gehalt: nil, tage: 30, heute: heute, kalender), [])
+    }
+
+    /// Für die Kurve: Wer in zwei Monaten gezahlt hat, zahlt vermutlich wieder. Alles andere war einmalig oder hat einen Termin.
+    func test_sonstigeEinnahmen() {
+        let heute = tag(11, 10)
+        let miete = [8, 9, 10].map { Eingaenge.Eingang(name: "Untermieter", datum: tag($0, 12), cent: 40000) }
+        let e = miete + [.init(name: "Flohmarkt", datum: tag(9, 2), cent: 3000), .init(name: "Flohmarkt", datum: tag(10, 30), cent: 8000),
+                         .init(name: "Tante", datum: tag(10, 1), cent: 5000), .init(name: "Tante", datum: tag(10, 20), cent: 5000),
+                         .init(name: "Verein", datum: tag(3, 1), cent: 7000), .init(name: "Verein", datum: tag(10, 5), cent: 7000),
+                         .init(name: "Werkstatt", datum: tag(9, 25), cent: 240000, gehalt: true), .init(name: "Werkstatt", datum: tag(10, 25), cent: 240000, gehalt: true)]
+        XCTAssertEqual(Eingaenge.sonstige(e, reihen(e, heute), heute: heute, kalender), [3, 4])
     }
 }

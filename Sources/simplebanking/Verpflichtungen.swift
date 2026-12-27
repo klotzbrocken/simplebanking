@@ -30,6 +30,17 @@ enum Verpflichtungen {
                         dauerauftraege: dauerauftraege, zuordnung: zuordnung, jetzt: jetzt)
     }
 
+    /// Dieselbe Liste für mehrere Konten: eine je Konto, mit dessen Daueraufträgen. In einem Topf fielen zwei Verträge
+    /// beim selben Anbieter zusammen, und „Alle Konten" ergab nicht die Summe der Konten.
+    static func jeKonto(_ buchungen: [TransactionsResponse.Transaction], konten: [String] = [],
+                        zuordnung: RecurringAssignments, jetzt: Date = Date()) -> [[SubscriptionCandidate]] {
+        let gruppen = Dictionary(grouping: buchungen) { $0.slotId ?? TransactionsDatabase.activeSlotId }
+        return Set(konten).union(gruppen.keys).sorted().map {
+            liste(buchungen: gruppen[$0] ?? [], dauerauftraege: gespeicherteDauerauftraege(slotId: $0),
+                  zuordnung: zuordnung, jetzt: jetzt)
+        }
+    }
+
     /// Wie `liste`, für Aufrufer, die die Erkennung schon im Hintergrund gerechnet haben.
     ///
     /// Bei einem Treffer gewinnt die Bank: Sie kennt den vereinbarten Betrag und den
@@ -118,6 +129,11 @@ enum Verpflichtungen {
     /// Die Reiter, die als Fixkosten zählen. „Sparen" hat eine eigene Summe.
     static let fixkostenReiter: Set<SubscriptionTab> = [.abos, .vertraege, .verbindlichkeiten]
 
+    /// Bestätigt und in einem dieser Reiter. Nur solche Posten heißen in der App „Fixkosten".
+    static func istFixkosten(_ posten: SubscriptionCandidate, zuordnung: RecurringAssignments) -> Bool {
+        istBestaetigt(posten, zuordnung: zuordnung) && fixkostenReiter.contains(reiter(posten, zuordnung: zuordnung))
+    }
+
     /// Was ein Posten im Monat ausmacht.
     ///
     /// Der Betrag ist `lastAmount`, also der Wert, den die Zeile zeigt; mit dem
@@ -127,7 +143,7 @@ enum Verpflichtungen {
         abs(posten.lastAmount) * (posten.cadence.proJahr / 12)
     }
 
-    /// Ein Posten als `RecurringPayment`, für Statistik und Kalenderprojektion.
+    /// Ein Posten als `RecurringPayment`, für die Statistik.
     ///
     /// Betrag ist der der Zeile, damit `SubscriptionStatsCalc` auf denselben Monatswert
     /// kommt wie `monatsbetrag`. Konfidenz 1,0, weil die Auswahl schon getroffen ist.
@@ -139,7 +155,7 @@ enum Verpflichtungen {
                                 averageAmount: abs(posten.lastAmount), occurrences: posten.occurrences,
                                 months: posten.occurrences, frequency: posten.cadence,
                                 lastDate: tag.string(from: posten.lastDate), category: posten.category,
-                                confidence: 1.0, stichtag: posten.stichtag)
+                                confidence: 1.0)
     }
 
     /// Die abgerufenen Daueraufträge eines Kontos, ohne den Haupt-Actor.

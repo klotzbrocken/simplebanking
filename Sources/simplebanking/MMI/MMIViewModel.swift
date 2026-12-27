@@ -132,12 +132,11 @@ final class MMIViewModel: ObservableObject {
     private nonisolated static func savingsTaggedKeys(
         in transactions: [TransactionsResponse.Transaction]
     ) -> Set<String> {
-        // Über `Verpflichtungen.liste`: Ausgeblendete Posten zählen nicht mehr als
-        // geparkt (Audit vom 20.11.2026), und der Reiter kommt aus derselben Regel wie in
-        // „Abos & Verträge".
+        // Ausgeblendete Posten zählen nicht als geparkt (Audit vom 20.11.2026), und der
+        // Reiter kommt aus derselben Regel wie in „Abos & Verträge".
         let assignments = RecurringAssignments.current()
-        let candidates = Verpflichtungen.liste(buchungen: transactions, dauerauftraege: [], zuordnung: assignments)
-        return EinAusDaten.sparKennungen(liste: candidates, zuordnung: assignments)
+        return EinAusDaten.sparKennungen(liste: Verpflichtungen.jeKonto(transactions, zuordnung: assignments).flatMap { $0 },
+                                         zuordnung: assignments)
     }
 
 }

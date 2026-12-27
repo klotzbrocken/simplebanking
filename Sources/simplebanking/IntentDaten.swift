@@ -46,7 +46,8 @@ enum IntentDaten {
     /// ist schlimmer als ein fehlender, gerade in einer Automatisierung.
     @MainActor
     static func kontostaende() -> [KontoStand] {
-        MultibankingStore.shared.slots.compactMap { slot in
+        // Belegkonten (REWE, dm, Amazon) haben keinen Kontostand, dort steht der letzte Einkauf.
+        MultibankingStore.shared.slots.filter { !$0.isReceiptSlot }.compactMap { slot in
             guard let saldo = UserDefaults.standard
                 .object(forKey: "simplebanking.cachedBalance.\(slot.id)") as? Double else { return nil }
             return KontoStand(name: slot.displayName.nilIfEmpty ?? slot.id,

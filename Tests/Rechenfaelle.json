@@ -1716,5 +1716,453 @@
     "urteil": null
    }
   }
+ },
+ {
+  "name": "Mit unsicheren Einnahmen wird es knapp statt zu wenig",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 370,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   },
+   {
+    "name": "Flohmarkt Nord",
+    "betrag": 20,
+    "ab": "2026-05-19",
+    "alleTage": 20
+   },
+   {
+    "name": "Flohmarkt Süd",
+    "betrag": 20,
+    "ab": "2026-05-29",
+    "alleTage": 20
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-07-20"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-08-20"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-09-20"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-10-20"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-05-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-06-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-07-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-08-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-09-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-10-24",
+    "zweck": "Lohn"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 21.42,
+   "vorschau": {
+    "urteil": "knapp",
+    "von": 334,
+    "bis": 484,
+    "grenze": 284
+   },
+   "monat": {
+    "urteil": "knapp",
+    "von": 346,
+    "bis": 544,
+    "grenze": 284
+   }
+  }
+ },
+ {
+  "name": "Bis zum Gehalt reicht es, danach darf es keinen Tag später kommen",
+  "heute": "2026-11-10",
+  "gehaltstag": 24,
+  "saldo": 500,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   },
+   {
+    "name": "Flohmarkt Nord",
+    "betrag": 20,
+    "ab": "2026-05-19",
+    "alleTage": 20
+   },
+   {
+    "name": "Flohmarkt Süd",
+    "betrag": 20,
+    "ab": "2026-05-29",
+    "alleTage": 20
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-07-20"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-08-20"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-09-20"
+   },
+   {
+    "name": "Untermieter Muster",
+    "betrag": 100,
+    "datum": "2026-10-20"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-05-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-06-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-07-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-08-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-09-24",
+    "zweck": "Lohn"
+   },
+   {
+    "name": "Werkstatt Muster",
+    "betrag": 2100,
+    "datum": "2026-10-24",
+    "zweck": "Lohn"
+   }
+  ],
+  "letztesGehalt": "2026-10-24",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-11-13"
+   ],
+   "gehaltAm": "2026-11-24",
+   "proTag": 30.71,
+   "vorschau": {
+    "urteil": "reicht",
+    "von": 334,
+    "bis": 484,
+    "grenze": 284
+   },
+   "monat": {
+    "urteil": "knapp",
+    "von": 346,
+    "bis": 544,
+    "grenze": 284
+   }
+  }
+ },
+ {
+  "name": "Kommt das Gehalt erst nach mehr als 30 Tagen, geht auch der Monat bis dahin",
+  "heute": "2026-11-20",
+  "gehaltstag": 24,
+  "saldo": 1000,
+  "reihen": [
+   {
+    "name": "Bäckerei Muster",
+    "betrag": -12,
+    "ab": "2026-05-14",
+    "alleTage": 1
+   },
+   {
+    "name": "Supermarkt Muster",
+    "betrag": -48,
+    "ab": "2026-05-16",
+    "alleTage": 7
+   }
+  ],
+  "buchungen": [
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-06-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-07-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-08-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-09-13"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-10-13"
+   },
+   {
+    "name": "Laden Nord",
+    "betrag": -150,
+    "datum": "2026-06-05"
+   },
+   {
+    "name": "Laden Süd",
+    "betrag": -150,
+    "datum": "2026-07-05"
+   },
+   {
+    "name": "Laden West",
+    "betrag": -150,
+    "datum": "2026-08-05"
+   },
+   {
+    "name": "Laden Ost",
+    "betrag": -150,
+    "datum": "2026-09-05"
+   },
+   {
+    "name": "Laden Mitte",
+    "betrag": -150,
+    "datum": "2026-10-05"
+   },
+   {
+    "name": "Laden Hafen",
+    "betrag": -150,
+    "datum": "2026-11-05"
+   },
+   {
+    "name": "Reisebüro Muster",
+    "betrag": -800,
+    "datum": "2026-09-14"
+   },
+   {
+    "name": "Stadtwerke Muster",
+    "betrag": -70,
+    "datum": "2026-11-13"
+   }
+  ],
+  "letztesGehalt": "2026-11-20",
+  "erwartet": {
+   "offen": 70,
+   "termine": [
+    "2026-12-13"
+   ],
+   "gehaltAm": "2026-12-24",
+   "proTag": 27.35,
+   "vorschau": {
+    "urteil": "knapp",
+    "von": 820,
+    "bis": 1018
+   },
+   "monat": {
+    "urteil": "knapp",
+    "von": 820,
+    "bis": 1018
+   }
+  }
  }
 ]

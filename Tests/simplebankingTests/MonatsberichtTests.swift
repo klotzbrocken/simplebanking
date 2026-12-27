@@ -83,15 +83,25 @@ final class MonatsberichtTests: XCTestCase {
         }
     }
 
+    /// Seite 1 sagte „50% höher“, die Tabelle auf Seite 2 zum selben Anstieg „↑33%“. Und die Kategorie heißt wie in der Umsatzliste.
+    func test_kategorienWieInDerUmsatzliste() throws {
+        let b = try bericht(11, [buchung("2026-10-08", -100, "Tankstelle Muster"), buchung("2026-11-09", -150, "Tankstelle Muster")], heute: "2026-11-30")
+        let zeile = try XCTUnwrap(b.categories.first)
+        XCTAssertEqual(zeile.category, "Mobilität")
+        XCTAssertEqual(zeile.veraenderung, 50)
+        XCTAssertTrue(b.narrative.lines.contains("Die Gesamtausgaben lagen 50% höher als im Vormonat."), "\(b.narrative.lines)")
+    }
+
     // MARK: Wie weit geladen wird
 
-    /// 90 Tage reichten nicht bis zum Anfang des Vormonats, der Vergleich lief gegen einen halben Monat.
+    /// 90 Tage reichten nicht bis zum Anfang des Vormonats, der Vergleich lief gegen einen halben Monat. Und was nur im
+    /// Quartal abbucht, fehlte in den Fixkosten, obwohl es in „Abos & Verträge" stand.
     func test_ladetageReichenBisZumVormonat() throws {
-        XCTAssertEqual(ReportMonth(year: 2026, month: 9).ladetage(heute: try tag("2026-11-30")), 122, "ab 1. August")
-        XCTAssertEqual(ReportMonth(year: 2026, month: 11).ladetage(heute: try tag("2026-11-10")), 90, "Fixkosten brauchen mindestens 90")
+        XCTAssertEqual(ReportMonth(year: 2025, month: 9).ladetage(heute: try tag("2026-11-30")), 487, "ab 1. August 2025")
+        XCTAssertEqual(ReportMonth(year: 2026, month: 11).ladetage(heute: try tag("2026-11-10")), 400, "wie in „Abos & Verträge“")
         let export = Quelltext.abschnitt(Quelltext.ohneKommentare(try Quelltext.datei("TransactionsPanelView.swift")),
                                          von: "private func exportSimpleReport(", bis: "MonthlyReportPDFRenderer()")
         XCTAssertTrue(export.contains("days: month.ladetage()"))
-        XCTAssertTrue(export.contains("ohneUmbuchungen: demoMode || vm.isUnifiedMode"))
+        XCTAssertTrue(export.contains("ohneUmbuchungen: vm.isUnifiedMode"))
     }
 }

@@ -1,118 +1,61 @@
 import XCTest
 @testable import simplebanking
 
+/// Der Kalender in „Abos & Verträge": was gebucht ist und was noch kommt. Die Termine selbst prüft `RechenfaelleTests`.
 final class AbosForecastTests: XCTestCase {
 
-    private func payment(
-        _ merchant: String,
-        amount: Double,
-        frequency: PaymentFrequency,
-        lastDate: String,
-        confidence: Double = 0.9
-    ) -> RecurringPayment {
-        RecurringPayment(
-            merchant: merchant,
-            groupKey: merchant,
-            averageAmount: amount,
-            occurrences: 3,
-            months: 3,
-            frequency: frequency,
-            lastDate: lastDate,
-            category: .streaming,
-            confidence: confidence
-        )
+    private let heute = AbosForecast.parseDate("2026-11-20")!, leer = RecurringAssignments.decode("")
+
+    private func vertrag(_ name: String, _ betrag: Double, _ tage: [String], takt: PaymentFrequency = .monthly,
+                         sparen: Bool = false, konfidenz: Int = 12) -> SubscriptionCandidate {
+        let buchungen = tage.reversed().map {
+            TransactionsResponse.Transaction(
+                bookingDate: $0, valueDate: $0, status: "booked", endToEndId: nil,
+                amount: .init(currency: "EUR", amount: String(format: "%.2f", -betrag)),
+                creditor: .init(name: name, fullName: name, iban: nil, bic: nil), debtor: nil,
+                remittanceInformation: [name], additionalInformation: nil, purposeCode: nil)
+        }
+        return SubscriptionCandidate(id: name, displayName: name, averageAmount: betrag, lastAmount: betrag,
+                                     lastDate: AbosForecast.parseDate(tage.last!)!, cadence: takt, occurrences: tage.count, confidence: konfidenz,
+                                     hasCancellationLink: false, cancellationEntry: nil, category: sparen ? .finance : .other,
+                                     matchedTransactions: buchungen, istUmbuchung: sparen)
     }
 
-    private func date(_ s: String) -> Date {
-        AbosForecast.parseDate(s)!
+    private func tage(_ konten: [[SubscriptionCandidate]], erwartet: Bool) -> [String] {
+        AbosForecast.charges(konten, zuordnung: leer, heute: heute).filter { $0.isForecast == erwartet }.map { AbosForecast.dayKey($0.date) }
     }
 
-    // MARK: - nextPaymentDate
-
-    func test_nextPaymentDate_monthly() {
-        let next = AbosForecast.nextPaymentDate(after: date("2026-06-02"), lastDate: "2026-05-17", frequency: .monthly)
-        XCTAssertEqual(next, date("2026-06-17"))
+    func test_gebuchtUndErwartetBisZumZwoelftenMonat() {
+        let konten = [[vertrag("Netz", 20, ["2026-09-07", "2026-10-07", "2026-11-09"])]]
+        XCTAssertEqual(tage(konten, erwartet: false), ["2026-11-09", "2026-10-07", "2026-09-07"])
+        let kommt = tage(konten, erwartet: true)
+        XCTAssertEqual(kommt.first, "2026-12-07")
+        XCTAssertEqual(kommt.last, "2027-11-08", "der 7. ist ein Sonntag")
+        XCTAssertEqual(kommt.count, 12)
     }
 
-    func test_nextPaymentDate_quarterly() {
-        let next = AbosForecast.nextPaymentDate(after: date("2026-06-02"), lastDate: "2026-04-03", frequency: .quarterly)
-        XCTAssertEqual(next, date("2026-07-03"))
+    /// Bis 2.5.2 ging ein gekündigter Vertrag im Kalender ewig weiter, während „Fixkosten offen" ihn längst nicht mehr zählte.
+    func test_beendetesKommtNichtMehr() {
+        XCTAssertEqual(tage([[vertrag("Alt", 20, ["2026-07-06", "2026-08-06", "2026-09-07"])]], erwartet: true), [])
     }
 
-    func test_nextPaymentDate_yearly() {
-        let next = AbosForecast.nextPaymentDate(after: date("2026-06-02"), lastDate: "2025-10-17", frequency: .yearly)
-        XCTAssertEqual(next, date("2026-10-19"), "der 17.10. ist ein Samstag")
+    /// Drei Tage überfällig: „Fixkosten offen" rechnet damit, also steht es auch im Kalender, heute statt in der Vergangenheit.
+    func test_ueberfaelligesStehtHeute() {
+        XCTAssertEqual(tage([[vertrag("Spät", 20, ["2026-08-17", "2026-09-17", "2026-10-19"])]], erwartet: true).first, "2026-11-20")
     }
 
-    /// Bis 2.5.1 blieb ein Vertrag vom 31. nach dem Februar für immer am 28.
-    func test_monatsletzterKommtNachDemFebruarZurueck() {
-        let erster = AbosForecast.nextPaymentDate(after: AbosForecast.parseDate("2027-03-05")!,
-                                                  lastDate: "2027-01-31", frequency: .monthly)
-        XCTAssertEqual(erster.map(AbosForecast.dayKey), "2027-03-31")
-        let posten = RecurringPayment(merchant: "Police", groupKey: "police", averageAmount: 50, occurrences: 5, months: 5,
-                                      frequency: .monthly, lastDate: "2027-01-31", category: .other, confidence: 1)
-        let termine = AbosForecast.project(payments: [posten], from: AbosForecast.parseDate("2027-02-01")!,
-                                           until: AbosForecast.parseDate("2027-05-31")!)
-        XCTAssertEqual(termine.map { AbosForecast.dayKey($0.date) }, ["2027-03-01", "2027-03-31", "2027-04-30", "2027-05-31"],
-                       "der 28.2. ist ein Sonntag")
+    func test_nurBestaetigtesUndSparenGetrennt() {
+        let tage = ["2026-09-07", "2026-10-07", "2026-11-09"]
+        let c = AbosForecast.charges([[vertrag("Netz", 20, tage), vertrag("Depot", 50, tage, sparen: true), vertrag("Vielleicht", 5, tage, konfidenz: 5),
+                                       vertrag("Mal so mal so", 9, tage, takt: .irregular)]], zuordnung: leer, heute: heute)
+        XCTAssertEqual(Set(c.map(\.merchant)), ["Netz", "Depot", "Mal so mal so"])
+        XCTAssertTrue(c.allSatisfy { $0.sparen == ($0.merchant == "Depot") && $0.amount < 0 })
+        XCTAssertFalse(c.contains { $0.merchant == "Mal so mal so" && $0.isForecast }, "ohne Takt gibt es keinen Termin")
     }
 
-    func test_nextPaymentDate_woechentlichUndHalbjaehrlich() {
-        XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .weekly).map(AbosForecast.dayKey), "2026-11-23")
-        XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .biweekly).map(AbosForecast.dayKey), "2026-11-30")
-        XCTAssertEqual(AbosForecast.nextPaymentDate(after: date("2026-11-20"), lastDate: "2026-11-02", frequency: .halfYearly).map(AbosForecast.dayKey), "2027-05-03", "der 2.5. ist ein Sonntag")
-    }
-
-    func test_nextPaymentDate_irregular_isNil() {
-        XCTAssertNil(AbosForecast.nextPaymentDate(after: date("2026-06-02"), lastDate: "2026-05-01", frequency: .irregular))
-    }
-
-    func test_nextPaymentDate_strictlyAfter_whenLastDateIsReference() {
-        // lastDate == after → must roll forward one step, not return the same day.
-        let next = AbosForecast.nextPaymentDate(after: date("2026-06-17"), lastDate: "2026-06-17", frequency: .monthly)
-        XCTAssertEqual(next, date("2026-07-17"))
-    }
-
-    // MARK: - project
-
-    func test_project_monthlyFillsHorizon() {
-        let p = payment("Spotify", amount: -9.99, frequency: .monthly, lastDate: "2026-05-17")
-        let charges = AbosForecast.project(payments: [p], from: date("2026-06-02"), until: date("2026-09-30"))
-        XCTAssertEqual(charges.map { AbosForecast.dayKey($0.date) }, ["2026-06-17", "2026-07-17", "2026-08-17", "2026-09-17"])
-        XCTAssertTrue(charges.allSatisfy { $0.amount == -9.99 })
-    }
-
-    func test_project_signIsNegativeRegardlessOfInputSign() {
-        let p = payment("Netflix", amount: 12.99, frequency: .monthly, lastDate: "2026-05-10")
-        let charges = AbosForecast.project(payments: [p], from: date("2026-06-02"), until: date("2026-07-31"))
-        XCTAssertTrue(charges.allSatisfy { $0.amount == -12.99 })
-    }
-
-    func test_project_excludesIrregularAndLowConfidence() {
-        let irregular = payment("Strom", amount: -80, frequency: .irregular, lastDate: "2026-05-01")
-        let lowConf = payment("Maybe", amount: -5, frequency: .monthly, lastDate: "2026-05-01", confidence: 0.3)
-        let good = payment("Spotify", amount: -9.99, frequency: .monthly, lastDate: "2026-05-01")
-        let charges = AbosForecast.project(payments: [irregular, lowConf, good], from: date("2026-06-02"), until: date("2026-07-31"))
-        XCTAssertTrue(charges.allSatisfy { $0.merchant == "Spotify" })
-        XCTAssertFalse(charges.isEmpty)
-    }
-
-    func test_project_emptyWhenHorizonInverted() {
-        let p = payment("Spotify", amount: -9.99, frequency: .monthly, lastDate: "2026-05-17")
-        XCTAssertTrue(AbosForecast.project(payments: [p], from: date("2026-09-30"), until: date("2026-06-02")).isEmpty)
-    }
-
-    func test_project_sortedByDate() {
-        let a = payment("A", amount: -1, frequency: .monthly, lastDate: "2026-05-20")
-        let b = payment("B", amount: -2, frequency: .monthly, lastDate: "2026-05-05")
-        let charges = AbosForecast.project(payments: [a, b], from: date("2026-06-02"), until: date("2026-06-30"))
-        XCTAssertEqual(charges.map { AbosForecast.dayKey($0.date) }, ["2026-06-05", "2026-06-22"], "der 20.6. ist ein Samstag")
-    }
-
-    // MARK: - daysUntil
-
-    func test_daysUntil() {
-        XCTAssertEqual(AbosForecast.daysUntil(from: date("2026-06-02"), to: date("2026-06-17")), 15)
-        XCTAssertEqual(AbosForecast.daysUntil(from: date("2026-06-17"), to: date("2026-06-02")), -15)
+    /// Zwei Konten beim selben Anbieter sind zwei Verträge.
+    func test_gleicherVertragAufZweiKonten() {
+        let netz = vertrag("Netz", 20, ["2026-09-07", "2026-10-07", "2026-11-09"])
+        XCTAssertEqual(tage([[netz], [netz]], erwartet: true).filter { $0 == "2026-12-07" }.count, 2)
     }
 }

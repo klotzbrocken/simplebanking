@@ -74,7 +74,7 @@ struct FinancialHealthScoreView: View {
                              desc: "Abflüsse zu Spar-/Vorsorgekonten, Teil des Überschusses.")
                 metricColumn(color: Self.liquidColor, title: "Liquide",
                              value: vm.displayed.balanceBekannt ? formatCurrency(vm.displayed.balance) : "–",
-                             desc: String(format: "Kontostand – %.1f Mon. Ausgaben.", vm.displayed.bufferMonths))
+                             desc: vm.displayed.bewertbar ? String(format: "Kontostand – %.1f Mon. Ausgaben.", vm.displayed.bufferMonths) : "Kontostand.")
             }
             .padding(.horizontal)
 

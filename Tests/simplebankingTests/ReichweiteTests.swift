@@ -42,7 +42,7 @@ final class ReichweiteTests: XCTestCase {
     func test_beispielAusDemLastenheft() throws {
         let v = try XCTUnwrap(Reichweite.vorschau(konto(520)))
         XCTAssertEqual([v.tage, v.rueckblick, v.verfuegbar], [14, 180, 52000])
-        XCTAssertEqual([v.gerundet.von, v.gerundet.bis], [330, 490])
+        XCTAssertEqual([v.frei, v.alltag.von, v.alltag.bis, v.mittel, v.kommt], [45000, 26000, 42000, 32760, 0])
         XCTAssertEqual(v.grosse.map(\.cent), [80000])
         XCTAssertEqual([520, 480, 300].map { Reichweite.vorschau(konto($0))?.urteil }, [.reicht, .knapp, .reichtNicht])
     }
@@ -85,6 +85,33 @@ final class ReichweiteTests: XCTestCase {
         let ohne = konto(520, historie().filter { $0.parsedAmount < 0 }, ohneGehalt: true)
         XCTAssertEqual(Reichweite.vorschau(ohne)?.tage, 30)
         XCTAssertEqual(Reichweite.vorschau(ohne)?.urteil, .reichtNicht)
+    }
+
+    /// „Knapp bis zum Gehalt“ und „Reicht für 30 Tage“ wären zwei Antworten auf dieselbe Frage.
+    func test_dreissigTageSindNieBesserAlsBisZumGehalt() throws {
+        let rang: [Vorschau.Urteil: Int] = [.reichtNicht: 0, .knapp: 1, .reicht: 2]
+        for saldo in stride(from: 100.0, through: 1000, by: 45) {
+            let v = try XCTUnwrap(Reichweite.vorschau(konto(saldo))), m = try XCTUnwrap(Reichweite.vorschau(konto(saldo), monat: true))
+            XCTAssertLessThanOrEqual(try XCTUnwrap(rang[m.urteil]), try XCTUnwrap(rang[v.urteil]), "\(saldo)")
+        }
+        // Soll ein Gehalt kommen, das die Umsätze nicht zeigen, reicht das Urteil nur bis dahin.
+        let unbekannt = konto(520, historie().filter { $0.parsedAmount < 0 })
+        XCTAssertNotNil(Reichweite.vorschau(unbekannt))
+        XCTAssertNil(Reichweite.vorschau(unbekannt, monat: true))
+        // Kommt das Gehalt erst in 34 Tagen, ist „30 Tage“ dieselbe Frage und steht nicht noch einmal da.
+        let spaet = Reichweite.lage(konto(1000, gehaltAm: tag(24, 12), heute: tag(20, 11)))
+        XCTAssertEqual(spaet.vorschau?.tage, 34)
+        XCTAssertNil(spaet.monat)
+    }
+
+    /// Der Untermieter zahlt am 20., zwei Flohmärkte abwechselnd alle zehn Tage. Eingeplant wird beides, ein „Reicht“ baut nicht darauf.
+    func test_wasVorDemGehaltNochHereinkommt() throws {
+        let kalender = Calendar.current, h = kalender.startOfDay(for: heute)
+        let miete = (7...10).map { buchung("Untermieter Muster", 100, tag(20, $0)) }
+        let markt = stride(from: 5, to: 180, by: 10).map { buchung($0 % 20 == 5 ? "Flohmarkt Nord" : "Flohmarkt Süd", 20, kalender.date(byAdding: .day, value: -$0, to: h)!) }
+        let ohne = try XCTUnwrap(Reichweite.vorschau(konto(520))), v = try XCTUnwrap(Reichweite.vorschau(konto(520, historie() + miete + markt)))
+        XCTAssertEqual([v.kommt, v.frei, v.genug], [10000 + 2800, ohne.frei, ohne.genug])
+        XCTAssertEqual([v.engster, v.grenze], [9, 7000 + 23400 - 2000], "am 19. ist die Miete noch nicht da")
     }
 
     func test_beendeterVertragZaehltImAlltag() throws {
@@ -167,12 +194,24 @@ final class ReichweiteTests: XCTestCase {
         XCTAssertEqual(v.titel(bis: l.termin), L10n.t("Reicht bis \(am)", "Enough until \(am)"))
         XCTAssertEqual(l.kurz?.text, v.titel(bis: l.termin))
         XCTAssertEqual(l.kurz?.bis, tag(24, 11))
-        XCTAssertEqual(klar(v.satz(pufferCent: 0, heute: l.heute)), L10n.t("Bis dahin gehen üblich 330 € bis 490 € weg. Verfügbar: 520 €.",
-                                                                          "Until then, between 330 € and 490 € usually goes out. Available: 520 €."))
-        // Mit dem Gehalt dazwischen ist der engste Tag nicht der letzte. Sein Datum bringt den Punkt schon mit.
-        let m = try XCTUnwrap(l.monat).satz(pufferCent: 5000, heute: l.heute)
+        XCTAssertEqual(klar(v.satz(bis: l.termin, pufferCent: 0, heute: l.heute)),
+                       L10n.t("Frei sind 450 €. Im Alltag gehen bis dahin üblich 260 € bis 420 € weg, im Mittel 328 €.",
+                              "450 € is free. Until then, everyday spending is usually 260 € to 420 €, typically 328 €."))
+        XCTAssertEqual(v.frueher, L10n.t("In 10 von 10 vergleichbaren Zeiträumen hätte es gereicht.", "It would have been enough in 10 out of 10 comparable periods."))
+        // Mit dem Gehalt dazwischen zählt der tiefste Stand, und der liegt am Tag davor. Sein Datum bringt den Punkt schon mit.
+        let m = try XCTUnwrap(l.monat).satz(bis: nil, pufferCent: 5000, heute: l.heute), davor = BalanceSubMetricsLabel.kurzdatum(tag(23, 11))
         XCTAssertFalse(m.contains(".."), m)
-        XCTAssertTrue(m.contains(am), m)
+        XCTAssertTrue(klar(m)?.hasPrefix(L10n.t("Am tiefsten steht das Konto voraussichtlich am \(davor) mit 172 €. ", "The balance is probably lowest on \(davor), at 172 €. ")) == true, m)
+        // Sagt die Bank nicht, was im Stand steckt, steht das dabei: Sonst sähe es nach „Reicht“ aus.
+        var unklar = konto(520)
+        unklar.unsicher = true
+        let u = try XCTUnwrap(Reichweite.vorschau(unklar))
+        XCTAssertNotEqual(u.satz(bis: l.termin, pufferCent: 0, heute: l.heute), v.satz(bis: l.termin, pufferCent: 0, heute: l.heute))
+        // Der Hinweis nennt denselben Tag und denselben Stand.
+        let arm = Reichweite.lage(konto(300)), karte = try XCTUnwrap(AttentionInboxDetector.geldKnapp(arm, slot: "s1", konto: nil, seit: nil))
+        XCTAssertTrue(karte.body.contains(davor), karte.body)
+        XCTAssertTrue(klar(karte.detail)?.contains(L10n.t("-98 €", "-98 €")) == true, karte.detail ?? "")
+        XCTAssertNil(AttentionInboxDetector.geldKnapp(l, slot: "s1", konto: nil, seit: nil))
         XCTAssertEqual(Reichweite.lage(konto(520, ohneGehalt: true)).kurz?.text, L10n.t("30 Tage: Reicht wohl nicht", "30 days: Probably not enough"))
     }
 
@@ -229,16 +268,17 @@ final class ReichweiteTests: XCTestCase {
         }
         let k = try geschrieben(konto(520)), bis = try XCTUnwrap(k["forecast_until_salary"] as? [String: Any])
         XCTAssertEqual([bis["verdict"], bis["until"]].map { $0 as? String }, ["enough", "2026-11-24"])
-        XCTAssertEqual(["days", "usual_spending_from_eur", "usual_spending_to_eur", "available_eur"].map { (bis[$0] as? NSNumber)?.intValue }, [14, 330, 490, 520])
-        XCTAssertEqual((k["forecast_30_days"] as? [String: Any])?["until"] as? String, "2026-12-10")
+        XCTAssertEqual(["days", "free_eur", "usual_spending_from_eur", "usual_spending_to_eur"].map { (bis[$0] as? NSNumber)?.intValue }, [14, 450, 260, 420])
+        let monat = try XCTUnwrap(k["forecast_30_days"] as? [String: Any])
+        XCTAssertEqual([monat["until"], monat["lowest_on"]].map { $0 as? String }, ["2026-12-10", "2026-11-23"])
+        XCTAssertEqual((monat["lowest_balance_eur"] as? NSNumber)?.doubleValue, 122.4)
         let ohne = try geschrieben(konto(520, historie(80)))
         XCTAssertTrue(ohne["forecast_until_salary"] == nil && ohne["forecast_30_days"] == nil, "ohne Urteil kein Eintrag")
 
         let cli = try Quelltext.quelle("Sources/simplebanking-cli/Auswertung.swift"), mcp = try Quelltext.quelle("Sources/simplebanking-mcp/BankingTools.swift")
         for feld in ["forecast_until_salary", "forecast_30_days"] { XCTAssertTrue(cli.contains("\"\(feld)\"") && mcp.contains("\"\(feld)\""), feld) }
-        for feld in ["verdict", "until", "usual_spending_from_eur", "usual_spending_to_eur", "available_eur"] {
-            XCTAssertTrue(bis[feld] != nil && cli.contains("\"\(feld)\""), feld)
-        }
+        for feld in ["verdict", "until", "free_eur", "usual_spending_from_eur", "usual_spending_to_eur"] { XCTAssertTrue(bis[feld] != nil && cli.contains("\"\(feld)\""), feld) }
+        for feld in ["lowest_balance_eur", "lowest_balance_from_eur", "lowest_balance_to_eur"] { XCTAssertTrue(monat[feld] != nil && cli.contains("\"\(feld)\""), feld) }
         for wort in ["enough", "tight"] { XCTAssertTrue(cli.contains("\"\(wort)\""), wort) }
     }
 }

@@ -30,10 +30,14 @@ struct ReportMonth: Equatable, Hashable {
 
     var fileLabel: String { id }
 
-    /// Wie viele Tage zu laden sind, damit der Vormonat ganz dabei ist. Fixkosten brauchen mindestens 90.
+    /// Wie viele Tage zu laden sind, damit der Vormonat ganz dabei ist. Mindestens 400 wie in „Abos & Verträge",
+    /// sonst fehlen im Bericht die Verträge, die nur im Quartal oder im Jahr abbuchen.
     func ladetage(heute: Date = Date()) -> Int {
-        max(90, Calendar.current.tage(von: previous.dateInMonth, bis: heute) + 1)
+        max(400, Calendar.current.tage(von: previous.dateInMonth, bis: heute) + 1)
     }
+
+    /// Der letzte Tag des Monats.
+    var ende: Date { Calendar.current.date(byAdding: DateComponents(month: 1, day: -1), to: dateInMonth) ?? dateInMonth }
 
     private var dateInMonth: Date {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: 1)) ?? Date()
@@ -122,7 +126,8 @@ struct CategoryRow {
     let category: String
     let amount: Decimal
     let share: Double
-    let deltaVsPreviousMonth: Decimal?
+    /// Prozent gegenüber dem Vormonat, `nil` ohne Vergleich.
+    let veraenderung: Int?
 }
 
 // MARK: - Recurring

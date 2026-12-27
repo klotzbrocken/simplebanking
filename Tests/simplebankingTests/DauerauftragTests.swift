@@ -291,16 +291,10 @@ final class DauerauftragTests: XCTestCase {
     }
 
     func test_alsKandidat_vorschauFindetDenTerminWieder() throws {
-        // Der Grund, warum `lastDate` den nächsten Termin trägt: `AbosForecast` nimmt
-        // ihn als Anker und liefert den ersten Termin ab heute — das ist er selbst.
+        // Der Grund, warum `lastDate` den nächsten Termin trägt: Ab heute gezählt ist er der erste.
         let o = try auftrag(start: "2026-01-05", frequenz: .months(1), tagImMonat: 5)
         let k = Dauerauftrag.aus(o, heute: try tag("2026-10-31")).alsKandidat()
-        let naechster = AbosForecast.nextPaymentDate(
-            after: try tag("2026-10-31"),
-            lastDate: AbosForecast.dayKey(k.lastDate),
-            frequency: k.cadence
-        )
-        XCTAssertEqual(naechster.map(AbosForecast.dayKey), AbosForecast.dayKey(k.lastDate))
+        XCTAssertEqual(k.naechsteBuchung(heute: try tag("2026-10-31"), amWochenende: false), k.lastDate)
     }
 
     // MARK: - Wöchentlich und halbjährlich
