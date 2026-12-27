@@ -4,6 +4,9 @@
 
 ### Neu
 
+- **„Finanzstatus“ in den Auswertungen, statt des Financial Health Score.** Ein Wort sagt, wie es steht: „Solide“, „In Ordnung“, „Angespannt“ oder „Kritisch“. Darunter stehen die vier Gründe mit ihren Grenzen: was im Monat übrig bleibt, wie lange die Reserve reicht, Tage im Minus und was fest verplant ist. Es zählen nur volle Monate. Der alte Wert hing am Kontostand von heute und sprang mit jedem Gehaltseingang.
+- **„Prognose“ in den Auswertungen.** Die Kurve zeigt den Kontostand der nächsten 30 Tage, den Tiefpunkt und die erwarteten Zahlungen, wie auf dem iPhone. Zeig auf einen Tag, und daneben steht, was dann passiert. Sie rechnet mit demselben Maß wie „Reicht mein Geld?“, je Konto für sich.
+- **Kontowetter, wenn du magst.** In den Einstellungen unter „Finanzen“ lässt sich der Kontoring gegen das Wetter vom iPhone tauschen, von Sonne bis Gewitter. Ein Klick darauf öffnet die Prognose. Ab Werk ist es aus.
 - **„Reicht mein Geld?“** Vor dem freien Betrag steht jetzt ein Urteil bis zum Gehalt: „Reicht“, „Knapp“ oder „Reicht wohl nicht“. Die App vergleicht mit dem, was gleich lange Zeiträume im letzten halben Jahr auf diesem Konto wirklich gekostet haben. „Reicht“ heißt: auch für die obere Grenze dieser Spanne. Ein Klick zeigt die übliche Spanne, den engsten Tag, große Zahlungen, die nicht eingerechnet sind, was in den nächsten zwölf Monaten fällig wird, und beantwortet „Kann ich mir das leisten?“. Fehlen Umsätze oder steckt ein unbekannter Dispo im Kontostand, gibt es kein Urteil, sondern den Grund. Auch im Widget, in `sb fixed` und für KI-Programme.
 - **„Wo zahle ich zu viel?“** In „Abos & Verträge“ steht oben, was in den letzten zwölf Monaten auffiel: teurere Verträge mit den Mehrkosten im Jahr, Gebühren und Zinsen, wohl doppelt Abgebuchtes, Tage im Minus und eine Summe. Darunter stehen mehrere Verträge derselben Art. Verglichen wird nur mit deinen eigenen Buchungen. Dorthin führt eine Zeile über der Vertragsliste, die schon die Summe nennt.
 - **Ein Vertrag zeigt seine Geschichte:** Kosten im Jahr, seit wann er läuft und was er vor einem Jahr kostete. Wurde er teurer, steht dabei, wann in Deutschland eine Kündigung möglich ist.
@@ -40,6 +43,8 @@
 
 ### Geändert
 
+- **„Als Sparrate markieren“ zählt jetzt überall.** Bisher änderte die Marke keine der Summen aus Einnahmen und Ausgaben.
+- **Die Reiter der Auswertungen haben keine Symbole mehr.** So bleibt Platz für den Namen des Kontos.
 - **Der freie Betrag bis zum Gehalt rechnet ohne deinen persönlichen Puffer.** Das gilt auch für den Vorschlag, aufzurunden.
 - **Der Betrag bis zum Gehalt heißt überall „frei“.** „Verfügbar“ meint nur noch den Kontostand ohne Vorgemerktes. Bisher stand dasselbe Wort für beides.
 - **Beim Einrichten holt die App ein halbes Jahr Umsätze und speichert sie gleich.** Für mehr als 90 Tage verlangen Banken eine eigene Freigabe. Lehnst du sie ab, werden es 90 Tage. Bisher waren es 60, und gespeichert wurden sie erst beim Öffnen der Umsatzliste.

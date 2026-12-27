@@ -67,6 +67,10 @@ enum Reichweite {
         var tief: Int?
         /// Wie viele der letzten höchstens 365 Tage im Minus endeten.
         var minus: Tagezahl?
+        /// Der erwartete Verlauf, Tag für Tag. Auch ohne Urteil, wenn dafür noch Umsätze fehlen.
+        var prognose: Prognose.Ergebnis?
+        /// Was dieses Konto zum Finanzstatus beiträgt.
+        var status: Finanzstatus.Konto?
         let pufferCent: Int
         let heute: Date
         /// Für die Trefferquote, die erst beim Aufklappen gerechnet wird.
@@ -79,13 +83,14 @@ enum Reichweite {
 
     /// `behalten`: mit allen Buchungen, für das gezeigte Konto.
     static func lage(_ k: Konto, behalten: Bool = false) -> Lage {
-        let v = vorschau(k), monat = k.gehalt == nil ? nil : vorschau(k, monat: true), fehlen = fehlendeTage(k)
+        let g = Grundlage(k), v = vorschau(k, g), monat = k.gehalt == nil ? nil : vorschau(k, g, monat: true), fehlen = fehlendeTage(k)
         let grund: Lage.Grund? = v != nil ? nil : k.dispoOffen ? .dispo : k.saldo == nil ? nil
             : k.gehalt.map { $0.termin <= Calendar.current.startOfDay(for: k.heute) } == true ? .gehaltFehlt : fehlen > 0 ? .umsaetze(tage: fehlen) : nil
         let staende = tagesstaende(k, tage: 365)
         return Lage(vorschau: v, monat: monat?.tage == v?.tage ? nil : monat, grund: grund, termin: k.gehalt?.termin, jahr: imJahr(k),
                     tief: staende.flatMap { Vorschau.tiefststand($0, heute: Calendar.current.startOfDay(for: k.heute), .current) },
-                    minus: staende.map { .init(tage: $0.count { $0 < 0 }, von: $0.count, dauerhaft: Hinweisregeln.dauerhaftImDispo($0, dispo: k.dispoCent)) }, pufferCent: k.pufferCent, heute: k.heute, konto: behalten ? k : nil)
+                    minus: staende.map { .init(tage: $0.count { $0 < 0 }, von: $0.count, dauerhaft: Hinweisregeln.dauerhaftImDispo($0, dispo: k.dispoCent)) },
+                    prognose: prognose(k, g), status: k.beginn.map { .init(k, staende: staende, beginn: $0) }, pufferCent: k.pufferCent, heute: k.heute, konto: behalten ? k : nil)
     }
 
     // MARK: - Gehalt
@@ -123,66 +128,109 @@ enum Reichweite {
     /// Reicht es bis zum Gehalt? Ohne Gehalt und mit `monat` zählen die nächsten 30 Tage, dann auch Geld, auf das Verlass ist.
     /// Kommt das Gehalt erst danach, wie kurz nach dem Zahltag, ist es dieselbe Frage.
     /// `nil`, solange das Gehalt überfällig ist, Umsätze fehlen oder der Kontostand nichts taugt.
-    static func vorschau(_ k: Konto, monat: Bool = false) -> Vorschau? {
+    static func vorschau(_ k: Konto, monat: Bool = false) -> Vorschau? { vorschau(k, Grundlage(k), monat: monat) }
+
+    private static func vorschau(_ k: Konto, _ g: Grundlage, monat: Bool = false) -> Vorschau? {
         let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), bisGehalt = k.gehalt.map { kalender.tage(von: h, bis: $0.termin) }
         // Ist es überfällig, weiß niemand, wie lange das Geld reichen muss.
-        if let bisGehalt, !monat || bisGehalt >= 30 { return vorschau(k, tage: bisGehalt) }
-        let ein = einnahmen(k), davor = bisGehalt.flatMap { vorschau(k, tage: $0)?.genug } ?? 0
+        if let bisGehalt, !monat || bisGehalt >= Prognose.horizont { return vorschau(k, g, tage: bisGehalt) }
+        let davor = bisGehalt.flatMap { vorschau(k, g, tage: $0)?.genug } ?? 0
         // Hier soll ein Gehalt kommen, aber die Umsätze zeigen keins: Ohne es wäre jedes Urteil über den Gehaltstag hinaus falsch.
-        guard k.gehalt == nil || !ein.gehaelter.isEmpty else { return nil }
-        return Eingaenge.verlaesslich(ein.reihen, gehalt: k.gehalt.map { (ein.gehaelter, $0.termin, $0.tag) }, tage: 30, heute: h, kalender)
-            .flatMap { vorschau(k, tage: 30, eingaenge: $0, davor: davor) }
+        guard k.gehalt == nil || !g.gehaelter.isEmpty else { return nil }
+        return Eingaenge.verlaesslich(g.reihen, gehalt: k.gehalt.map { (g.gehaelter, $0.termin, $0.tag) }, tage: Prognose.horizont, heute: h, kalender)
+            .flatMap { vorschau(k, g, tage: Prognose.horizont, eingaenge: $0, davor: davor) }
     }
 
-    private static func vorschau(_ k: Konto, tage: Int, eingaenge: [Vorschau.Posten] = [], davor: Int = 0) -> Vorschau? {
-        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), ein = einnahmen(k)
-        guard let saldo = k.saldo, let beginn = k.beginn,
-              let ende = kalender.date(byAdding: .day, value: tage, to: h) else { return nil }
-        let offen = LeftToPayCalculator.offen(kandidaten: k.liste, zuordnung: k.zuordnung, gehaltAm: ende, heute: h, enthalten: k.enthalten)
-        func posten(_ d: Date, _ betrag: Double) -> Vorschau.Posten { .init(tag: max(0, kalender.tage(von: h, bis: d)), cent: Glatt.cents(abs(betrag))) }
+    private static func vorschau(_ k: Konto, _ g: Grundlage, tage: Int, eingaenge: [Vorschau.Posten] = [], davor: Int = 0) -> Vorschau? {
+        guard tage > 0, let saldo = k.saldo, let beginn = k.beginn else { return nil }
+        let e = ereignisse(k, g, tage: tage)
         // Vorgemerktes ist schon unterwegs. Was erst später fällig ist, zählt an seinem Tag.
-        let unterwegs = LeftToPayCalculator.vorgemerkt(k.buchungen, ohne: offen, heute: h, enthalten: k.enthalten)
-        return Vorschau(verfuegbar: Glatt.cents(saldo) - Glatt.cents(unterwegs) - k.pufferCent, alltag: alltag(k),
-                        fest: offen.posten.flatMap { p in (offen.faellig[p.id] ?? []).map { posten($0, p.lastAmount) } }
-                            + LeftToPayCalculator.termine(k.buchungen, ohne: offen, vor: ende, heute: h).map(posten),
-                        eingaenge: eingaenge,
-                        // Was heute oder früher fällig war, zählt erst, wenn es da ist.
-                        erwartet: ein.fest.flatMap { r in
-                            Faelligkeit.alle(ab: r.termin, tag: r.tag, monate: 1, vor: ende, amWochenende: true, kalender).filter { $0 > h }
-                                .map { .init(tag: kalender.tage(von: h, bis: $0), cent: r.cent) }
-                        },
-                        sonstige: ein.sonstige, davor: davor, tage: tage, beginn: beginn, heute: h, unsicher: k.unsicher, kalender)
+        func unterwegs(_ e: Prognose.Ereignis) -> Bool { e.vorgemerkt && e.tag == 0 }
+        return Vorschau(verfuegbar: Glatt.cents(saldo) + e.filter(unterwegs).reduce(0) { $0 + $1.cent } - k.pufferCent, alltag: g.alltag,
+                        fest: e.filter { $0.cent < 0 && !unterwegs($0) }.map { .init(tag: $0.tag, cent: -$0.cent) }, eingaenge: eingaenge,
+                        erwartet: e.filter { $0.cent > 0 }.map { .init(tag: $0.tag, cent: $0.cent) }, sonstige: g.sonstige, davor: davor,
+                        tage: tage, beginn: beginn, heute: Calendar.current.startOfDay(for: k.heute), unsicher: k.unsicher, .current)
     }
 
-    /// Was hier wieder hereinkommt: das laufende Gehalt und andere Zahler mit festem Tag, je so hoch wie zuletzt, und Geld ohne Termin.
-    private static func einnahmen(_ k: Konto)
-        -> (gehaelter: [Eingaenge.Eingang], reihen: [Eingaenge.Reihe], fest: [(cent: Int, termin: Date, tag: Int)], sonstige: [Vorschau.Zahlung]) {
-        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), ein = k.gebucht.filter { $0.regel.cent > 0 && $0.datum <= h }
-        var gehaelter = Eingaenge.gehaelter(ein.map(\.eingang), heute: h).map { ein[$0].eingang }.sorted { $0.datum < $1.datum }
-        // Ein zweites Gehalt kommt an seinem Tag.
-        let andere = ein.filter { !$0.eigen && !($0.regel.name == gehaelter.last?.name && $0.eingang.gehalt) }, e = andere.map(\.eingang)
-        let reihen = Eingaenge.reihen(e, heute: h, kalender)
-        var fest = reihen.filter { !$0.vorbei }.map { (cent: e[$0.letzte].cent, termin: $0.termin, tag: $0.tag) }
-        // Kam zwei Monate lang keins, ist offen, ob noch eins kommt.
-        if let letztes = gehaelter.last, letztes.datum > h.addingTimeInterval(-62 * 86400), let g = k.gehalt {
-            fest.append((letztes.cent, g.termin, g.tag))
-        } else { gehaelter = [] }
-        let zurueck = Set(Erstattungen.finde(k.gebucht.map(\.regel), .current).paare.map { k.gebucht[$0.eingang].schluessel })
-        return (gehaelter, reihen, fest, Eingaenge.sonstige(e, reihen, heute: h, kalender)
-            .filter { !zurueck.contains(andere[$0].schluessel) }.map { .init(datum: e[$0].datum, cent: e[$0].cent) })
+    /// Dieselbe Rechnung Tag für Tag: Ihr Tiefpunkt ist der aus dem Urteil (`Vorschau.tief`).
+    private static func prognose(_ k: Konto, _ g: Grundlage) -> Prognose.Ergebnis? {
+        guard let saldo = k.saldo, let beginn = k.beginn else { return nil }
+        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute)
+        let tage = max(Prognose.horizont, k.gehalt.map { kalender.tage(von: h, bis: $0.termin) } ?? 0)
+        let alltag = Vorschau.ueblich(g.alltag, beginn: beginn, heute: h, kalender)?.monat
+        let sonstige = Vorschau.mittlererMonat(g.sonstige, beginn: beginn, heute: h, kalender) ?? 0
+        return .init(tage: Prognose.verlauf(tage, start: Glatt.cents(saldo), alltag: alltag ?? 0, sonstige: sonstige, ereignisse: ereignisse(k, g, tage: tage), heute: h),
+                     rate: .init(tage: kalender.tage(von: beginn, bis: h), monat: alltag), lohn: g.lohn, zufluss: (sonstige + 15) / 30,
+                     verspaetet: g.fest.filter { $0.termin <= h }.map { .init(name: $0.name, datum: $0.termin) }, gehaltAm: k.gehalt?.termin)
     }
 
-    /// Alles außer laufenden, bestätigten Posten. Ein beendeter zählt mit: Vielleicht geht er nur unter anderem Namen weiter.
-    static func alltag(_ k: Konto) -> [Vorschau.Zahlung] {
-        let fest = Set(k.liste.filter { LeftToPayCalculator.zaehlt($0, zuordnung: k.zuordnung) && $0.naechsterTermin(heute: k.heute, enthalten: k.enthalten) != nil }
-            .flatMap(\.matchedTransactions).map(\.anreicherungsSchluessel))
-        return ausgaben(k.gebucht).filter { !$0.eigen && !fest.contains($0.schluessel) }.map { .init(datum: $0.datum, cent: -$0.regel.cent, wer: $0.regel.name ?? "") }
+    /// Was in den nächsten `tage` Tagen an einem festen Tag abgeht oder hereinkommt. Urteil und Kurve nehmen dieselbe Liste.
+    private static func ereignisse(_ k: Konto, _ g: Grundlage, tage: Int) -> [Prognose.Ereignis] {
+        let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), ende = kalender.date(byAdding: .day, value: tage, to: h) ?? h
+        func tag(_ d: Date) -> Int { max(0, kalender.tage(von: h, bis: d)) }
+        let offen = LeftToPayCalculator.offen(kandidaten: k.liste, zuordnung: k.zuordnung, gehaltAm: ende, heute: h, enthalten: k.enthalten)
+        return LeftToPayCalculator.einzeln(k.buchungen, ohne: offen, vor: ende, heute: h, enthalten: k.enthalten).map {
+            .init(tag: $0.tag.map(tag) ?? 0, name: MerchantResolver.anzeigeName($0.tx), cent: Glatt.cents($0.tx.parsedAmount), vorgemerkt: true)
+        } + offen.posten.flatMap { p in
+            (offen.faellig[p.id] ?? []).map {
+                .init(tag: tag($0), name: p.displayName, cent: -Glatt.cents(abs(p.lastAmount)), sparen: Verpflichtungen.reiter(p, zuordnung: k.zuordnung) == .sparen)
+            }
+        } + g.fest.flatMap { r in
+            // Was heute oder früher fällig war, zählt erst, wenn es da ist.
+            Faelligkeit.alle(ab: r.termin, tag: r.tag, monate: 1, vor: ende, amWochenende: true, kalender).filter { $0 > h }
+                .map { .init(tag: tag($0), name: r.name, cent: r.cent, gehalt: r.gehalt) }
+        }
+    }
+
+    /// Was aus allen Buchungen eines Kontos folgt, einmal für Urteil und Kurve: Erstattungen zu suchen dauert.
+    private struct Grundlage {
+        /// Alles außer laufenden, bestätigten Posten. Ein beendeter zählt mit: Vielleicht geht er nur unter anderem Namen weiter.
+        let alltag: [Vorschau.Zahlung]
+        /// Das laufende Gehalt. Leer, wenn zwei Monate lang keins kam: Dann ist offen, ob noch eins kommt.
+        let gehaelter: [Eingaenge.Eingang]
+        let reihen: [Eingaenge.Reihe]
+        /// Gehalt und andere Zahler mit festem Tag, je so hoch wie zuletzt.
+        let fest: [(name: String, cent: Int, termin: Date, tag: Int, gehalt: Bool)]
+        /// Geld ohne Termin, das sich wiederholt.
+        let sonstige: [Vorschau.Zahlung]
+        let lohn: Prognose.Lohn
+
+        init(_ k: Konto) {
+            let kalender = Calendar.current, h = kalender.startOfDay(for: k.heute), paare = Erstattungen.finde(k.gebucht.map(\.regel), kalender).paare
+            let laufend = Set(k.liste.filter { LeftToPayCalculator.zaehlt($0, zuordnung: k.zuordnung) && $0.naechsterTermin(heute: k.heute, enthalten: k.enthalten) != nil }
+                .flatMap(\.matchedTransactions).map(\.anreicherungsSchluessel))
+            alltag = ausgaben(k.gebucht, erstattet: Set(paare.map(\.zahlung))).filter { !$0.eigen && !laufend.contains($0.schluessel) }
+                .map { .init(datum: $0.datum, cent: -$0.regel.cent, wer: $0.regel.name ?? "") }
+
+            let ein = k.gebucht.filter { $0.regel.cent > 0 && $0.datum <= h }
+            let gehaelter = Eingaenge.gehaelter(ein.map(\.eingang), heute: h).map { ein[$0].eingang }.sorted { $0.datum < $1.datum }
+            // Ein zweites Gehalt kommt an seinem Tag.
+            let andere = ein.filter { !$0.eigen && !($0.regel.name == gehaelter.last?.name && $0.eingang.gehalt) }, e = andere.map(\.eingang)
+            reihen = Eingaenge.reihen(e, heute: h, kalender)
+            var fest = reihen.filter { !$0.vorbei }.map { r in
+                (name: k.buchungen.first { $0.anreicherungsSchluessel == andere[r.letzte].schluessel }.map(MerchantResolver.anzeigeName) ?? e[r.letzte].name,
+                 cent: e[r.letzte].cent, termin: r.termin, tag: r.tag, gehalt: false)
+            }
+            let zuletzt = gehaelter.last, aktuell = zuletzt.map { $0.datum > h.addingTimeInterval(-62 * 86400) } ?? false
+            if aktuell, let zuletzt, let g = k.gehalt {
+                fest.append((L10n.t("Gehalt", "Salary"), zuletzt.cent, g.termin, g.tag, true))
+                (self.gehaelter, lohn) = (gehaelter, .geplant)
+            } else {
+                (self.gehaelter, lohn) = ([], aktuell ? .keins : zuletzt.map { .ausgeblieben(seit: $0.datum) } ?? .keins)
+            }
+            self.fest = fest
+            let zurueck = Set(paare.map { k.gebucht[$0.eingang].schluessel })
+            sonstige = Eingaenge.sonstige(e, reihen, heute: h, kalender).filter { !zurueck.contains(andere[$0].schluessel) }.map { .init(datum: e[$0].datum, cent: e[$0].cent) }
+        }
     }
 
     /// Ohne Käufe, deren Geld zurückkam.
     static func ausgaben(_ gebucht: [Buchung]) -> [Buchung] {
-        let erstattet = Set(Erstattungen.finde(gebucht.map(\.regel), .current).paare.map(\.zahlung))
-        return gebucht.indices.filter { gebucht[$0].regel.cent < 0 && !erstattet.contains($0) }.map { gebucht[$0] }
+        ausgaben(gebucht, erstattet: Set(Erstattungen.finde(gebucht.map(\.regel), .current).paare.map(\.zahlung)))
+    }
+
+    private static func ausgaben(_ gebucht: [Buchung], erstattet: Set<Int>) -> [Buchung] {
+        gebucht.indices.filter { gebucht[$0].regel.cent < 0 && !erstattet.contains($0) }.map { gebucht[$0] }
     }
 
     /// So viele Tage Umsätze fehlen noch für ein Urteil.
@@ -209,7 +257,7 @@ enum Reichweite {
 
     private static func stimmt(_ k: Konto, von: Date, bis: Date) -> Bool? {
         let kalender = Calendar.current, damals = damals(k, am: von)
-        guard let v = vorschau(damals, tage: kalender.tage(von: von, bis: bis)) else { return nil }
+        guard let v = vorschau(damals, Grundlage(damals), tage: kalender.tage(von: von, bis: bis)) else { return nil }
         return (v.spanne.von...v.spanne.bis).contains(abgang(k, von: von, bis: bis))
     }
 

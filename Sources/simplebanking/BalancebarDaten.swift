@@ -20,8 +20,8 @@ enum EinAusDaten {
     ///
     /// Heraus fallen Sparraten (Entscheidung vom 21.11.2026): an eine Spar- oder
     /// Anlagemarke außerhalb der App (`istGeparkt`) und Buchungen wiederkehrender Posten
-    /// unter „Sparen" (`sparKennungen`). Der Ausgleich der eigenen Kreditkarte bleibt
-    /// Ausgabe, wie im Health Score.
+    /// unter „Sparen" oder mit der Marke „Sparrate" (`sparKennungen`). Der Ausgleich der
+    /// eigenen Kreditkarte bleibt Ausgabe: Das Geld ist dort schon ausgegeben.
     ///
     /// Überträge zwischen eigenen Konten nur bei „Alle Konten" (`ohneUmbuchungen`), sonst
     /// zählten sie doppelt. Beim einzelnen Konto zählen sie: Ein Ausgabenkonto lebt von
@@ -30,7 +30,12 @@ enum EinAusDaten {
     static func zaehlt(_ tx: TransactionsResponse.Transaction, sparKennungen: Set<String>, ohneUmbuchungen: Bool) -> Bool {
         if ohneUmbuchungen, TransactionCategorizer.istInterneUmbuchung(tx) { return false }
         return tx.parsedAmount >= 0
-            || !(TransactionCategorizer.istGeparkt(tx) || sparKennungen.contains(MMIViewModel.savingsKey(for: tx)))
+            || !(TransactionCategorizer.istGeparkt(tx) || sparKennungen.contains(kennung(tx)) || sparKennungen.contains(tx.stableIdentifier))
+    }
+
+    /// Konto und Inhalt: Dieselbe Buchung auf einem anderen Konto ist eine andere.
+    static func kennung(_ tx: TransactionsResponse.Transaction) -> String {
+        "\(tx.slotId ?? TransactionsDatabase.activeSlotId)|\(TransactionRecord.fingerprint(for: tx))"
     }
 
     /// Monatspaare der letzten `anzahl` Kalendermonate, der laufende eingeschlossen.
@@ -73,11 +78,12 @@ enum EinAusDaten {
     }
 
     /// Kennungen der Buchungen, die zu einem Posten unter „Sparen" gehören. Dieselbe
-    /// Regel wie „Abos & Verträge" (Zuordnung des Nutzers, sonst Vorschlag).
+    /// Regel wie „Abos & Verträge" (Zuordnung des Nutzers, sonst Vorschlag). Dazu die, die
+    /// der Nutzer einzeln als Sparrate markiert hat.
     static func sparKennungen(liste: [SubscriptionCandidate], zuordnung: RecurringAssignments) -> Set<String> {
-        var set = Set<String>()
+        var set = SavingsBookmarks.alle
         for c in liste where Verpflichtungen.reiter(c, zuordnung: zuordnung) == .sparen {
-            for tx in c.matchedTransactions { set.insert(MMIViewModel.savingsKey(for: tx)) }
+            for tx in c.matchedTransactions { set.insert(kennung(tx)) }
         }
         return set
     }

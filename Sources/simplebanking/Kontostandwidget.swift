@@ -110,15 +110,7 @@ enum Kontostandwidget {
             saldo: { id in (defaults.object(forKey: "simplebanking.cachedBalance.\(id)") as? Double)
                 .map { Glatt.anzeigeSaldo($0, slotId: id) } },
             abgerufen: { Saldoalter.zeitpunkt(slotId: $0, defaults: defaults) },
-            stufe: { slotId, saldo in
-                // Dieselben Schwellen je Konto wie Menüleiste und Flyout.
-                let cfg = BankSlotSettingsStore.load(slotId: slotId)
-                return BalanceSignal.classify(balance: saldo, thresholds: BalanceSignal.normalizedThresholds(
-                    deepOverdraft: cfg.balanceSignalDeepOverdraftThreshold,
-                    low: cfg.balanceSignalLowUpperBound,
-                    medium: cfg.balanceSignalMediumUpperBound,
-                    veryGood: cfg.balanceSignalVeryGoodLowerBound))
-            },
+            stufe: { BalanceSignal.stufe($1, slotId: $0) },
             logo: { logos[$0] == nil ? nil : "logo-\($0).png" },
             urteil: { ReichweiteStand.shared.lagen[$0]?.kurz })
         guard zuletzt != .an(neu) else { return }

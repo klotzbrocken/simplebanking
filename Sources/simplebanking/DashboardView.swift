@@ -3,7 +3,8 @@ import SwiftUI
 /// Tabs of the unified Dashboard. „Fixkosten" ist bewusst kein eigener Tab mehr — Fixkosten sind
 /// die Verträge-/Verbindlichkeiten-Tabs innerhalb „Abos & Verträge".
 enum DashboardTab: String, CaseIterable, Identifiable {
-    case overview       // Financial Health / MMI
+    case overview       // Finanzstatus
+    case prognose       // Kontostand der nächsten 30 Tage
     case subscriptions  // Abos & Verträge (inkl. Fixkosten + Kalender + Stats)
     case calendar       // Ausgaben-Heatmap
     case moneyAge       // Geld-Alter
@@ -14,7 +15,8 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .overview:      return "Übersicht"
+        case .overview:      return L10n.t("Finanzstatus", "Financial health")
+        case .prognose:      return L10n.t("Prognose", "Forecast")
         case .subscriptions: return "Abos & Verträge"
         case .calendar:      return "Kalender"
         case .moneyAge:      return "Geld-Alter"
@@ -26,6 +28,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .overview:      return "heart.text.square"
+        case .prognose:      return "chart.xyaxis.line"
         case .subscriptions: return "repeat"
         case .calendar:      return "calendar"
         case .moneyAge:      return "hourglass"
@@ -36,26 +39,23 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 }
 
 /// State shared between the `DashboardPanel` host and the SwiftUI `DashboardView`. The host updates
-/// the snapshot (transactions/balance) + the active tab when opening; the view reacts.
+/// the snapshot (transactions) + the active tab when opening; the view reacts.
 @MainActor
 final class DashboardModel: ObservableObject {
     @Published var tab: DashboardTab
     @Published var transactions: [TransactionsResponse.Transaction]
-    /// `nil`, solange kein Kontostand abgerufen wurde. Nicht 0: Ein echter Nullsaldo ist
-    /// bewertbar, ein unbekannter nicht (Audit 04.12.2026).
-    @Published var balance: Double?
     /// Bank-Kontext DIESES Snapshots. Der Header liest den Slot aus dem Model —
-    /// nicht live aus `MultibankingStore` — damit Logo/Name, Saldo und Transaktionen
+    /// nicht live aus `MultibankingStore` — damit Logo/Name und Transaktionen
     /// IMMER zum selben Konto gehören (sonst zeigt das offene Dashboard nach einem
     /// Slot-Wechsel Bank B im Kopf, rechnet aber weiter mit Bank A).
     @Published var slot: BankSlot?
     /// Aggregiert dieser Snapshot mehrere Konten (Unified-Modus)? Dann zeigt der
     /// Header „Alle Konten" statt einer einzelnen Bank — sonst würde z.B. „Sparkasse"
-    /// im Kopf stehen, während MMI/Geld-Alter alle Konten auswerten.
+    /// im Kopf stehen, während das Geld-Alter alle Konten auswertet.
     @Published var isUnified: Bool
     /// Monoton steigender Token, bei jedem `apply` (= Öffnen / Slot-Wechsel / Refresh)
     /// inkrementiert. Subviews mit interner Berechnung hängen ihr `.task(id:)` daran,
-    /// damit MMI/Abos/Kalender bei Kontowechsel UND Refresh frisch rechnen.
+    /// damit Abos und Kalender bei Kontowechsel UND Refresh frisch rechnen.
     @Published var snapshotID: Int = 0
 
     /// Die Buchungen, aus denen gerechnet wird: **ohne** Überträge zwischen eigenen
@@ -74,12 +74,10 @@ final class DashboardModel: ObservableObject {
 
     init(tab: DashboardTab = .overview,
          transactions: [TransactionsResponse.Transaction] = [],
-         balance: Double? = nil,
          slot: BankSlot? = nil,
          isUnified: Bool = false) {
         self.tab = tab
         self.transactions = transactions
-        self.balance = balance
         self.slot = slot
         self.isUnified = isUnified
         teileUmbuchungenAb()
@@ -87,10 +85,8 @@ final class DashboardModel: ObservableObject {
 
     /// Setzt Bank-Kontext + Daten ATOMAR (ein Objekt-Update). Nutzung beim Öffnen
     /// und bei jedem Slot-Wechsel/Refresh, solange das Panel offen ist.
-    func apply(transactions: [TransactionsResponse.Transaction], balance: Double?,
-               slot: BankSlot?, isUnified: Bool) {
+    func apply(transactions: [TransactionsResponse.Transaction], slot: BankSlot?, isUnified: Bool) {
         self.transactions = transactions
-        self.balance = balance
         self.slot = slot
         self.isUnified = isUnified
         teileUmbuchungenAb()
@@ -137,14 +133,12 @@ struct DashboardView: View {
     /// Sagt, was die Auswertung weggelassen hat.
     ///
     /// Ohne diese Zeile sieht eine deutlich kleinere Ausgabensumme wie ein Fehler aus.
-    /// Sie steht nur da, wenn es wirklich etwas zu erklären gibt, und nicht bei den
-    /// Regeln — die rechnen nichts.
+    /// Sie steht nur da, wenn es wirklich etwas zu erklären gibt, und nur beim Geld-Alter:
+    /// Bei den Abos stehen die Überträge drin, Kalender und Finanzstatus sagen es selbst,
+    /// die übrigen Reiter rechnen nichts.
     @ViewBuilder
     private var umbuchungshinweis: some View {
-        // Nicht bei den Abos: Dort stehen die Überträge seit 2.3.1 drin, der Satz
-        // wäre schlicht falsch.
-        // Der Kalender sagt es selbst, für den gezeigten Monat.
-        if model.umbuchungenImSnapshot > 0, model.tab != .rules, model.tab != .subscriptions, model.tab != .calendar {
+        if model.umbuchungenImSnapshot > 0, model.tab == .moneyAge {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 10))
@@ -160,13 +154,15 @@ struct DashboardView: View {
         }
     }
 
+    private var konten: [BankSlot] { model.isUnified ? MultibankingStore.shared.slots : model.slot.map { [$0] } ?? [] }
+
     var body: some View {
         VStack(spacing: 0) {
             if reiterleisteSichtbar {
             HStack(spacing: 4) {
                 // Aktive Bank — Logo + Name vor den Tabs. Quelle = Model-Snapshot (atomar
-                // mit Saldo/Transaktionen), NICHT der Live-Store. Im Unified-Modus
-                // „Alle Konten", da Saldo/Transaktionen kontenübergreifend aggregiert sind.
+                // mit den Transaktionen), NICHT der Live-Store. Im Unified-Modus
+                // „Alle Konten", da die Transaktionen kontenübergreifend aggregiert sind.
                 if model.isUnified {
                     HStack(spacing: 6) {
                         Image(systemName: "square.stack.3d.up.fill").font(.system(size: 13))
@@ -192,12 +188,10 @@ struct DashboardView: View {
                 ForEach(DashboardTab.allCases) { tab in
                     let active = model.tab == tab
                     Button { model.tab = tab } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: tab.icon).font(.system(size: 12))
-                            Text(tab.label).font(.system(size: 13, weight: active ? .semibold : .regular))
-                                .lineLimit(1)
-                        }
-                        // Reiter brechen nie um; wird es eng, kürzt sich der Kontoname davor.
+                        // Ohne Symbol, sonst verdrängen die Reiter den Kontonamen davor.
+                        // Sie brechen nie um; wird es eng, kürzt sich der Name.
+                        Text(tab.label).font(.system(size: 13, weight: active ? .semibold : .regular))
+                        .lineLimit(1)
                         .fixedSize()
                         .foregroundColor(active ? .primary : .secondary)
                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -228,9 +222,9 @@ struct DashboardView: View {
                 // Konten. „Regeln" nicht: Dort ordnet man Buchungen zu, und eine
                 // Umbuchung, die man nicht sieht, kann man nicht zuordnen.
                 case .overview:
-                    FinancialHealthScoreView(transactions: model.auswertbareTransaktionen,
-                                             balance: model.balance,
-                                             embedded: true, reloadToken: model.snapshotID)
+                    FinanzstatusView(konten: konten, alleKonten: model.isUnified)
+                case .prognose:
+                    PrognoseView(konten: konten)
                 case .subscriptions:
                     // Überträge auf eigene Konten gehören hierher, anders als in
                     // jede Summe: Ein fester Betrag aufs Haushaltskonto ist eine
@@ -238,7 +232,7 @@ struct DashboardView: View {
                     // über `istUmbuchung` im Reiter „Sparen".
                     SubscriptionsView(transactions: model.transactions, embedded: true,
                                       reloadToken: model.snapshotID,
-                                      konten: model.isUnified ? MultibankingStore.shared.slots : model.slot.map { [$0] } ?? [])
+                                      konten: konten)
                 case .calendar:
                     // `reloadToken` (= snapshotID) deckt Slot-Wechsel UND Same-Slot-Refresh ab;
                     // ersetzt das frühere `.id(slot)`, das nur den Slot-Wechsel erfasste.

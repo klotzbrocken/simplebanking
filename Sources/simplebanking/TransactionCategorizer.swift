@@ -536,9 +536,8 @@ enum TransactionCategorizer {
     /// Übertrag weg, und weder eine Sparrate an BISON noch das Begleichen der Kreditkarte
     /// kam irgendwo vor.
     ///
-    /// Ob es angelegt oder verbraucht ist, entscheidet der Health Score
-    /// (`MMIViewModel.computeComponents`): Auf diesem Weg geht Geld an die eigene
-    /// Kreditkarte ebenso wie an einen Broker.
+    /// Ob es angelegt oder verbraucht ist, entscheidet `istGeparkt`: Auf diesem Weg geht
+    /// Geld an die eigene Kreditkarte ebenso wie an einen Broker.
     ///
     /// Zwischen Konten **in** der App bleibt ein Übertrag neutral, sonst wäre das
     /// Haushaltsgeld auf dem zweiten Girokonto eine Ausgabe. Ohne Gegen-IBAN lässt sich

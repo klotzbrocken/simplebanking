@@ -4163,6 +4163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             } else {
                 let slotIds = isUnified ? allSlots : [activeSlot]
                 for slot in slotIds {
+                    if Task.isCancelled { return }
                     let history = (try? TransactionsDatabase.loadUnifiedTransactions(
                         slots: [slot], days: 90, bankId: "primary")) ?? []
                     guard !history.isEmpty else { continue }
@@ -4898,6 +4899,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     }
 
     private func applyQuickSendWiring(to rootView: inout StatusBalanceFlyoutCardView) {
+        rootView.onPrognose = { [weak self] in
+            self?.balancePopover?.performClose(nil)
+            self?.hideCenteredFlyout()
+            self?.openDashboard(tab: .prognose)
+        }
         rootView.glattAngebot = glattAngebot()
         rootView.glattZahltag = glattZahltag()
         rootView.onGlattGlaetten = { [weak self] in
@@ -8432,12 +8438,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let unified = dashboardIsUnified
         dashboardPanel?.show(tab: tab,
                              transactions: auswertungsBuchungen,
-                             balance: lastBalance,
                              slot: unified ? nil : MultibankingStore.shared.activeSlot,
                              isUnified: unified)
     }
 
-    /// Spiegelt den aktuellen Snapshot (Bank/„Alle Konten" + Saldo + Transaktionen) in ein
+    /// Spiegelt den aktuellen Snapshot (Bank/„Alle Konten" + Transaktionen) in ein
     /// bereits offenes Dashboard — no-op, wenn keins offen ist. Wird beim Slot-Wechsel/Refresh
     /// gerufen, damit das Dashboard nicht Bank B zeigt, aber Bank A auswertet.
     ///
@@ -8448,11 +8453,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         let slot = unified ? nil : MultibankingStore.shared.activeSlot
         let tief = auswertungsBuchungen
         dashboardPanel?.refresh(transactions: tief,
-                                balance: lastBalance,
                                 slot: slot,
                                 isUnified: unified)
         eingebetteteAuswertung.apply(transactions: tief,
-                                     balance: lastBalance,
                                      slot: slot,
                                      isUnified: unified)
     }
@@ -8839,6 +8842,8 @@ private struct StatusBalanceFlyoutCardView: View {
     /// 4b-Umbau ohnehin niemand mehr las.
     @AppStorage("monthRingEnabled") private var monthRingEnabled: Bool = true
     @AppStorage("greenZoneShowDispo") private var greenZoneShowDispo: Bool = true
+    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = false
+    var onPrognose: (() -> Void)? = nil
     // Dot indicators — all slots regardless of mode
     var allSlots: [FlyoutSlotItem]? = nil
     var activeSlotIndex: Int = 0
@@ -9511,7 +9516,7 @@ private struct StatusBalanceFlyoutCardView: View {
             }
             // Die Kontokarte zentriert Saldo und Unterzeile neben dem 72-pt-Ring. Ohne
             // dieselbe Höhe stünde der Saldo hier ein Stück höher und spränge beim Wechsel.
-            .frame(minHeight: ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled) ? 72 : 0)
+            .frame(minHeight: ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled || kontowetter && Kontowetter.moeglich) ? 72 : 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -9729,7 +9734,8 @@ private struct StatusBalanceFlyoutCardView: View {
         // Die Rangfolge — Grafik sticht Theme-Abschaltung sticht Nutzerschalter — steht
         // in `ThemeChrome.kontoringSichtbar`, damit beide Fenster dieselbe Antwort
         // bekommen. PayPal hat auch in der Liste keinen Ring.
-        let ringSichtbar = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled)
+        let wetter = kontowetter && Kontowetter.moeglich
+        let ringSichtbar = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled || wetter)
             && !isPayPalCard
         let ansichten = BalancebarAnsicht.verfuegbar(alleKonten: isUnifiedMode, paypal: isPayPalCard,
                                                      gestaltet: themed)
@@ -9813,7 +9819,9 @@ private struct StatusBalanceFlyoutCardView: View {
                     if isPayPalCard { paypalSubtitle(detail: detailColor) } else { leftToPaySubtitle }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if ringSichtbar {
+                if ringSichtbar, wetter {
+                    Kontowetter(stufe: level) { onPrognose?() }
+                } else if ringSichtbar {
                     GreenZoneRing(fraction: greenZoneFraction,
                                   balance: balanceValue,
                                   dispoLimit: dispoLimit,

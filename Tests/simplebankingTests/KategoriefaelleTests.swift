@@ -40,7 +40,7 @@ final class KategoriefaelleTests: XCTestCase {
     func test_gemeinsameDateienSindGleich() throws {
         let iphone = repo.deletingLastPathComponent().appendingPathComponent("simplebanking-iphone")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: iphone.path), "Das iPhone-Repo liegt hier nicht.")
-        let code = ["Zahlungsart", "Kategorieregeln", "Haendlerschluessel", "Erstattungen", "Faelligkeit", "MerchantNames", "Saldoauswahl", "Vorschau", "Eingaenge", "Hinweisregeln", "Fragerunde"]
+        let code = ["Zahlungsart", "Kategorieregeln", "Haendlerschluessel", "Erstattungen", "Faelligkeit", "MerchantNames", "Saldoauswahl", "Vorschau", "Eingaenge", "Hinweisregeln", "Fragerunde", "Verlauf"]
             .map { ("Sources/simplebanking/\($0).swift", "App/\($0).swift") }
         for (mac, dort) in code + [("Sources/simplebanking/Resources/categories_de.json", "App/kategorien.json"),
                                    ("Tests/Rechenfaelle.json", "Tests/Rechenfaelle.json"), ("Tests/Kategoriefaelle.json", "Tests/Kategoriefaelle.json")] {

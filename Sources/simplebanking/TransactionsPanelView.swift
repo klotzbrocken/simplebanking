@@ -61,6 +61,7 @@ private struct TransactionsPanelView: View {
     @AppStorage("attentionInboxEnabled") private var attentionInboxEnabled: Bool = true
     @AppStorage("simplesendVisible") private var simplesendVisible: Bool = true
     @AppStorage("monthRingEnabled") private var monthRingEnabled: Bool = true
+    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = false
     @AppStorage(BankTintProvider.globalKey) private var bankTintEnabled: Bool = BankTintProvider.globalDefault
     @AppStorage(BankTintProvider.intensityKey) private var bankTintIntensity: Double = BankTintProvider.defaultIntensity
     @AppStorage(BankTintStyle.storageKey) private var bankTintStyleRaw: String = BankTintStyle.sidebar.rawValue
@@ -870,7 +871,8 @@ private struct TransactionsPanelView: View {
         // Aggregat und PayPal bleiben außen vor — nicht als Gestaltungsfrage, sondern
         // weil der Ring dort nichts Wahres zeigen kann: Über mehrere Konten hinweg gibt
         // es keinen gemeinsamen Gehaltstag, und PayPal hat gar keinen.
-        let ringVisible = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled)
+        let wetter = kontowetter && Kontowetter.moeglich
+        let ringVisible = ThemeChrome.kontoringSichtbar(nutzerSchalter: monthRingEnabled || wetter)
             && !vm.isUnifiedMode && !isPayPal
         let ansichten = BalancebarAnsicht.verfuegbar(alleKonten: vm.isUnifiedMode, paypal: isPayPal,
                                                      gestaltet: themed)
@@ -896,9 +898,14 @@ private struct TransactionsPanelView: View {
                     ringFraction: greenZoneFraction,
                     balance: parsedBalance,
                     dispoLimit: activeSlotSettings.dispoLimit,
-                    showRing: ringVisible
+                    showRing: ringVisible,
+                    wetter: ringVisible && wetter ? Kontowetter(stufe: level) { zeigeAuswertung(.prognose) } : nil
                 )
                 .transition(.opacity)
+            } else if ringVisible, wetter {
+                Kontowetter(stufe: level) { zeigeAuswertung(.prognose) }
+                    .padding(.leading, 12)
+                    .transition(.opacity)
             } else if ringVisible {
                 GreenZoneRing(fraction: greenZoneFraction,
                               balance: parsedBalance,
@@ -2042,18 +2049,19 @@ private struct TransactionsPanelView: View {
         }
     }
 
+    /// Mit Seitenleiste geht die Auswertung daneben auf, sonst als Fenster.
+    /// Die Entscheidung fällt genau hier, siehe `Seitenleiste.auswertungsPlatz`.
+    private func zeigeAuswertung(_ reiter: DashboardTab) {
+        switch Seitenleiste.auswertungsPlatz(seitenleisteOffen: seitenleisteOffen, ansicht: .auswertung(reiter)) {
+        case .eingebettet(let reiter): hauptansicht = .auswertung(reiter)
+        case .eigenesFenster(let reiter): onOpenDashboard?(reiter)
+        case .keiner: break
+        }
+    }
+
     @ViewBuilder
     private var leistenGruppeWege: some View {
-        // Mit Seitenleiste geht die Auswertung daneben auf, sonst als Fenster.
-        // Die Entscheidung fällt genau hier, siehe `Seitenleiste.auswertungsPlatz`.
-        leistenKnopf(ThemeChrome.symbol(for: .dashboard), L10n.t("Dashboard", "Dashboard")) {
-            switch Seitenleiste.auswertungsPlatz(seitenleisteOffen: seitenleisteOffen,
-                                                 ansicht: .auswertung(.overview)) {
-            case .eingebettet(let reiter): hauptansicht = .auswertung(reiter)
-            case .eigenesFenster(let reiter): onOpenDashboard?(reiter)
-            case .keiner: break
-            }
-        }
+        leistenKnopf(ThemeChrome.symbol(for: .dashboard), L10n.t("Dashboard", "Dashboard")) { zeigeAuswertung(.overview) }
         if attentionInboxEnabled {
             Button(action: {
                 recomputeAttentionInbox()

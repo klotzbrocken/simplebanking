@@ -232,6 +232,7 @@ struct SettingsView: View {
     @AppStorage("balanceMoodEmojiEnabled") private var balanceMoodEmojiEnabled: Bool = false
     @AppStorage(Kontostandwidget.schalterKey) private var kontostandWidgetAktiv: Bool = false
     @AppStorage("monthRingEnabled") private var monthRingEnabled: Bool = true
+    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = false
     @AppStorage("pendingAsPill") private var pendingAsPill: Bool = true
     @AppStorage(BankTintProvider.globalKey) private var bankTintEnabled: Bool = BankTintProvider.globalDefault
     @AppStorage(BankTintProvider.intensityKey) private var bankTintIntensity: Double = BankTintProvider.defaultIntensity
@@ -248,10 +249,9 @@ struct SettingsView: View {
                 })
     }
     
-    // Greenring + MMI
+    // Kontoring
     @AppStorage("greenZoneIncludeOtherIncome") private var greenZoneIncludeOtherIncome: Bool = false
     @AppStorage("greenZoneShowDispo") private var greenZoneShowDispo: Bool = true
-    @AppStorage("mmiIncludeSavings") private var mmiIncludeSavings: Bool = true
 
     // Finanz-Einstellungen
     @AppStorage("salaryDay") private var salaryDay: Int = 1
@@ -836,7 +836,7 @@ struct SettingsView: View {
     private var bereiche: [(nummer: Int, titel: String, inhalt: String, symbol: String)] {
         [(0, t("Allgemein", "General"), t("Start, Mitteilungen, Kurzbefehle und Updates", "Startup, notifications, shortcuts and updates"), "gearshape"),
          (1, t("Konten", "Accounts"), t("Verbundene Konten, Abruf, Dispo, Puffer und Sicherung", "Connected accounts, refresh, overdraft, buffer and backup"), "building.columns"),
-         (2, t("Finanzen", "Finance"), t("Kontoring, Money Mass Index und Kategorien", "Account Ring, Money Mass Index and categories"), "chart.pie"),
+         (2, t("Finanzen", "Finance"), t("Kontoring, Kontowetter und Kategorien", "Account Ring, account weather and categories"), "chart.pie"),
          (3, t("Verhalten", "Behavior"), t("Hinweise, Menüleiste, Dock, Sprache und Aussehen", "Hints, menu bar, Dock, language and appearance"), "cursorarrow.click.2"),
          (4, t("Sicherheit", "Security"), t("Touch ID, App-Passwort und Zurücksetzen", "Touch ID, app password and reset"), "lock.shield"),
          (7, t("Erweiterungen", "Extensions"), t("KI-Programme, Kommandozeile, simplesend und Raycast", "AI apps, command line, simplesend and Raycast"), "puzzlepiece.extension"),
@@ -2539,6 +2539,7 @@ struct SettingsView: View {
             // Zwei Fälle, in denen das Theme entscheidet und der Schalter nichts mehr
             // zu sagen hat — beide werden benannt, statt den Schalter stumm zu sperren.
             let themeBestimmtDenRing = ThemeChrome.ringImageActive || !ThemeChrome.accountRingEnabled
+            let wetterStattRing = kontowetter && Kontowetter.moeglich
             SettingsToggleRow(
                 title: t("Kontoring anzeigen", "Show Account Ring"),
                 subtitle: ThemeChrome.ringImageActive
@@ -2547,6 +2548,8 @@ struct SettingsView: View {
                     : !ThemeChrome.accountRingEnabled
                     ? t("Das aktive Theme lässt den Ring bewusst weg. Wähle ein anderes Theme, um ihn zurückzubekommen.",
                         "The active theme deliberately omits the ring. Pick another theme to get it back.")
+                    : wetterStattRing
+                    ? t("Auf diesem Platz steht gerade das Kontowetter.", "The account weather is using this spot right now.")
                     : t(
                         "Zeigt einen Ring im Flyout und in der Umsatzliste, der deinen Kontostand ins Verhältnis zu deinem Gehalt setzt und zeigt, ob du bis zum nächsten Gehalt im grünen Bereich bist.",
                         "Shows a ring in the flyout and transaction list that compares your balance to your salary and indicates whether you're in the green until next payday."
@@ -2555,8 +2558,20 @@ struct SettingsView: View {
             )
             // Gesperrt, solange das Theme die Fläche bestimmt: Ein Schalter ohne Wirkung
             // ist schlimmer als keiner — der Nutzer klickt und nichts passiert.
-            .disabled(themeBestimmtDenRing)
-            .opacity(themeBestimmtDenRing ? 0.55 : 1)
+            .disabled(themeBestimmtDenRing || wetterStattRing)
+            .opacity(themeBestimmtDenRing || wetterStattRing ? 0.55 : 1)
+
+            SettingsToggleRow(
+                title: t("Kontowetter statt Kontoring", "Account weather instead of the ring"),
+                subtitle: Kontowetter.moeglich
+                    ? t("Zeigt den Kontostand im Flyout und in der Umsatzliste als Wetter, von Sonne bis Gewitter. Es wechselt an denselben Grenzen wie die Farbe des Kontostands. Ein Klick darauf öffnet die Prognose.",
+                        "Shows the balance in the flyout and transaction list as weather, from sun to thunderstorm. It changes at the same thresholds as the balance color. Click it to open the forecast.")
+                    : t("Das aktive Theme bestimmt selbst, was auf diesem Platz steht. Wähle ein anderes Theme, um das Kontowetter zu sehen.",
+                        "The active theme decides what appears in this spot. Pick another theme to see the account weather."),
+                isOn: $kontowetter
+            )
+            .disabled(!Kontowetter.moeglich)
+            .opacity(Kontowetter.moeglich ? 1 : 0.55)
 
             SettingsToggleRow(
                 title: t("Weitere Einnahmen berücksichtigen", "Include other income"),
@@ -2594,68 +2609,8 @@ struct SettingsView: View {
 
             Divider()
 
-            // ── Money Mass Index (MMI) ────────────────────────────
-            SettingsSectionHeader(title: "Money Mass Index (MMI)", icon: "chart.pie")
-
-            SettingsToggleRow(
-                title: t("Sparbewegungen einbeziehen", "Include savings"),
-                subtitle: t(
-                    "Zählt erkannte Spar- und Vorsorgebewegungen positiv in die Sparrate ein, zum Beispiel ETF, Depot oder Sparplan.",
-                    "Counts detected savings and investment outflows positively in the savings rate, e.g. ETF, depot, or savings plans."
-                ),
-                isOn: $mmiIncludeSavings
-            )
-
-            // Info-Box: MMI
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle")
-                        .foregroundColor(.sbBlueStrong)
-                    Einstellungstitel(t("Wie wird der MMI berechnet?", "How is the MMI calculated?"))
-                }
-                Text(t(
-                    "Der MMI ist ein normierter Wert zwischen 0 und 1. Er verbindet zwei Fragen: Sparst du im betrachteten Zeitraum Geld, und wie groß ist dein aktueller Puffer gemessen an deinen Ausgaben?",
-                    "The MMI is a normalized value between 0 and 1. It combines two questions: Are you saving money in the selected period, and how large is your buffer relative to your expenses?"
-                ))
-                .font(ThemeFonts.body(size: 12))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("SR")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.cyan)
-                            .frame(width: 28, alignment: .leading)
-                        Text(t(
-                            "Sparrate: (Einkommen − Ausgaben + Sparbewegungen) / Einkommen. Aktives Sparen kann positiv mitgezählt werden.",
-                            "Savings rate: (income − expenses + savings) / income. Active savings can count positively."
-                        ))
-                        .font(ThemeFonts.body(size: 11))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("BF")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundColor(MMIColors.liquid)
-                            .frame(width: 28, alignment: .leading)
-                        Text(t(
-                            "Puffer-Faktor: Kontostand im Verhältnis zu den durchschnittlichen Monatsausgaben. Ein voller Monats-Puffer entspricht 1,0.",
-                            "Buffer factor: balance relative to average monthly expenses. One full month of expenses as buffer = 1.0."
-                        ))
-                        .font(ThemeFonts.body(size: 11))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.settingsCard))
-            }
-
             // Kategorien zuletzt: Es ist die längste Karte des Reiters, und oben
-            // schob sie Kontoring und MMI aus dem Blickfeld — gemeldet am 11.11.2026.
+            // schob sie den Kontoring aus dem Blickfeld — gemeldet am 11.11.2026.
             kategorienCard
                 .id("kategorienKarte")
         }

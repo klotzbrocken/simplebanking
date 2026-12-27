@@ -412,6 +412,8 @@ struct PaycheckRightZoneView: View {
     var balance: Double? = nil
     var dispoLimit: Int = 0
     var showRing: Bool = true
+    /// Statt des Rings.
+    var wetter: Kontowetter? = nil
 
     @State private var dotsGridWidth: CGFloat = 0
 
@@ -452,7 +454,9 @@ struct PaycheckRightZoneView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onPreferenceChange(DotsGridWidthKey.self) { dotsGridWidth = $0 }
 
-            if showRing {
+            if let wetter {
+                wetter
+            } else if showRing {
                 GreenZoneRing(fraction: ringFraction, balance: balance, dispoLimit: dispoLimit)
             } else {
                 Color.clear.frame(width: 72, height: 72)

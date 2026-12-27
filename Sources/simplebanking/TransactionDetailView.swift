@@ -6,6 +6,10 @@ import SwiftUI
 enum SavingsBookmarks {
     private static let key = "savingsBookmarkedTransactions"
 
+    /// Für die Monatssummen (`EinAusDaten.sparKennungen`). Marken von vor 2.0.8 zählen dort nicht: Ihr Schlüssel kann viele
+    /// Buchungen treffen.
+    static var alle: Set<String> { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
+
     static func isBookmarked(_ transactionId: String) -> Bool {
         let bookmarks = UserDefaults.standard.stringArray(forKey: key) ?? []
         return bookmarks.contains(transactionId)
@@ -1148,10 +1152,11 @@ struct TransactionDetailView: View {
                                 erinnerungLesen()
                             }
                         }
-                        merkknopf(isSavingsBookmarked ? "Als Sparrate markiert" : "Als Sparrate markieren", "Zählt im MMI als Sparen, nicht als Ausgabe",
+                        merkknopf(isSavingsBookmarked ? "Als Sparrate markiert" : "Als Sparrate markieren", "Zählt als Gespartes, nicht als Ausgabe",
                                   symbol: "bookmark", an: isSavingsBookmarked) {
                             SavingsBookmarks.toggle(transaction)
                             isSavingsBookmarked.toggle()
+                            NotificationCenter.default.post(name: Eigenkategorien.aenderungsmeldung, object: nil)
                         }
                     }
                 }

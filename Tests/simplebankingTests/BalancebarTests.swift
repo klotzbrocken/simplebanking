@@ -192,7 +192,7 @@ final class BalancebarTests: XCTestCase {
     func test_sparPostenKeineAusgabe() {
         let rate = buchung("2026-11-01", "-30,00", an: "Musterversicherung", iban: "DE12345678901234567890")
         let m = EinAusDaten.monate(buchungen: [rate],
-                                   sparKennungen: [MMIViewModel.savingsKey(for: rate)], ohneUmbuchungen: false,
+                                   sparKennungen: [EinAusDaten.kennung(rate)], ohneUmbuchungen: false,
                                    anzahl: 1, jetzt: tag("2026-11-21"))
         XCTAssertEqual(m.first?.ausgaben, 0)
     }

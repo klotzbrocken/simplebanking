@@ -31,7 +31,8 @@ Powered by [YAXI Open Banking](https://yaxi.tech) · PSD2 · Pure Swift · No No
 | Feature | Details |
 |---|---|
 | **Live Balance** | Booked balance directly in the menu bar (e.g. `1.234 €`) |
-| **Transaction Panel** | Recent transactions with categories, merchant logos & financial health score |
+| **Transaction Panel** | Recent transactions with categories & merchant logos |
+| **Insights** | Financial health in four checks, 30-day balance forecast, subscriptions & contracts |
 | **Calendar Heatmap** | Monthly spending/income heatmap, drill-down to daily transactions |
 | **Auto-Refresh** | Configurable interval (default: every 4 h); manual refresh via menu |
 | **Any German Bank** | Works with all banks reachable via YAXI Open Banking (PSD2) |

@@ -114,6 +114,21 @@ final class ReichweiteTests: XCTestCase {
         XCTAssertEqual([v.engster, v.grenze], [9, 7000 + 23400 - 2000], "am 19. ist die Miete noch nicht da")
     }
 
+    /// Kurve und Urteil sind eine Rechnung: derselbe Tiefpunkt, am selben Tag.
+    func test_kurveUndUrteilNennenDenselbenTiefpunkt() throws {
+        for (saldo, ohneGehalt) in [(520.0, false), (300, false), (900, true)] {
+            var k = konto(saldo, ohneGehalt: ohneGehalt)
+            k.pufferCent = 5000
+            let l = Reichweite.lage(k), v = try XCTUnwrap(l.monat ?? l.vorschau), e = try XCTUnwrap(l.prognose)
+            XCTAssertEqual([e.tage.count, e.tief.stand, e.tief.tag], [30, v.tief(puffer: 5000).stand, v.engster], "\(saldo)")
+            XCTAssertEqual(e.start, Int(saldo * 100))
+        }
+        // Ohne Urteil, weil Umsätze fehlen, gibt es die Kurve trotzdem.
+        let jung = Reichweite.lage(konto(520, historie(40)))
+        XCTAssertNil(jung.vorschau)
+        XCTAssertNotNil(jung.prognose)
+    }
+
     func test_beendeterVertragZaehltImAlltag() throws {
         let b = historie().filter { $0.creditor?.name != "Stadtwerke Muster" || $0.bookingDate! < "2026-09-01" }
         let v = try XCTUnwrap(Reichweite.vorschau(konto(520, b)))

@@ -327,9 +327,9 @@ struct MonthlyReportBuilder {
 
     /// Was jeder Vertrag in diesem Monat wirklich gekostet hat.
     private func buildRecurring(_ posten: [SubscriptionCandidate], current: [TransactionsResponse.Transaction]) -> [RecurringRow] {
-        let monat = Set(current.map { MMIViewModel.savingsKey(for: $0) })
+        let monat = Set(current.map { EinAusDaten.kennung($0) })
         return posten.compactMap { k in
-            let summe = k.matchedTransactions.filter { amount($0) < 0 && monat.contains(MMIViewModel.savingsKey(for: $0)) }
+            let summe = k.matchedTransactions.filter { amount($0) < 0 && monat.contains(EinAusDaten.kennung($0)) }
                 .reduce(Decimal(0)) { $0 - amount($1) }
             return summe > 0 ? RecurringRow(merchant: k.displayName, amount: summe, category: k.category.rawValue) : nil
         }

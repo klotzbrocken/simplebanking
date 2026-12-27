@@ -80,7 +80,7 @@ final class DashboardUmbuchungTests: XCTestCase {
         model.apply(transactions: [
             buchung("-42,00", empfaenger: "Rewe", empfaengerIban: "DE02120300000000202051"),
             buchung("-800,00", empfaenger: "Karl Mustermann", empfaengerIban: zweiteIban),
-        ], balance: 100, slot: nil, isUnified: false)
+        ], slot: nil, isUnified: false)
 
         XCTAssertEqual(model.auswertbareTransaktionen.count, 1)
         XCTAssertEqual(model.umbuchungenImSnapshot, 1)
@@ -115,7 +115,7 @@ final class DashboardUmbuchungTests: XCTestCase {
     // MARK: - Geparkt (Entscheidung vom 20.11.2026)
 
     /// Ein Übertrag auf ein eigenes Konto **außerhalb** der App (Broker) bleibt in der
-    /// Auswertung und zählt im Health Score als geparkt. Zwischen App-Konten bleibt er
+    /// Auswertung und zählt als geparkt. Zwischen App-Konten bleibt er
     /// neutral, eingehende Überträge ebenfalls.
     func test_uebertragNachAussenBleibtUndIstGeparkt() {
         let broker = "DE74110101018912345678"   // kein Konto in der App
@@ -132,36 +132,11 @@ final class DashboardUmbuchungTests: XCTestCase {
         XCTAssertFalse(TransactionCategorizer.istAbgangNachAussen(herein))
     }
 
-    private func heute(_ betrag: String, an iban: String, zweck: String) -> TransactionsResponse.Transaction {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        let tag = f.string(from: Date())
-        return TransactionsResponse.Transaction(
-            bookingDate: tag, valueDate: tag, status: "booked", endToEndId: nil,
-            amount: TransactionsResponse.Amount(currency: "EUR", amount: betrag),
-            creditor: TransactionsResponse.Party(name: "Karl Mustermann", fullName: "Karl Mustermann", iban: iban, bic: nil),
-            debtor: nil, remittanceInformation: [zweck], additionalInformation: nil, purposeCode: nil)
-    }
-
-    /// An einen Broker: angelegt, nicht ausgegeben, auch einmalig und ohne Abo.
-    func test_anDenBrokerIstGeparkt() {
-        let c = MMIViewModel.computeComponents(
-            transactions: [heute("-400,00", an: "DE74110101018912345678", zweck: "BISON App")],
-            balance: 1000, period: .month)
-        XCTAssertEqual(c.savings, 400, accuracy: 0.01)
-        XCTAssertEqual(c.expenses, 0, accuracy: 0.01)
-    }
-
-    /// An die eigene Kreditkarte: Das ist Konsum, der dort schon stattgefunden hat.
-    /// Als Empfänger steht dabei der eigene Name. Vorher fiel die Zahlung als Übertrag
-    /// ganz aus der Auswertung.
-    func test_eigeneKreditkarteIstAusgabe() {
-        let karte = heute("-600,00", an: "NO4893579123456", zweck: "DATUM 05.01.2026")
-        let model = DashboardModel(transactions: [karte])
-        XCTAssertEqual(model.auswertbareTransaktionen.count, 1, "bleibt in der Auswertung")
-        let c = MMIViewModel.computeComponents(transactions: [karte], balance: 1000, period: .month)
-        XCTAssertEqual(c.expenses, 600, accuracy: 0.01)
-        XCTAssertEqual(c.savings, 0, accuracy: 0.01)
+    /// An die eigene Kreditkarte: Das ist Konsum, der dort schon stattgefunden hat. Als Empfänger steht dabei der eigene
+    /// Name. Vorher fiel die Zahlung als Übertrag ganz aus der Auswertung. Wie sie zählt, prüft
+    /// `BalancebarTests.test_sparrateKeineAusgabeKreditkarteSchon`.
+    func test_eigeneKreditkarteBleibtInDerAuswertung() {
+        let karte = buchung("-600,00", empfaenger: "Karl Mustermann", empfaengerIban: "NO4893579123456")
+        XCTAssertEqual(DashboardModel(transactions: [karte]).auswertbareTransaktionen.count, 1)
     }
 }

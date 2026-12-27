@@ -4,7 +4,9 @@ import SwiftUI
 @MainActor
 final class ReichweiteStand: ObservableObject {
     static let shared = ReichweiteStand()
-    @Published var lagen: [String: Reichweite.Lage] = [:]
+    @Published var lagen: [String: Reichweite.Lage] = [:] { didSet { gerechnet = true } }
+    /// Davor fehlen keine Umsätze, die App rechnet nach dem Start nur noch.
+    private(set) var gerechnet = false
     /// Solange das Blatt offen ist, schließt sich das Flyout nicht von selbst.
     var blattOffen = false
 
@@ -17,9 +19,6 @@ final class ReichweiteStand: ObservableObject {
 }
 
 // MARK: - Worte, dieselben wie auf dem iPhone (`App/Reichweite.swift`)
-
-/// Ganze Euro, das Zeichen rutscht nie allein in die nächste Zeile.
-@MainActor private func euro(_ cent: Int) -> String { Glatt.text(Double(cent) / 100).replacingOccurrences(of: " ", with: "\u{A0}") }
 
 extension Vorschau.Urteil {
     var wort: String {
@@ -75,18 +74,18 @@ extension Vorschau {
         var s: [String] = []
         if termin == nil {
             let t = tief(puffer: pufferCent)
-            s.append(engster == 0 ? L10n.t("Am tiefsten steht das Konto voraussichtlich heute mit \(euro(t.stand)).", "The balance is probably lowest today, at \(euro(t.stand)).")
-                     : L10n.t("Am tiefsten steht das Konto voraussichtlich am \(am) mit \(euro(t.stand)).", "The balance is probably lowest on \(am), at \(euro(t.stand))."))
-            s.append(L10n.t("Üblich sind \(euro(t.von)) bis \(euro(t.bis)).", "Usually that is between \(euro(t.von)) and \(euro(t.bis))."))
-            if pufferCent > 0 { s.append(L10n.t("Dein Puffer von \(euro(pufferCent)) soll dabei liegen bleiben.", "Your buffer of \(euro(pufferCent)) should stay untouched.")) }
+            s.append(engster == 0 ? L10n.t("Am tiefsten steht das Konto voraussichtlich heute mit \(Glatt.euro(t.stand)).", "The balance is probably lowest today, at \(Glatt.euro(t.stand)).")
+                     : L10n.t("Am tiefsten steht das Konto voraussichtlich am \(am) mit \(Glatt.euro(t.stand)).", "The balance is probably lowest on \(am), at \(Glatt.euro(t.stand))."))
+            s.append(ueblicherTiefpunkt(puffer: pufferCent))
+            if pufferCent > 0 { s.append(L10n.t("Dein Puffer von \(Glatt.euro(pufferCent)) soll dabei liegen bleiben.", "Your buffer of \(Glatt.euro(pufferCent)) should stay untouched.")) }
         } else {
             let (von, bis) = alltag
-            s.append(frei <= 0 ? L10n.t("Frei ist bis dahin nichts.", "Nothing is free until then.") : L10n.t("Frei sind \(euro(frei)).", "\(euro(frei)) is free."))
+            s.append(frei <= 0 ? L10n.t("Frei ist bis dahin nichts.", "Nothing is free until then.") : L10n.t("Frei sind \(Glatt.euro(frei)).", "\(Glatt.euro(frei)) is free."))
             s.append(bis == 0 ? L10n.t("Im Alltag geht bis dahin üblich nichts weg.", "Until then, there is usually no everyday spending.")
-                     : L10n.t("Im Alltag gehen bis dahin üblich \(euro(von)) bis \(euro(bis)) weg, im Mittel \(euro(mittel)).",
-                              "Until then, everyday spending is usually \(euro(von)) to \(euro(bis)), typically \(euro(mittel))."))
+                     : L10n.t("Im Alltag gehen bis dahin üblich \(Glatt.euro(von)) bis \(Glatt.euro(bis)) weg, im Mittel \(Glatt.euro(mittel)).",
+                              "Until then, everyday spending is usually \(Glatt.euro(von)) to \(Glatt.euro(bis)), typically \(Glatt.euro(mittel))."))
             if kommt >= 100 {
-                s.append(L10n.t("Geschätzt kommen noch \(euro(kommt)) herein.", "An estimated \(euro(kommt)) should still come in."))
+                s.append(L10n.t("Geschätzt kommen noch \(Glatt.euro(kommt)) herein.", "An estimated \(Glatt.euro(kommt)) should still come in."))
                 // Kommt zwischendurch Geld, zählt der Tag davor. Das Datum bringt seinen Punkt mit.
                 if engster < tage - 1 { s.append(L10n.t("Am engsten wird es am \(am)", "The tightest day is \(am).")) }
             }
@@ -95,6 +94,12 @@ extension Vorschau {
             s.append(L10n.t("Was genau im Kontostand steckt, ist unsicher. Darum nur knapp.", "It's unclear what exactly the balance includes, so this is only tight."))
         }
         return s.joined(separator: " ")
+    }
+
+    /// Zwischen diesen Ständen liegt der Tiefpunkt, wenn es teurer oder günstiger wird als im Mittel.
+    func ueblicherTiefpunkt(puffer: Int) -> String {
+        let t = tief(puffer: puffer)
+        return L10n.t("Üblich sind \(Glatt.euro(t.von)) bis \(Glatt.euro(t.bis)).", "Usually that is between \(Glatt.euro(t.von)) and \(Glatt.euro(t.bis)).")
     }
 
     /// Nur über Vergangenes, darum im Konjunktiv.
@@ -107,7 +112,7 @@ extension Vorschau {
     }
 
     var ausgelassen: String? {
-        let summe = euro(grosse.reduce(0) { $0 + $1.cent })
+        let summe = Glatt.euro(grosse.reduce(0) { $0 + $1.cent })
         return grosse.isEmpty ? nil : grosse.count == 1
             ? L10n.t("Nicht eingerechnet: 1 große Zahlung im letzten halben Jahr, \(summe).", "Not included: 1 large payment in the last six months, \(summe).")
             : L10n.t("Nicht eingerechnet: \(grosse.count) große Zahlungen im letzten halben Jahr, zusammen \(summe).",
@@ -177,6 +182,25 @@ struct Urteilsmarke: View {
 
 // MARK: - Blatt
 
+/// Das Urteil und woraus es folgt. Auch oben im Reiter „Prognose“.
+struct Urteilsblock: View {
+    let vorschau: Vorschau
+    let termin: Date?
+    let lage: Reichweite.Lage
+    var dazu: [String?] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label { Text(vorschau.titel(bis: termin)).foregroundColor(.sbTextPrimary) } icon: { Image(systemName: vorschau.urteil.zeichen).foregroundColor(vorschau.urteil.farbe) }
+                .font(.system(size: 14, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(vorschau.satz(bis: termin, pufferCent: lage.pufferCent, heute: lage.heute))
+            ForEach(([vorschau.frueher, vorschau.ausgelassen] + dazu).compactMap(\.self), id: \.self) { Text($0).foregroundColor(.sbTextSecondary) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct ReichweiteBlatt: View {
     let lage: Reichweite.Lage
     let slotId: String
@@ -188,7 +212,7 @@ struct ReichweiteBlatt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let v = lage.vorschau {
-                block(v, lage.termin, dazu: [hilfe(v), quote.map {
+                Urteilsblock(vorschau: v, termin: lage.termin, lage: lage, dazu: [hilfe(v), quote.map {
                     L10n.t("Bei den letzten \($0.von) Gehältern lag die Spanne \($0.richtig)-mal richtig.", "For the last \($0.von) salaries, the range was right \($0.richtig) times.")
                 }, lage.monat == nil ? tiefststand : nil])
                 Divider()
@@ -198,7 +222,7 @@ struct ReichweiteBlatt: View {
             }
             if let m = lage.monat {
                 Divider()
-                block(m, nil, dazu: [tiefststand])
+                Urteilsblock(vorschau: m, termin: nil, lage: lage, dazu: [tiefststand])
             }
             if !lage.jahr.isEmpty {
                 Divider()
@@ -217,28 +241,17 @@ struct ReichweiteBlatt: View {
         }
     }
 
-    private func block(_ v: Vorschau, _ termin: Date?, dazu: [String?]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label { Text(v.titel(bis: termin)).foregroundColor(.sbTextPrimary) } icon: { Image(systemName: v.urteil.zeichen).foregroundColor(v.urteil.farbe) }
-                .font(.system(size: 14, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-            Text(v.satz(bis: termin, pufferCent: lage.pufferCent, heute: lage.heute))
-            ForEach(([v.frueher, v.ausgelassen] + dazu).compactMap(\.self), id: \.self) { Text($0).foregroundColor(.sbTextSecondary) }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var tiefststand: String? {
         lage.tief.map { cent in
-            let tief = euro(cent / 1000 * 1000)
+            let tief = Glatt.euro(cent / 1000 * 1000)
             return L10n.t("Im Monat geht das Konto sonst bis auf etwa \(tief) herunter.", "In a month, the account usually drops to about \(tief).")
         }
     }
 
     private func hilfe(_ v: Vorschau) -> String? {
         guard v.luecke > 0, let konto = ReichweiteStand.shared.hilft(v.luecke, slotId: slotId) else { return nil }
-        return L10n.t("Mit \(euro(v.luecke)) mehr hieße es „Reicht“. So viel ist auf „\(konto.nickname ?? konto.displayName)“ übrig.",
-                      "With \(euro(v.luecke)) more, it would say “Enough”. “\(konto.nickname ?? konto.displayName)” has that much to spare.")
+        return L10n.t("Mit \(Glatt.euro(v.luecke)) mehr hieße es „Reicht“. So viel ist auf „\(konto.nickname ?? konto.displayName)“ übrig.",
+                      "With \(Glatt.euro(v.luecke)) more, it would say “Enough”. “\(konto.nickname ?? konto.displayName)” has that much to spare.")
     }
 
     private func kauf(_ v: Vorschau) -> some View {
@@ -276,14 +289,14 @@ struct ReichweiteBlatt: View {
                     Text(p.name).lineLimit(1)
                     Spacer()
                     Text(BalanceSubMetricsLabel.kurzdatum(p.termin)).foregroundColor(.sbTextSecondary)
-                    Text(euro(p.cent)).frame(minWidth: 60, alignment: .trailing)
+                    Text(Glatt.euro(p.cent)).frame(minWidth: 60, alignment: .trailing)
                 }
                 .monospacedDigit()
                 .accessibilityElement(children: .combine)
             }
             if lage.jahr.count > 8 { Text(L10n.t("und \(lage.jahr.count - 8) weitere", "and \(lage.jahr.count - 8) more")).foregroundColor(.sbTextSecondary) }
-            let rate = euro((summe + 1199) / 1200 * 100)
-            Text(L10n.t("Zusammen \(euro(summe)). Dafür wären \(rate) im Monat zurückzulegen.", "\(euro(summe)) in total. You would need to set aside \(rate) a month for it."))
+            let rate = Glatt.euro((summe + 1199) / 1200 * 100)
+            Text(L10n.t("Zusammen \(Glatt.euro(summe)). Dafür wären \(rate) im Monat zurückzulegen.", "\(Glatt.euro(summe)) in total. You would need to set aside \(rate) a month for it."))
                 .foregroundColor(.sbTextSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }

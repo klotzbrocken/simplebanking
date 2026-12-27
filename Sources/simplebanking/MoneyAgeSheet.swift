@@ -32,7 +32,7 @@ struct MoneyAgeSheet: View {
                         Button { windowSize = n } label: { menuCheckItem(L10n.t("letzte \(n)", "last \(n)"), selected: windowSize == n) }
                     }
                 } label: { MenuTriggerLabel(text: windowLabel) }
-                .menuStyle(.borderlessButton).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
             Divider()
             // Volle Höhe vertikal verteilt, kein Scrollen: Intro · Hero · Stat-Karten · Deckung · Erklärung.

@@ -200,10 +200,14 @@ enum LeftToPayCalculator {
         -AvailableBalance.pendingDebitSum(rest(buchungen, ohne: offen), stand: heute, bis: gehaltAm, enthalten: enthalten)
     }
 
-    /// Vorgemerktes, das erst später fällig ist, etwa eine Terminüberweisung, mit seinem Tag.
-    static func termine(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen, vor ende: Date, heute: Date) -> [(Date, Double)] {
-        rest(buchungen, ohne: offen).filter { $0.parsedAmount < 0 && !AvailableBalance.gehtBaldAb($0, stand: heute) }
-            .compactMap { t in AvailableBalance.faellig(t).map { ($0, t.parsedAmount) } }.filter { $0.0 < ende }
+    /// Dasselbe einzeln, für Urteil und Kurve: Was bald abgeht, fehlt schon heute (`nil`). Was erst später fällig ist, etwa eine
+    /// Terminüberweisung, fehlt an seinem Tag.
+    static func einzeln(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen, vor ende: Date, heute: Date,
+                        enthalten: Bool) -> [(tag: Date?, tx: TransactionsResponse.Transaction)] {
+        rest(buchungen, ohne: offen).filter { $0.parsedAmount < 0 }.compactMap { t in
+            if AvailableBalance.gehtBaldAb(t, stand: heute) { return enthalten ? nil : (nil, t) }
+            return AvailableBalance.faellig(t).flatMap { $0 < ende ? ($0, t) : nil }
+        }
     }
 
     private static func rest(_ buchungen: [TransactionsResponse.Transaction], ohne offen: Offen) -> [TransactionsResponse.Transaction] {

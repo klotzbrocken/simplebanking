@@ -282,6 +282,9 @@ enum Glatt {
         return (betrag < 0 ? "-" : "") + zahl + " €"
     }
 
+    /// Aus Cent. Das Zeichen rutscht nie allein in die nächste Zeile.
+    static func euro(_ cent: Int) -> String { text(Double(cent) / 100).replacingOccurrences(of: " ", with: "\u{A0}") }
+
     static func euroCent(_ cents: Int) -> String {
         String(format: "%.2f €", Double(cents) / 100).replacingOccurrences(of: ".", with: ",")
     }

@@ -216,7 +216,7 @@ enum SpendSignal {
         return L10n.t("im Budget · \(pct) %", "on budget · \(pct)%")
     }
 
-    private static func dyn(light: String, dark: String) -> Color {
+    static func dyn(light: String, dark: String) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
             return AppTheme.color(from: isDark ? dark : light, fallback: .labelColor)
@@ -351,6 +351,14 @@ enum BalanceSignal {
         if balance <= thresholds.mediumUpperBound { return .medium }
         if balance <= thresholds.veryGoodLowerBound { return .good }
         return .veryGood
+    }
+
+    /// Mit den Grenzen dieses Kontos, wie Menüleiste und Flyout.
+    static func stufe(_ saldo: Double?, slotId: String) -> BalanceSignalLevel {
+        let cfg = BankSlotSettingsStore.load(slotId: slotId)
+        return classify(balance: saldo, thresholds: normalizedThresholds(
+            deepOverdraft: cfg.balanceSignalDeepOverdraftThreshold, low: cfg.balanceSignalLowUpperBound,
+            medium: cfg.balanceSignalMediumUpperBound, veryGood: cfg.balanceSignalVeryGoodLowerBound))
     }
 
     /// Money-Mood-Emoticon pro Tier. Wird optional in der Menüleiste neben dem

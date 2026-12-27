@@ -330,7 +330,7 @@ struct CalendarHeatmapView: View {
                     Button(monthLabel(m)) { displayedMonth = m; selectedDay = nil }
                 }
             } label: { MenuTriggerLabel(text: monthTitle) }
-            .menuStyle(.borderlessButton).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
 
             Button { navigateMonth(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .medium)) }
                 .buttonStyle(.plain)
@@ -790,13 +790,13 @@ struct CalendarHeatmapView: View {
         let posten = Verpflichtungen.jeKonto(buchungen, zuordnung: zuordnung).flatMap { $0 }
         let sparen = EinAusDaten.sparKennungen(liste: posten, zuordnung: zuordnung)
         let fix = Set(posten.filter { Verpflichtungen.istFixkosten($0, zuordnung: zuordnung) }
-            .flatMap(\.matchedTransactions).map { MMIViewModel.savingsKey(for: $0) })
+            .flatMap(\.matchedTransactions).map { EinAusDaten.kennung($0) })
         var l = Ladung()
         for tx in buchungen {
             guard let rec = try? TransactionRecord(transaction: tx, updatedAt: jetzt, txID: tx.dbTxId, slotId: tx.slotId) else { continue }
             if EinAusDaten.zaehlt(tx, sparKennungen: sparen, ohneUmbuchungen: ohneUmbuchungen) {
                 l.records.append(rec)
-                if fix.contains(MMIViewModel.savingsKey(for: tx)) { l.fixkosten.insert(rec.txID) }
+                if fix.contains(EinAusDaten.kennung(tx)) { l.fixkosten.insert(rec.txID) }
             } else if ohneUmbuchungen, TransactionCategorizer.istInterneUmbuchung(tx) {
                 l.uebertraege.append(rec)
             } else {
