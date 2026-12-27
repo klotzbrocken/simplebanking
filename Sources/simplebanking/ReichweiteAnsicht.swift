@@ -67,59 +67,46 @@ extension Vorschau {
         }
     }
 
-    /// Die Zahlen, aus denen das Urteil folgt. Bis zum Gehalt ist es „frei“ gegen den Alltag: Unter dem Mittel reicht es voraussichtlich
-    /// nicht, ab dem oberen Ende reicht es. Darüber hinaus kommt Geld herein, dann zählt der tiefste Stand.
+    /// Die Zahlen, aus denen das Urteil folgt. Bis zum Gehalt ist es „frei“ gegen den Alltag. Ohne Gehalt, oder wenn vorher Geld
+    /// kommt, zählt der tiefste Stand.
     func satz(bis termin: Date?, pufferCent: Int, heute: Date) -> String {
-        let am = Calendar.current.date(byAdding: .day, value: engster, to: heute).map(BalanceSubMetricsLabel.kurzdatum) ?? ""
         var s: [String] = []
-        if termin == nil {
-            let t = tief(puffer: pufferCent)
-            s.append(engster == 0 ? L10n.t("Am tiefsten steht das Konto voraussichtlich heute mit \(Glatt.euro(t.stand)).", "The balance is probably lowest today, at \(Glatt.euro(t.stand)).")
-                     : L10n.t("Am tiefsten steht das Konto voraussichtlich am \(am) mit \(Glatt.euro(t.stand)).", "The balance is probably lowest on \(am), at \(Glatt.euro(t.stand))."))
-            s.append(ueblicherTiefpunkt(puffer: pufferCent))
-            if pufferCent > 0 { s.append(L10n.t("Dein Puffer von \(Glatt.euro(pufferCent)) soll dabei liegen bleiben.", "Your buffer of \(Glatt.euro(pufferCent)) should stay untouched.")) }
-        } else {
+        if termin != nil {
             // Wie „Es fehlen …“ im Flyout: Der Puffer ist noch da, er fehlt nicht.
-            let (von, bis) = alltag, fehlt = -(frei + pufferCent)
+            let fehlt = -(frei + pufferCent)
             s.append(fehlt >= 100 ? L10n.t("Schon für die festen Posten fehlen \(Glatt.euro(fehlt)).", "You're \(Glatt.euro(fehlt)) short for the fixed costs alone.")
                      : frei <= 0 ? L10n.t("Frei ist bis dahin nichts.", "Nothing is free until then.")
-                     : L10n.t("Frei sind \(Glatt.euro(frei)), wenn nur noch Festes abgeht.", "\(Glatt.euro(frei)) is free if only fixed costs go out."))
-            s.append(bis == 0 ? L10n.t("Andere Ausgaben gab es zuletzt in gleich langer Zeit meist nicht.", "Over the same number of days, there has mostly been no other spending lately.")
-                     : L10n.t("Der Alltag, also alles andere, kostete zuletzt in gleich langer Zeit im Mittel \(Glatt.euro(mittel)), mal \(Glatt.euro(von)), mal \(Glatt.euro(bis)).",
-                              "Everyday spending, meaning everything else, has lately come to about \(Glatt.euro(mittel)) over the same number of days, sometimes \(Glatt.euro(von)), sometimes \(Glatt.euro(bis))."))
-            if kommt >= 100 {
-                s.append(L10n.t("Geschätzt kommen noch \(Glatt.euro(kommt)) herein.", "An estimated \(Glatt.euro(kommt)) should still come in."))
-                // Kommt zwischendurch Geld, zählt der Tag davor. Das Datum bringt seinen Punkt mit.
-                if engster < tage - 1 { s.append(L10n.t("Am engsten wird es am \(am)", "The tightest day is \(am).")) }
+                     : L10n.t("Nach allen festen Posten sind \(Glatt.euro(frei)) frei.", "After all fixed costs, \(Glatt.euro(frei)) is free."))
+            if kommt >= 100 { s.append(L10n.t("Dazu kommen feste Einnahmen von \(Glatt.euro(kommt)).", "Fixed income adds \(Glatt.euro(kommt)).")) }
+            if alltag.amTag > 0 {
+                let amTag = Glatt.euro(alltag.amTag), reicht = max(0, frei + kommt) / alltag.amTag
+                s.append(L10n.t("Dein Alltag kostet sonst \(amTag) am Tag", "Your everyday spending is usually \(amTag) a day")
+                         + (tage == 1 || reicht == 0 ? "."
+                            : reicht < tage ? L10n.t(", das reicht für \(reicht) von \(tage) Tagen.", ", so that lasts for \(reicht) of \(tage) days.")
+                            : L10n.t(", in \(tage) Tagen also \(Glatt.euro(tage * alltag.amTag)).", ", so \(Glatt.euro(tage * alltag.amTag)) over \(tage) days.")))
             }
         }
-        if unsicher, verfuegbar >= genug {
-            s.append(L10n.t("Was genau im Kontostand steckt, ist unsicher. Darum nur knapp.", "It's unclear what exactly the balance includes, so this is only tight."))
+        if termin == nil || engster < tage - 1 {
+            let stand = Glatt.euro(tief(puffer: pufferCent)), am = Calendar.current.date(byAdding: .day, value: engster, to: heute).map(BalanceSubMetricsLabel.kurzdatum) ?? ""
+            s.append(engster == 0 ? L10n.t("Am tiefsten steht das Konto voraussichtlich heute mit \(stand).", "The balance is probably lowest today, at \(stand).")
+                     : L10n.t("Am tiefsten steht das Konto voraussichtlich am \(am) mit \(stand).", "The balance is probably lowest on \(am), at \(stand)."))
+        }
+        if termin == nil, pufferCent > 0 { s.append(L10n.t("Dein Puffer von \(Glatt.euro(pufferCent)) soll dabei liegen bleiben.", "Your buffer of \(Glatt.euro(pufferCent)) should stay untouched.")) }
+        if verfuegbar >= genug {
+            if unsicher { s.append(L10n.t("Was genau im Kontostand steckt, ist unsicher. Darum nur knapp.", "It's unclear what exactly the balance includes, so this is only tight.")) }
+        } else if urteil == .knapp, verfuegbar >= bedarf {
+            s.append(L10n.t("Damit bliebe weniger als eine Woche Alltag übrig.", "That would leave less than a week of everyday spending."))
         }
         return s.joined(separator: " ")
     }
 
-    /// Zwischen diesen Ständen liegt der Tiefpunkt, wenn es teurer oder günstiger wird als im Mittel.
-    func ueblicherTiefpunkt(puffer: Int) -> String {
-        let t = tief(puffer: puffer)
-        return L10n.t("Je nach Ausgaben und Einnahmen liegt der Tiefpunkt wohl zwischen \(Glatt.euro(t.von)) und \(Glatt.euro(t.bis)).", "Depending on spending and income, the low point will probably be between \(Glatt.euro(t.von)) and \(Glatt.euro(t.bis)).")
-    }
-
-    /// Nur über Vergangenes, darum im Konjunktiv.
-    var frueher: String? {
-        vonZehn.map { n in
-            grenze < grenzeSicher
-                ? L10n.t("Ohne unsichere Einnahmen hätte es in \(n) von 10 vergleichbaren Zeiträumen gereicht.", "Without uncertain income, it would have been enough in \(n) out of 10 comparable periods.")
-                : L10n.t("In \(n) von 10 vergleichbaren Zeiträumen hätte es gereicht.", "It would have been enough in \(n) out of 10 comparable periods.")
-        }
-    }
-
-    var ausgelassen: String? {
-        let summe = Glatt.euro(grosse.reduce(0) { $0 + $1.cent })
-        return grosse.isEmpty ? nil : grosse.count == 1
-            ? L10n.t("Nicht eingerechnet: 1 große Zahlung im letzten halben Jahr, \(summe).", "Not included: 1 large payment in the last six months, \(summe).")
-            : L10n.t("Nicht eingerechnet: \(grosse.count) große Zahlungen im letzten halben Jahr, zusammen \(summe).",
-                     "Not included: \(grosse.count) large payments in the last six months, \(summe) in total.")
+    /// Was nicht mitzählt, damit die Rechnung nachvollziehbar bleibt.
+    var ausgelassen: [String] {
+        let n = alltag.einmalige.count, summe = Glatt.euro(alltag.einmalige.reduce(0) { $0 + $1.cent })
+        return (n == 0 ? [] : [n == 1
+            ? L10n.t("Nicht im Alltag: 1 einmalige Ausgabe im letzten halben Jahr, \(summe).", "Not in everyday spending: 1 one-off expense in the last six months, \(summe).")
+            : L10n.t("Nicht im Alltag: \(n) einmalige Ausgaben im letzten halben Jahr, zusammen \(summe).", "Not in everyday spending: \(n) one-off expenses in the last six months, \(summe) in total.")])
+            + [L10n.t("Geld ohne festen Termin zählt erst, wenn es da ist.", "Money without a fixed date only counts once it's in.")]
     }
 }
 
@@ -198,7 +185,7 @@ struct Urteilsblock: View {
                 .font(.system(size: 14, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(vorschau.satz(bis: termin, pufferCent: lage.pufferCent, heute: lage.heute))
-            ForEach(([vorschau.frueher, vorschau.ausgelassen] + dazu).compactMap(\.self), id: \.self) { Text($0).foregroundColor(.sbTextSecondary) }
+            ForEach(vorschau.ausgelassen + dazu.compactMap(\.self), id: \.self) { Text($0).foregroundColor(.sbTextSecondary) }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -208,24 +195,17 @@ struct ReichweiteBlatt: View {
     let lage: Reichweite.Lage
     let slotId: String
     @State private var eingabe = ""
-    @State private var quote: Reichweite.Trefferquote?
 
     private var betrag: Int? { QuickSendFormatting.amountDecimal(QuickSendFormatting.sanitizeAmountInput(eingabe)).map(Spielraum.cent) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let v = lage.vorschau {
-                Urteilsblock(vorschau: v, termin: lage.termin, lage: lage, dazu: [hilfe(v), quote.map {
-                    L10n.t("Bei den letzten \($0.von) Gehältern lag die Spanne \($0.richtig)-mal richtig.", "For the last \($0.von) salaries, the range was right \($0.richtig) times.")
-                }, lage.monat == nil ? tiefststand : nil])
+                Urteilsblock(vorschau: v, termin: lage.termin, lage: lage, dazu: [hilfe(v), tiefststand])
                 Divider()
                 kauf(v)
             } else if let grund = lage.grund {
                 Label(grund.text, systemImage: "questionmark.circle").fixedSize(horizontal: false, vertical: true)
-            }
-            if let m = lage.monat {
-                Divider()
-                Urteilsblock(vorschau: m, termin: nil, lage: lage, dazu: [tiefststand])
             }
             if !lage.jahr.isEmpty {
                 Divider()
@@ -237,11 +217,6 @@ struct ReichweiteBlatt: View {
         .frame(width: 340, alignment: .leading)
         .onAppear { ReichweiteStand.shared.blattOffen = true }
         .onDisappear { ReichweiteStand.shared.blattOffen = false }
-        .task {
-            // Rechnet die letzten fünf Gehälter nach, das dauert.
-            guard let k = lage.konto, k.gehalt != nil else { return }
-            quote = await Task.detached(priority: .userInitiated) { Reichweite.trefferquote(k) }.value
-        }
     }
 
     private var tiefststand: String? {
@@ -292,14 +267,14 @@ struct ReichweiteBlatt: View {
                     Text(p.name).lineLimit(1)
                     Spacer()
                     Text(BalanceSubMetricsLabel.kurzdatum(p.termin)).foregroundColor(.sbTextSecondary)
-                    Text(Glatt.euro(p.cent)).frame(minWidth: 60, alignment: .trailing)
+                    Text(SubscriptionsView.fmt(cent: p.cent)).frame(minWidth: 60, alignment: .trailing)
                 }
                 .monospacedDigit()
                 .accessibilityElement(children: .combine)
             }
             if lage.jahr.count > 8 { Text(L10n.t("und \(lage.jahr.count - 8) weitere", "and \(lage.jahr.count - 8) more")).foregroundColor(.sbTextSecondary) }
-            let rate = Glatt.euro((summe + 1199) / 1200 * 100)
-            Text(L10n.t("Zusammen \(Glatt.euro(summe)). Dafür wären \(rate) im Monat zurückzulegen.", "\(Glatt.euro(summe)) in total. You would need to set aside \(rate) a month for it."))
+            let rate = Glatt.euro((summe + 1199) / 1200 * 100), zusammen = SubscriptionsView.fmt(cent: summe)
+            Text(L10n.t("Zusammen \(zusammen). Dafür wären \(rate) im Monat zurückzulegen.", "\(zusammen) in total. You would need to set aside \(rate) a month for it."))
                 .foregroundColor(.sbTextSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }

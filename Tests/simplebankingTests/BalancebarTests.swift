@@ -302,11 +302,11 @@ final class BalancebarTests: XCTestCase {
         var r = z("2026-11-29", eingang: "2026-10-30")
         XCTAssertEqual([r.tage, r.vorbei], [32, 30])
         XCTAssertEqual(r.text, L10n.t("Gehalt in 2 Tagen", "Payday in 2 days"))
-        // Es kam früher, dann ist der übernächste Termin dran.
+        // Es kam früher, dann ist der übernächste Termin dran: der 1. Januar, ein Feiertag, also Silvester.
         r = z("2026-11-27", eingang: "2026-11-27")
-        XCTAssertEqual([r.tage, r.vorbei], [35, 0])
+        XCTAssertEqual([r.tage, r.vorbei], [34, 0])
         XCTAssertEqual(r.text, L10n.t("Heute: Gehaltstag", "Payday today"))
-        XCTAssertEqual(z("2026-11-28", eingang: "2026-11-27").text, L10n.t("Gehalt in 34 Tagen", "Payday in 34 days"))
+        XCTAssertEqual(z("2026-11-28", eingang: "2026-11-27").text, L10n.t("Gehalt in 33 Tagen", "Payday in 33 days"))
         // Es ist fällig und fehlt: Alle Punkte sind vorbei, und es sind nie mehr, als nebeneinander passen.
         r = z("2026-12-03", eingang: "2026-10-30")
         XCTAssertEqual([r.tage, r.vorbei], [32, 32])

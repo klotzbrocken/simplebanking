@@ -110,21 +110,14 @@ enum MCPSchnappschuss {
         let sparen = bestaetigt.filter { Verpflichtungen.reiter($0, zuordnung: zuordnung) == .sparen }
 
         /// „Reicht mein Geld?“, wie die App es zeigt. Ohne Urteil fehlt der Eintrag.
-        func urteil(_ v: Vorschau, _ lage: Reichweite.Lage, bis: Date, gehalt: Bool) -> [String: Any] {
+        func urteil(_ v: Vorschau, _ lage: Reichweite.Lage, bis: Date) -> [String: Any] {
             func euro(_ cent: Int) -> NSDecimalNumber { gerundet(Double(cent) / 100) }
-            var e: [String: Any] = ["verdict": ["reicht": "enough", "knapp": "tight", "reichtNicht": "not_enough"][v.urteil.rawValue] ?? "",
-                                    "until": tag.string(from: bis), "days": v.tage, "buffer_eur": euro(lage.pufferCent), "excluded_large_payments": v.grosse.count]
-            e["enough_in_10_periods"] = v.vonZehn
-            let zahlen: [String: Any]
-            if gehalt {
-                zahlen = ["free_eur": euro(v.frei), "low_spending_eur": euro(v.alltag.von), "high_spending_eur": euro(v.alltag.bis),
-                          "expected_spending_eur": euro(v.mittel), "expected_income_eur": euro(v.kommt)]
-            } else {
-                let t = v.tief(puffer: lage.pufferCent)
-                zahlen = ["lowest_balance_eur": euro(t.stand), "lowest_balance_from_eur": euro(t.von), "lowest_balance_to_eur": euro(t.bis),
-                          "lowest_on": Calendar.current.date(byAdding: .day, value: v.engster, to: lage.heute).map(tag.string) ?? ""]
-            }
-            return e.merging(zahlen) { a, _ in a }
+            return ["verdict": ["reicht": "enough", "knapp": "tight", "reichtNicht": "not_enough"][v.urteil.rawValue] ?? "",
+                    "until": tag.string(from: bis), "days": v.tage, "buffer_eur": euro(lage.pufferCent),
+                    "free_eur": euro(v.frei), "fixed_income_eur": euro(v.kommt), "everyday_per_day_eur": euro(v.alltag.amTag),
+                    "lowest_balance_eur": euro(v.tief(puffer: lage.pufferCent)),
+                    "lowest_on": Calendar.current.date(byAdding: .day, value: v.engster, to: lage.heute).map(tag.string) ?? "",
+                    "one_off_expenses": v.alltag.einmalige.count, "one_off_expenses_eur": euro(v.alltag.einmalige.reduce(0) { $0 + $1.cent })]
         }
 
         var konto: [String: Any] = [
@@ -141,9 +134,8 @@ enum MCPSchnappschuss {
             "not_counted": nichtGezaehlt(buchungen, sparKennungen: EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
         ]
         konto["salary_day"] = gehaltstag
-        if let lage, let monatsende = Calendar.current.date(byAdding: .day, value: 30, to: lage.heute) {
-            if let v = lage.vorschau, let termin = lage.termin { konto["forecast_until_salary"] = urteil(v, lage, bis: termin, gehalt: true) }
-            if let v = lage.termin == nil ? lage.vorschau : lage.monat { konto["forecast_30_days"] = urteil(v, lage, bis: monatsende, gehalt: false) }
+        if let lage, let v = lage.vorschau, let bis = lage.termin ?? Calendar.current.date(byAdding: .day, value: v.tage, to: lage.heute) {
+            konto[lage.termin == nil ? "forecast_30_days" : "forecast_until_salary"] = urteil(v, lage, bis: bis)
         }
 
         var wurzel: [String: Any] = ["schema": 1, "slots": [String: Any]()]

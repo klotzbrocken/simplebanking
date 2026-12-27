@@ -4,9 +4,8 @@ import Foundation
 // Wer sie ändert, ändert beide. Sonst zeigen die Apps verschiedene Kurven.
 
 /// Der Finanzausblick, Tag für Tag: 30 Tage, mindestens aber bis zum Gehalt.
-/// K[t] = K[t-1] + Einnahmen + Fixkosten (beide mit Vorzeichen) - variable Ausgaben.
-/// Die Kurve ist der erwartete Verlauf aus `Vorschau`: Fällt sie unter null oder unter den Puffer, reicht das Geld voraussichtlich nicht.
-/// Gerechnet wird in Cent, damit 30 Tage Rundung nicht auflaufen. Was an festen Tagen kommt und geht, sammelt jede App selbst.
+/// K[t] = K[t-1] + feste Einnahmen + Fixkosten (beide mit Vorzeichen) - ein normaler Tag. Geld ohne festen Termin zählt erst, wenn es da ist.
+/// `Vorschau` liest das Urteil am Tiefpunkt dieser Kurve ab. Was an festen Tagen kommt und geht, sammelt jede App selbst.
 /// shortcut: nur Einzelkonto, kein Wochentagsprofil, keine Szenarien.
 enum Prognose {
     /// Heute und die 29 Tage danach.
@@ -28,10 +27,8 @@ enum Prognose {
         let datum: Date
         /// Tagesendstand.
         let stand: Int
-        /// Geschätzte Alltagsausgaben dieses Tages, positiv.
+        /// Der Alltag dieses Tages, positiv.
         let variabel: Int
-        /// Geschätzte sonstige Einnahmen dieses Tages, positiv.
-        var zufluss = 0
         let ereignisse: [Ereignis]
     }
 
@@ -41,10 +38,8 @@ enum Prognose {
     struct Rate: Equatable {
         /// Vollständige Tage Historie.
         let tage: Int
-        /// Der übliche Alltag in 30 Tagen (`Vorschau.ueblich`). `nil` unter 14 Tagen.
-        let monat: Int?
-        /// Daily Spending Rate in Cent.
-        var dsr: Int? { monat.map { ($0 + 15) / 30 } }
+        /// Der Alltag an einem normalen Tag (`Vorschau.Alltag`). `nil` unter 14 Tagen.
+        let amTag: Int?
         var basis: Basis {
             switch tage {
             case 90...: .voll
@@ -64,8 +59,6 @@ enum Prognose {
         let tage: [Tag]
         let rate: Rate
         let lohn: Lohn
-        /// Sonstige Einnahmen in Cent pro Tag, gerechnet wie der Alltag.
-        var zufluss = 0
         /// Regelmäßige Einnahmen, die schon da sein müssten. Eingeplant werden sie erst wieder zum nächsten Termin.
         var verspaetet: [Verspaetet] = []
         /// Das nächste Gehalt. Ein überfälliges liegt nicht in der Zukunft.
@@ -74,24 +67,24 @@ enum Prognose {
         /// Kommt in dieser Zeit keins, bleibt es ein Teil.
         var abschnitte: [Ergebnis] {
             let n = gehaltAm.map { g in max(1, tage.prefix { $0.datum < g }.count) } ?? tage.count
-            return [tage.prefix(n), tage.dropFirst(n)].filter { !$0.isEmpty }.map { Ergebnis(tage: Array($0), rate: rate, lohn: lohn, zufluss: zufluss, gehaltAm: gehaltAm) }
+            return [tage.prefix(n), tage.dropFirst(n)].filter { !$0.isEmpty }.map { Ergebnis(tage: Array($0), rate: rate, lohn: lohn, gehaltAm: gehaltAm) }
         }
         var ende: Tag { tage[tage.count - 1] }
-        /// Tiefster Tagesendstand, bei Gleichstand der früheste.
-        var tief: Tag { tage.reduce(tage[0]) { $1.stand < $0.stand ? $1 : $0 } }
+        var tief: Tag { tage.tief }
         /// Nur das Gehalt.
         var einnahmen: Int { tage.flatMap(\.ereignisse).filter(\.gehalt).reduce(0) { $0 + $1.cent } }
         /// Andere Einnahmen mit festem Termin.
         var regelmaessig: Int { tage.flatMap(\.ereignisse).filter { $0.cent > 0 && !$0.gehalt }.reduce(0) { $0 + $1.cent } }
-        var sonstige: Int { tage.reduce(0) { $0 + $1.zufluss } }
         var alltag: Int { tage.reduce(0) { $0 + $1.variabel } }
         var fixkosten: Int { tage.flatMap(\.ereignisse).filter { $0.cent < 0 && !$0.sparen && !$0.vorgemerkt }.reduce(0) { $0 - $1.cent } }
         var vorgemerkt: Int { tage.flatMap(\.ereignisse).filter(\.vorgemerkt).reduce(0) { $0 - $1.cent } }
         var sparraten: Int { tage.flatMap(\.ereignisse).filter { $0.cent < 0 && $0.sparen }.reduce(0) { $0 - $1.cent } }
         /// Kontostand jetzt, vor dem, was heute noch fällig ist.
         var start: Int { anfang(tage[0]) }
+        /// Was nach allem Festen bleibt. Ohne Puffer ist es die Zahl, die in der App „frei“ heißt.
+        var frei: Int { start - fixkosten - sparraten - vorgemerkt }
         /// Stand zu Beginn eines Tages, damit das Tagesdetail nachrechenbar ist.
-        func anfang(_ t: Tag) -> Int { t.stand - t.ereignisse.reduce(0) { $0 + $1.cent } + t.variabel - t.zufluss }
+        func anfang(_ t: Tag) -> Int { t.stand - t.ereignisse.reduce(0) { $0 + $1.cent } + t.variabel }
         /// Erster Tag unter null.
         var minus: Tag? { unter(0) }
         func unter(_ grenze: Int) -> Tag? { tage.first { $0.stand < grenze } }
@@ -99,14 +92,13 @@ enum Prognose {
 
     // MARK: - Verlauf
 
-    /// Tag 0 ist heute und zählt ganz, so wie in „frei pro Tag“. `alltag` und `sonstige` gelten für 30 Tage.
-    static func verlauf(_ tage: Int = horizont, start: Int, alltag: Int = 0, sonstige: Int = 0, ereignisse: [Ereignis], heute: Date, kalender: Calendar = .current) -> [Tag] {
+    /// Tag 0 ist heute und zählt ganz, so wie in „frei pro Tag“.
+    static func verlauf(_ tage: Int = horizont, start: Int, amTag: Int = 0, ereignisse: [Ereignis], heute: Date, kalender: Calendar = .current) -> [Tag] {
         var stand = start
         return (0..<tage).map { t in
-            let heutige = ereignisse.filter { $0.tag == t }, v = Vorschau.anteil(alltag, t), z = Vorschau.anteil(sonstige, t)
-            stand += heutige.reduce(0) { $0 + $1.cent } - v + z
-            return Tag(tag: t, datum: kalender.date(byAdding: .day, value: t, to: heute) ?? heute,
-                       stand: stand, variabel: v, zufluss: z, ereignisse: heutige)
+            let heutige = ereignisse.filter { $0.tag == t }
+            stand += heutige.reduce(0) { $0 + $1.cent } - amTag
+            return Tag(tag: t, datum: kalender.date(byAdding: .day, value: t, to: heute) ?? heute, stand: stand, variabel: amTag, ereignisse: heutige)
         }
     }
 
@@ -127,4 +119,9 @@ enum Prognose {
         for t in sortiert where gewaehlt.count < 4 && gewaehlt.allSatisfy({ abs($0 - t.tag) >= 4 }) { gewaehlt.append(t.tag) }
         return gewaehlt.sorted()
     }
+}
+
+extension [Prognose.Tag] {
+    /// Der tiefste Tagesendstand, bei Gleichstand der früheste.
+    var tief: Prognose.Tag { reduce(self[0]) { $1.stand < $0.stand ? $1 : $0 } }
 }

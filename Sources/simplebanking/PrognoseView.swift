@@ -108,10 +108,6 @@ private struct Prognoseblatt: View {
                 Text(L10n.t("Dein Puffer von \(Glatt.euro(lage.pufferCent)) ", "Your buffer of \(Glatt.euro(lage.pufferCent)) ")
                      + (e.unter(lage.pufferCent).map { L10n.t("wird \(amTag($0)) unterschritten.", "will be undercut \(amTag($0)).") } ?? L10n.t("bleibt unberührt.", "stays untouched.")))
             }
-            // Bis zum Gehalt steht links. Hier, was für die ganze Kurve gilt.
-            if let m = lage.monat {
-                Label { Text(m.titel(bis: nil) + ". " + m.ueblicherTiefpunkt(puffer: lage.pufferCent)) } icon: { Image(systemName: m.urteil.zeichen).foregroundColor(m.urteil.farbe) }.padding(.top, 2)
-            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
@@ -146,11 +142,13 @@ private struct Prognoseblatt: View {
         let nahNull = lo < abs(werte[0]) / 5, rand = max((hi - lo) * 0.12, 50)
         // Unten mehr: Dort steht „Tiefpunkt“, darunter gleich das Datum.
         let bereich = ((nahNull ? min(0, lo) : lo) - 1.5 * rand)...(hi + rand)
-        // Unter null rot. Der Verlauf spannt sich über die Höhe der Marke, also vom Höchst- zum Tiefstwert.
+        // Unter null rot. Der Verlauf spannt sich über die Höhe der Marke, also vom Höchst- zum Tiefstwert. Bleibt alles darüber, kommt
+        // kein Rot vor, sonst schaut es am tiefsten Punkt unter der Linie hervor.
         let null = max(0, hi) - min(0, lo) > 0 ? max(0, hi) / (max(0, hi) - min(0, lo)) : 1
+        let tiefe = lo < 0 ? rot : farbe
         func verlauf(_ oben: (Double, Double), _ unten: (Double, Double)) -> LinearGradient {
             .init(stops: [.init(color: farbe.opacity(oben.0), location: 0), .init(color: farbe.opacity(oben.1), location: null),
-                          .init(color: rot.opacity(unten.0), location: null), .init(color: rot.opacity(unten.1), location: 1)], startPoint: .top, endPoint: .bottom)
+                          .init(color: tiefe.opacity(unten.0), location: null), .init(color: tiefe.opacity(unten.1), location: 1)], startPoint: .top, endPoint: .bottom)
         }
         let imBild = AnnotationOverflowResolution(x: .fit(to: .plot))
         func name(_ text: String, fett: Bool = false) -> some View { Text(text).font(.system(size: 10.5, weight: fett ? .semibold : .regular)).foregroundColor(fett ? .primary : .secondary) }
@@ -208,17 +206,25 @@ private struct Prognoseblatt: View {
 
     /// Was in einem Teil der Zeit fließt, vom Stand davor bis zum Stand am letzten Tag.
     private func abschnitt(_ a: Prognose.Ergebnis) -> some View {
-        let erster = a.tage[0].tag == 0, bis = lang(a.ende.datum)
+        let erster = a.tage[0].tag == 0, bis = lang(a.ende.datum), tage = a.tage.count, amTag = Glatt.euro(e.rate.amTag ?? 0)
+        let festes = [(L10n.t("Fixkosten", "Fixed costs"), -a.fixkosten), (L10n.t("Sparraten", "Savings transfers"), -a.sparraten), (L10n.t("Vorgemerkt", "Pending"), -a.vorgemerkt)]
+        let alltag = (tage == 1 ? L10n.t("Alltag, 1 Tag × \(amTag)", "Everyday, 1 day × \(amTag)") : L10n.t("Alltag, \(tage) Tage × \(amTag)", "Everyday, \(tage) days × \(amTag)"), -a.alltag)
+        let einnahmen = (L10n.t("Regelmäßige Einnahmen", "Regular income"), a.regelmaessig)
+        func zeilen(_ z: [(String, Int)]) -> some View { ForEach(z.filter { $0.1 != 0 }, id: \.0) { zeile($0.0, $0.1, fluss: true) } }
         return VStack(alignment: .leading, spacing: 5) {
             Text(!erster ? L10n.t("Danach bis \(bis)", "After that, until \(bis)")
                  : e.gehaltAm.map { $0 > a.ende.datum ? L10n.t("Bis zum Gehalt am \(lang($0))", "Until payday on \(lang($0))") : L10n.t("Heute", "Today") }
                      ?? L10n.t("Nächste \(e.tage.count) Tage", "Next \(e.tage.count) days"))
                 .font(.system(size: 13, weight: .semibold))
             zeile(erster ? L10n.t("Kontostand jetzt", "Balance now") : L10n.t("Stand am Vortag", "Balance the day before"), a.start)
-            ForEach([(L10n.t("Gehalt", "Salary"), a.einnahmen), (L10n.t("Regelmäßige Einnahmen", "Regular income"), a.regelmaessig),
-                     (L10n.t("Sonstige Einnahmen, geschätzt", "Other income, estimated"), a.sonstige), (L10n.t("Fixkosten", "Fixed costs"), -a.fixkosten),
-                     (L10n.t("Sparraten", "Savings transfers"), -a.sparraten), (L10n.t("Vorgemerkt", "Pending"), -a.vorgemerkt),
-                     (L10n.t("Alltagsausgaben, geschätzt", "Everyday spending, estimated"), -a.alltag)].filter { $0.1 != 0 }, id: \.0) { zeile($0.0, $0.1, fluss: true) }
+            if erster {
+                zeilen(festes)
+                zeile(e.gehaltAm == nil ? L10n.t("Nach allen festen Posten", "After all fixed costs")
+                      : lage.pufferCent > 0 ? L10n.t("Frei samt Puffer", "Free including buffer") : L10n.t("Frei bis zum Gehalt", "Free until payday"), a.frei, fett: true)
+                zeilen([einnahmen, alltag])
+            } else {
+                zeilen([(L10n.t("Gehalt", "Salary"), a.einnahmen), einnahmen] + festes + [alltag])
+            }
             Divider()
             zeile(a.ende.tag == 0 ? L10n.t("Erwartet heute Abend", "Expected tonight") : L10n.t("Erwartet am \(bis)", "Expected on \(bis)"), a.ende.stand, fett: true)
         }
@@ -226,7 +232,7 @@ private struct Prognoseblatt: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Was an einem Tag passiert. Geschätztes steht getrennt vom Erwarteten.
+    /// Was an einem Tag passiert: was fällig ist, und ein normaler Alltag.
     private func detail(_ t: Prognose.Tag) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -235,9 +241,8 @@ private struct Prognoseblatt: View {
             }
             zeile(t.tag == 0 ? L10n.t("Kontostand jetzt", "Balance now") : L10n.t("Stand am Vortag", "Balance the day before"), e.anfang(t))
             ForEach(Array(t.ereignisse.enumerated()), id: \.offset) { zeile($1.name, $1.cent, fluss: true) }
-            if t.zufluss > 0 { zeile(L10n.t("Sonstige Einnahmen, geschätzt", "Other income, estimated"), t.zufluss, fluss: true) }
-            if t.variabel > 0 { zeile(L10n.t("Alltagsausgaben, geschätzt", "Everyday spending, estimated"), -t.variabel, fluss: true) }
-            if t.ereignisse.isEmpty, t.variabel == 0, t.zufluss == 0 { Text(L10n.t("Nichts erwartet.", "Nothing expected.")).foregroundColor(.secondary) }
+            if t.variabel > 0 { zeile(L10n.t("Alltag, normaler Tag", "Everyday, a normal day"), -t.variabel, fluss: true) }
+            if t.ereignisse.isEmpty, t.variabel == 0 { Text(L10n.t("Nichts erwartet.", "Nothing expected.")).foregroundColor(.secondary) }
             Divider()
             zeile(t.tag == 0 ? L10n.t("Erwartet heute Abend", "Expected tonight") : L10n.t("Erwartet am Tagesende", "Expected by end of day"), t.stand, fett: true)
             Text(L10n.t("Zeig in der Kurve auf einen Tag oder wähl links eine Zahlung.", "Point at a day in the curve or pick a payment on the left.")).font(.system(size: 11)).foregroundColor(.secondary).padding(.top, 4)
@@ -291,23 +296,22 @@ private struct Prognoseblatt: View {
 
     private var warum: String {
         var s: [String] = []
-        if let dsr = e.rate.dsr, dsr > 0 {
-            s.append(L10n.t("Wir rechnen mit etwa \(Glatt.euro(dsr)) Alltagsausgaben am Tag. Das ist alles außer den festen Posten, auch PayPal und einzelne Überweisungen. So viel war es in einem mittleren Monat des letzten halben Jahres, soweit Umsätze da sind. Seltene große Zahlungen zählen nicht mit. Dazu kommen deine erwarteten regelmäßigen Zahlungen.",
-                            "We assume about \(Glatt.euro(dsr)) of everyday spending per day. That's everything except the fixed costs, including PayPal and single transfers. That's what a typical month of the last six months came to, as far as there are transactions. Rare large payments don't count. Plus your expected regular payments."))
+        if let amTag = e.rate.amTag, amTag > 0 {
+            let woche = Glatt.euro(7 * amTag)
+            s.append(L10n.t("Gerechnet wird mit dem, was fest abgeht und hereinkommt, und mit einem normalen Alltag von \(Glatt.euro(amTag)) am Tag. Alltag ist alles andere, auch PayPal und einzelne Überweisungen: so viel wie im mittleren Monat des letzten halben Jahres, geteilt durch 30. Ein teurer Monat zieht ihn nicht hoch.",
+                            "The calculation uses what is fixed to go out and come in, plus normal everyday spending of \(Glatt.euro(amTag)) a day. Everyday spending is everything else, including PayPal and single transfers: what the median month of the last six months came to, divided by 30. One expensive month doesn't push it up."))
+            s.append(L10n.t("Nicht zum Alltag zählt, was mehr als eine Woche davon kostet, hier \(woche), außer derselbe Empfänger bekommt mindestens jeden zweiten Monat ähnlich viel. Höchstens eine Ausgabe je 30 Tage fällt so heraus.",
+                            "Expenses above a week of that, here \(woche), don't count as everyday unless the same recipient gets a similar amount at least every second month. At most one expense per 30 days is left out this way."))
+            s.append(L10n.t("Das Urteil oben folgt aus dem tiefsten Stand dieser Rechnung. „Reicht“ heißt: Es bleibt mindestens eine Woche Alltag übrig. „Reicht voraussichtlich nicht“ heißt: Schon das Feste passt nicht, oder es fehlt mehr als eine Woche Alltag. Dazwischen ist es knapp.",
+                            "The verdict above follows from the lowest balance in this calculation. “Enough” means at least a week of everyday spending is left. “Probably not enough” means the fixed costs alone don't fit, or more than a week of everyday spending is missing. In between, it's tight."))
         } else {
-            s.append(L10n.t("Wir rechnen nur mit deinen erwarteten regelmäßigen Zahlungen.", "We only count your expected regular payments."))
+            s.append(L10n.t("Gerechnet wird nur mit dem, was fest abgeht und hereinkommt.", "The calculation only uses what is fixed to go out and come in."))
         }
-        s.append(L10n.t("Das Urteil oben folgt aus derselben Rechnung: Sinkt die Kurve unter null oder unter deinen Puffer, reicht es voraussichtlich nicht. „Reicht“ heißt es erst, wenn das Geld auch für teure Zeiträume genügt, und zwar ohne unsichere Einnahmen.",
-                        "The verdict above follows from the same calculation: if the curve drops below zero or below your buffer, it's probably not enough. It only says “Enough” if the money also covers expensive periods, without counting uncertain income."))
-        if e.regelmaessig > 0 {
-            s.append(L10n.t("Einnahmen, die drei Monate nacheinander etwa gleich hoch und um denselben Tag kamen, zählen erst an ihrem Termin.", "Income that came in at about the same amount and around the same day three months in a row only counts on its date."))
-        }
-        if e.zufluss > 0 {
-            s.append(L10n.t("Dazu kommen geschätzt \(Glatt.euro(e.zufluss)) sonstige Einnahmen am Tag, von Zahlern, die im letzten halben Jahr in mindestens zwei Monaten überwiesen haben.", "Plus an estimated \(Glatt.euro(e.zufluss)) of other income per day, from payers who sent money in at least two months of the last six."))
-        }
+        s.append(L10n.t("Einnahmen zählen nur, wenn sie fest sind: das Gehalt und was seit mindestens drei Monaten einmal im Monat um denselben Tag in etwa gleicher Höhe kommt, auch von deinen anderen Konten. Alles andere zählt erst, wenn es da ist.",
+                        "Income only counts if it is fixed: your salary, and anything that has come in once a month for at least three months, around the same day and at about the same amount, including from your other accounts. Everything else only counts once it's in."))
         s.append(L10n.t("Grundlage: \(e.rate.tage) Tage Umsätze, erkannte Fixkosten und Sparraten\(e.lohn == .geplant ? " und dein letztes Gehalt" : "").", "Based on: \(e.rate.tage) days of transactions, detected fixed costs and savings transfers\(e.lohn == .geplant ? " and your last salary" : "")."))
-        s.append(L10n.t("Nicht drin: einmalige Sonderausgaben und Änderungen beim Einkommen. Die Kurve ist eine Schätzung, kein Versprechen.", "Not included: one-off extra expenses and changes in income. The curve is an estimate, not a promise."))
-        return s.joined(separator: " ")
+        s.append(L10n.t("Große einzelne Ausgaben kann die App nicht vorhersehen. Die Kurve ist eine Schätzung, kein Versprechen.", "The app can't foresee large single expenses. The curve is an estimate, not a promise."))
+        return s.joined(separator: "\n\n")
     }
 
     /// „24. Januar“ oder „January 24“.
@@ -316,12 +320,12 @@ private struct Prognoseblatt: View {
     }
     private func amTag(_ t: Prognose.Tag) -> String { t.tag == 0 ? L10n.t("heute", "today") : L10n.t("am \(lang(t.datum))", "on \(lang(t.datum))") }
 
-    /// `fluss`: Geld, das kommt oder geht, mit Vorzeichen.
+    /// `fluss`: Geld, das kommt oder geht, mit Vorzeichen. Auf den Cent: Einzeln gerundet ergäben die Zeilen oft nicht die Endzahl.
     private func zeile(_ titel: String, _ cent: Int, fluss: Bool = false, fett: Bool = false, leise: Bool = true) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(titel).foregroundColor(leise && !fett ? .secondary : .primary).lineLimit(1)
             Spacer(minLength: 8)
-            Text((fluss && cent > 0 ? "+" : "") + Glatt.euro(cent)).monospacedDigit().fixedSize()
+            Text((fluss && cent > 0 ? "+" : "") + SubscriptionsView.fmt(cent: cent)).monospacedDigit().fixedSize()
                 .foregroundColor(fluss && cent > 0 ? .sbGreenStrong : !fluss && cent < 0 ? .sbRedStrong : .primary)
         }
         .fontWeight(fett ? .semibold : nil)

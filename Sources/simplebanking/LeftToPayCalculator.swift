@@ -23,7 +23,7 @@ enum LeftToPayCalculator {
     }()
 
     /// Tatsächliche Zyklusgrenzen für „Noch offen":
-    /// - Standard = NOMINALER Gehaltszyklus (Gehaltstag → Gehaltstag, OHNE Toleranz).
+    /// - Standard = Gehaltstag → Gehaltstag, vor einem Wochenende oder Feiertag der Banktag davor.
     /// - Wenn `actualSalaryArrival` gesetzt ist (real erkannte Gehalts-Gutschrift)
     ///   und zu diesem Zyklus gehört (bis zu fünf Tage vor dem Gehaltstag oder danach)
     ///   → Start = dieses Eingangsdatum.
@@ -37,16 +37,15 @@ enum LeftToPayCalculator {
         today: Date = Date(),
         actualSalaryArrival: Date? = nil
     ) -> (start: Date, end: Date) {
-        let cal = Calendar.current
-        let nominalStart = cycleStart(salaryDay: salaryDay, toleranceBefore: 0, today: today)
-        // Den Tag stellt der Nutzer ein. Kommt das Geld sonst um den 15. statt am 1., fehlt am 2. nichts.
-        let passend = actualSalaryArrival.flatMap { abs(cal.tage(von: cal.folgetermin(salaryDay, monate: 0, nach: $0), bis: $0)) <= 5 ? $0 : nil }
-        let ende = Faelligkeit.gehalt(tag: salaryDay, heute: today, letzterEingang: passend, cal)
+        let cal = Calendar.current, heute = cal.startOfDay(for: today)
+        let ende = Faelligkeit.gehalt(tag: salaryDay, heute: heute, letzterEingang: actualSalaryArrival, cal)
+        // Der letzte Gehaltstag bis heute. Der für den 1. Januar liegt im Dezember.
+        let start = [1, 0, -1].map { cal.banktag(bis: cal.termin(salaryDay, monate: $0, nach: heute)) }.first { $0 <= heute } ?? heute
         if let arrival = actualSalaryArrival {
-            let a = cal.startOfDay(for: arrival), heute = cal.startOfDay(for: today)
-            if (cal.tage(von: a, bis: nominalStart) <= 5 || ende <= heute) && a <= heute { return (a, ende) }
+            let a = cal.startOfDay(for: arrival)
+            if (cal.tage(von: a, bis: start) <= 5 || ende <= heute) && a <= heute { return (a, ende) }
         }
-        return (nominalStart, ende)
+        return (start, ende)
     }
 
     // MARK: - Cycle boundaries
@@ -55,17 +54,6 @@ enum LeftToPayCalculator {
     // "what is this cycle" is consistent across the app. The resolved salary
     // day is clamped to the actual days-in-target-month, so a 31 stays a 31
     // in March but becomes a 30 in April.
-
-    /// Start of the current cycle = most recent salary day on or before today,
-    /// shifted earlier by `toleranceBefore` days so payments booked within the
-    /// pre-arrival window still count as "new cycle".
-    static func cycleStart(salaryDay: Int, toleranceBefore: Int = 0, today: Date) -> Date {
-        let cal = Calendar.current
-        let anchor = resolvedSalaryDate(salaryDay: salaryDay, anchorMonth: today,
-                                        toleranceBefore: toleranceBefore, forEnd: false, today: today)
-        let start = cal.date(byAdding: .day, value: -toleranceBefore, to: anchor) ?? anchor
-        return cal.startOfDay(for: start)
-    }
 
     /// End of the current cycle = next salary day strictly after today,
     /// shifted later by `toleranceAfter` days. `toleranceBefore` wird nur
@@ -76,14 +64,12 @@ enum LeftToPayCalculator {
                          today: Date) -> Date {
         let cal = Calendar.current
         let anchor = resolvedSalaryDate(salaryDay: salaryDay, anchorMonth: today,
-                                        toleranceBefore: toleranceBefore, forEnd: true, today: today)
+                                        toleranceBefore: toleranceBefore, today: today)
         let end = cal.date(byAdding: .day, value: toleranceAfter, to: anchor) ?? anchor
         return cal.startOfDay(for: end)
     }
 
-    /// Resolves the salary date for the cycle boundary:
-    /// - `forEnd == false`: most recent resolved salary date ≤ today (within toleranceBefore)
-    /// - `forEnd == true`:  next resolved salary date > today (within toleranceBefore)
+    /// Next resolved salary date > today.
     ///
     /// `toleranceBefore` bestimmt, ab wann wir „Gehalt ist angekommen" annehmen —
     /// nominaler Tag minus Before-Toleranz. Die After-Toleranz spielt für die
@@ -92,7 +78,6 @@ enum LeftToPayCalculator {
         salaryDay: Int,
         anchorMonth: Date,
         toleranceBefore: Int,
-        forEnd: Bool,
         today: Date
     ) -> Date {
         let cal = Calendar.current
@@ -105,23 +90,9 @@ enum LeftToPayCalculator {
         let todayDay = cal.component(.day, from: today)
         let thisMonthDay = cal.component(.day, from: thisMonthSalary)
         // „Gehalt ist schon angekommen (oder im Pre-Fenster)" sobald heute >= salaryDay - toleranceBefore
-        let salaryInPast = todayDay >= thisMonthDay - toleranceBefore
-
-        if forEnd {
-            if salaryInPast {
-                let nextMonthStart = cal.date(byAdding: .month, value: 1, to: thisMonthStart) ?? today
-                return saveSalaryDate(in: nextMonthStart, nominalDay: salaryDay)
-            } else {
-                return thisMonthSalary
-            }
-        } else {
-            if salaryInPast {
-                return thisMonthSalary
-            } else {
-                let prevMonthStart = cal.date(byAdding: .month, value: -1, to: thisMonthStart) ?? today
-                return saveSalaryDate(in: prevMonthStart, nominalDay: salaryDay)
-            }
-        }
+        guard todayDay >= thisMonthDay - toleranceBefore else { return thisMonthSalary }
+        let nextMonthStart = cal.date(byAdding: .month, value: 1, to: thisMonthStart) ?? today
+        return saveSalaryDate(in: nextMonthStart, nominalDay: salaryDay)
     }
 
     /// Builds a safe salary-day Date for the given target month, clamping the

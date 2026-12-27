@@ -75,16 +75,16 @@ struct BankingTools {
                 next salary arrives. Computed by the simplebanking app during its last refresh \
                 and read from a snapshot here, so every account carries an `updated_at` \
                 timestamp – mention it if the data looks stale. `open_this_cycle` marks the \
-                items counted towards `open_total_eur`. `forecast_until_salary` and \
-                `forecast_30_days` say whether the money lasts (enough, tight or not_enough), \
-                judged by what comparable past periods on this account really cost. Until the \
-                salary, compare `free_eur` (balance minus pending, fixed costs, savings and \
-                buffer) with the everyday spending: `expected_spending_eur` is the average, \
-                `low_spending_eur` and `high_spending_eur` are a cheap and an expensive period of \
-                the same length. Beyond it, `lowest_balance_eur` is the expected low point. Quote \
-                the average first and never as a promise. With the salary 30 or more days away, \
-                only `forecast_until_salary` is there. Both are missing when the app has too \
-                little history or no usable balance.
+                items counted towards `open_total_eur`. `forecast_until_salary`, or \
+                `forecast_30_days` on an account without a salary, says whether the money lasts \
+                (enough, tight or not_enough). The calculation: `free_eur` (balance minus \
+                pending, fixed costs, savings and buffer) plus `fixed_income_eur` minus `days` \
+                times `everyday_per_day_eur`, a normal day of the last six months. \
+                `lowest_balance_eur` is the resulting low point including the buffer. Enough \
+                means at least a week of everyday spending is left; not_enough means the fixed \
+                costs alone don't fit or more than a week is missing. One-off expenses are left \
+                out and irregular income only counts once it arrived, so never quote it as a \
+                promise. Missing when the app has too little history or no usable balance.
                 """,
                 properties: [
                     "account_id": prop("string", "Filter by account slot ID (optional)")

@@ -282,8 +282,8 @@ enum AttentionInboxDetector {
                 ? L10n.t("Voraussichtlich reicht es nicht, am engsten wird der \(am)", "It probably won't be enough. The tightest day is \(am).")
                 : L10n.t("Voraussichtlich reicht es nicht.", "It probably won't be enough."),
             // Dieselbe Zahl wie der Tiefpunkt der Kurve auf dem iPhone.
-            detail: tief.stand < 0 ? L10n.t("Dann steht das Konto wohl bei \(euro(tief.stand))", "The balance will probably be \(euro(tief.stand))")
-                : L10n.t("Dann steht das Konto wohl bei \(euro(tief.stand)), das ist unter deinem Puffer", "The balance will probably be \(euro(tief.stand)), below your buffer"),
+            detail: tief < 0 ? L10n.t("Dann steht das Konto wohl bei \(euro(tief))", "The balance will probably be \(euro(tief))")
+                : L10n.t("Dann steht das Konto wohl bei \(euro(tief)), das ist unter deinem Puffer", "The balance will probably be \(euro(tief)), below your buffer"),
             relatedTxId: nil,
             // Schwankt das Urteil, bleibt es bis zum Gehalt bei einem Hinweis.
             snoozeKey: "tight:\(slot):\(AbosForecast.dayKey(lage.termin ?? wechsel ?? lage.heute).prefix(7))",

@@ -6,7 +6,7 @@ import Foundation
 /// Wann eine feste Zahlung wieder fällig ist und wie viel bis zum Gehalt frei bleibt.
 enum Faelligkeit {
     /// So lange zählt ein verstrichener Termin noch als offen, etwa nach einem Wochenende.
-    /// Gemessen an 4.116 Buchungen: Was fünf Tage überfällig ist, kommt nur noch in jedem sechsten Fall.
+    /// Was fünf Tage überfällig ist, kommt meist nicht mehr.
     /// Seltenere Zahlungen schwanken stärker. Überall hier heißt ein negativer Takt Tage: -7 ist wöchentlich.
     static func verzug(monate: Int) -> Int { monate < 0 ? 3 : monate == 1 ? 5 : 15 }
 
@@ -56,21 +56,53 @@ enum Faelligkeit {
         amWochenende ? t : kalender.banktag(ab: t)
     }
 
-    /// Der nächste Gehaltstag nach heute. Vor einem Wochenende kommt das Gehalt früher:
+    // MARK: Gehalt
+
+    /// Der Tag im Monat, auf den das Gehalt vereinbart ist: der späteste der letzten sechs Eingänge, älteste zuerst. Vor einem Wochenende
+    /// oder Feiertag kam es früher. Was weiter als fünf Tage vom letzten Eingang liegt, war eine Sonderzahlung.
+    /// `gewaehlt`: Gegen einen Tag, den jemand selbst gewählt hat, braucht es drei Eingänge. Ein einzelner kann der frühe gewesen sein.
+    static func gehaltstag(_ eingaenge: [Date], gewaehlt: Bool = false, _ kalender: Calendar) -> Int? {
+        guard let letzter = eingaenge.last else { return nil }
+        let tag = kalender.component(.day, from: letzter)
+        // Vom nächsten Termin aus gezählt, nicht nach der Zahl im Kalender: Der 30. gehört zum 1. danach.
+        let tage = eingaenge.suffix(6).map { (spaeter: kalender.tage(von: kalender.folgetermin(tag, monate: 0, nach: $0), bis: $0), tag: kalender.component(.day, from: $0)) }
+            .filter { abs($0.spaeter) <= 5 }
+        return gewaehlt && tage.count < 3 ? nil : tage.max { $0 < $1 }?.tag
+    }
+
+    /// Ein gewählter Tag bis zu fünf Tage neben dem erkannten meint dasselbe Gehalt, und der erkannte ist genauer.
+    static func gehaltstag(gewaehlt: Int, erkannt: Int?) -> Int {
+        guard let erkannt else { return gewaehlt }
+        let daneben = abs(erkannt - gewaehlt)
+        return min(daneben, 31 - daneben) <= 5 ? erkannt : gewaehlt
+    }
+
+    /// Wann das nächste Gehalt nach heute erwartet wird. Fällt der Tag auf ein Wochenende oder einen Feiertag, am Banktag davor.
     /// Ist es in den fünf Tagen davor schon da, zählt der Termin danach. Ist es fällig und noch nicht da, bleibt es
     /// bis zu fünf Tage bei diesem Termin.
     static func gehalt(tag: Int, heute: Date, letzterEingang: Date?, _ kalender: Calendar) -> Date {
-        func danach(_ d: Date) -> Date {
-            let t = kalender.termin(tag, monate: 0, nach: d)
-            return t > d ? t : kalender.termin(tag, monate: 1, nach: d)
-        }
-        let h = kalender.startOfDay(for: heute), t = danach(h)
+        let h = kalender.startOfDay(for: heute)
+        func vereinbart(_ n: Int) -> Date { kalender.termin(tag, monate: n, nach: h) }
+        func erwartet(_ n: Int) -> Date { kalender.banktag(bis: vereinbart(n)) }
+        // Für den 1. Januar kommt es am 31. Dezember, dann ist erst der übernächste Monat dran.
+        let n = (0...2).first { erwartet($0) > h } ?? 2, t = erwartet(n)
         guard let letzterEingang else { return t }
-        if kalender.tage(von: letzterEingang, bis: t) <= 5 { return danach(t) }
-        let faellig = kalender.termin(tag, monate: -1, nach: t)
-        let fehlt = kalender.folgetermin(tag, monate: 0, nach: letzterEingang) < faellig
+        if kalender.tage(von: letzterEingang, bis: t) <= 5 { return erwartet(n + 1) }
+        let faellig = erwartet(n - 1), gehoertZu = kalender.folgetermin(tag, monate: 0, nach: letzterEingang)
+        // Kommt das Geld sonst um den 15. und eingestellt ist der 1., fehlt am 2. nichts.
+        let fehlt = gehoertZu < vereinbart(n - 1) && abs(kalender.tage(von: gehoertZu, bis: letzterEingang)) <= 5
             && kalender.tage(von: faellig, bis: h) <= 5 && kalender.tage(von: letzterEingang, bis: h) <= 62
         return fehlt ? faellig : t
+    }
+
+    /// Dieses Gehalt und jedes weitere vor `ende`.
+    static func gehaelter(ab erstes: Date, tag: Int, vor ende: Date, _ kalender: Calendar) -> [Date] {
+        var alle: [Date] = [], t = erstes
+        while t < ende {
+            alle.append(t)
+            t = kalender.banktag(bis: kalender.folgetermin(tag, monate: alle.count, nach: erstes))
+        }
+        return alle
     }
 
     /// Bis wann offene Posten vom jetzigen Geld abgehen: bis zum Gehalt. Ist das überfällig, zählt auch, was heute abgeht.
@@ -134,6 +166,13 @@ extension Calendar {
     func banktag(ab d: Date) -> Date {
         var t = d
         while !istBanktag(t) { t = date(byAdding: .day, value: 1, to: startOfDay(for: t)) ?? .distantFuture }
+        return t
+    }
+
+    /// `d` selbst, wenn die Bank dann bucht, sonst der letzte Tag davor, an dem sie es tut.
+    func banktag(bis d: Date) -> Date {
+        var t = startOfDay(for: d)
+        while !istBanktag(t) { t = date(byAdding: .day, value: -1, to: t) ?? .distantPast }
         return t
     }
 

@@ -18,7 +18,7 @@ final class EingaengeTests: XCTestCase {
     func test_dreiMonateHintereinanderSindEineReihe() throws {
         let miete = [(8, 41000), (9, 40000), (10, 42000)].map { Eingaenge.Eingang(name: "Untermieter", datum: tag($0.0, 3), cent: $0.1) }
         let r = try XCTUnwrap(reihen(miete, tag(10, 20)).first)
-        XCTAssertEqual(r, .init(letzte: 2, alle: [0, 1, 2], mal: 3, cent: 40000, tag: 3, termin: tag(11, 3), vorbei: false))
+        XCTAssertEqual(r, .init(letzte: 2, alle: [0, 1, 2], mal: 3, tag: 3, termin: tag(11, 3), vorbei: false))
         // Fünf Tage überfällig zählt noch, sechs nicht mehr.
         XCTAssertEqual(reihen(miete, tag(11, 8)).first?.vorbei, false)
         XCTAssertEqual(reihen(miete, tag(11, 9)).first?.vorbei, true)
@@ -28,6 +28,17 @@ final class EingaengeTests: XCTestCase {
         // Ein Viertel mehr oder weniger ist noch dieselbe Zahlung, mehr nicht.
         XCTAssertEqual(reihen([.init(name: "Untermieter", datum: tag(7, 3), cent: 31500)] + miete, tag(10, 20)).first?.mal, 4)
         XCTAssertEqual(reihen([.init(name: "Untermieter", datum: tag(7, 3), cent: 31499)] + miete, tag(10, 20)).first?.mal, 3)
+    }
+
+    /// Wer jede Woche mal mehr, mal weniger überweist, trifft irgendwann dreimal denselben Tag. Fest ist das nicht.
+    func test_werOefterZahltHatKeinenFestenTag() {
+        let woche = (0..<14).map { Eingaenge.Eingang(name: "Kurierdienst", datum: kalender.date(byAdding: .day, value: 7 * $0, to: tag(7, 2))!, cent: [4000, 5000, 4500][$0 % 3]) }
+        XCTAssertEqual(reihen(woche, tag(10, 5)), [])
+        let miete = (7...10).map { Eingaenge.Eingang(name: "Untermieter", datum: tag($0, 3), cent: 40000) }
+        func dazu(_ cent: Int...) -> Int? {
+            reihen(miete + cent.enumerated().map { .init(name: "Untermieter", datum: tag(9, 13 + 7 * $0.offset), cent: $0.element) }, tag(10, 20)).first?.mal
+        }
+        XCTAssertEqual([dazu(40000), dazu(19999, 19999), dazu(20000, 20000)], [4, 4, nil], "einmal extra oder etwas Kleines ändert nichts")
     }
 
     func test_bisZumGehaltMeintDenHauptjob() {
@@ -42,36 +53,32 @@ final class EingaengeTests: XCTestCase {
         XCTAssertEqual(Eingaenge.gehaelter([.init(name: "Flohmarkt", datum: tag(10, 27), cent: 9000)], heute: tag(11, 5)), [])
     }
 
-    /// Ein „Reicht“ darf nur auf Geld bauen, das mindestens viermal kam: mit dem kleinsten der letzten drei Beträge, einen Tag später.
-    func test_verlassIstErstAbDemViertenMal() throws {
-        let heute = tag(11, 10)
-        let lohn = [(7, 250000), (8, 230000), (9, 240000), (10, 235000)].map { Eingaenge.Eingang(name: "Werkstatt", datum: tag($0.0, 25), cent: $0.1, gehalt: true) }
-        let miete = [7, 8, 9, 10].map { Eingaenge.Eingang(name: "Untermieter", datum: tag($0, 12), cent: 40000) }
-        func posten(_ lohn: [Eingaenge.Eingang], _ miete: [Eingaenge.Eingang], termin: Date? = nil, tage: Int = 30) -> [Vorschau.Posten]? {
-            Eingaenge.verlaesslich(reihen(miete, heute), gehalt: (lohn, termin ?? tag(11, 25), 25), tage: tage, heute: heute, kalender)
-        }
-        let nebenbei = [7, 8, 9, 10].map { Eingaenge.Eingang(name: "Hausverwaltung", datum: tag($0, 28), cent: 25000) }
-        XCTAssertEqual(posten(lohn, nebenbei), [.init(tag: 16, cent: 230000), .init(tag: 19, cent: 25000)])
-        XCTAssertEqual(posten(lohn, Array(nebenbei.dropFirst())), [.init(tag: 16, cent: 230000)])
-        // Vor dem Gehalt zählt nichts, so wie im Urteil bis zum Gehalt. Ohne Gehalt zählt der ganze Zeitraum.
-        XCTAssertEqual(posten(lohn, miete), [.init(tag: 16, cent: 230000)])
-        XCTAssertEqual(Eingaenge.verlaesslich(reihen(miete, heute), gehalt: nil, tage: 30, heute: heute, kalender), [.init(tag: 3, cent: 40000)])
-        XCTAssertNil(posten(Array(lohn.dropFirst()), miete), "nach drei Gehältern reicht das Urteil nur bis zum nächsten")
-        // Am letzten Tag käme das Geld zu spät.
-        XCTAssertEqual(posten(lohn, [], tage: 16), [])
-        // Ein überfälliges Gehalt zählt erst zum nächsten Termin.
-        XCTAssertEqual(posten(lohn, [], termin: tag(11, 9)), [])
-        XCTAssertEqual(Eingaenge.verlaesslich([], gehalt: nil, tage: 30, heute: heute, kalender), [])
+    // MARK: - Gehaltstag
+
+    /// Vor einem Wochenende oder Feiertag kommt es früher. Vereinbart ist also der späteste der letzten sechs Tage.
+    func test_gehaltstagAusDenEingaengen() {
+        func erkannt(_ d: [Date]) -> Int? { Faelligkeit.gehaltstag(d, kalender) }
+        XCTAssertEqual(erkannt([tag(6, 25), tag(7, 24), tag(8, 25), tag(9, 25), tag(10, 23)]), 25, "der 25. Oktober war ein Sonntag")
+        XCTAssertEqual(erkannt([tag(9, 1), tag(10, 1), tag(10, 30), tag(12, 1), tag(12, 31)]), 1, "auch über den Monatswechsel")
+        XCTAssertEqual(erkannt([tag(6, 30), tag(7, 31), tag(8, 31), tag(9, 30)]), 31)
+        XCTAssertEqual(erkannt([tag(7, 1), tag(8, 3), tag(9, 15), tag(10, 15)]), 15, "nach einem Wechsel gilt der neue")
+        XCTAssertEqual(erkannt([tag(1, 14), tag(2, 11), tag(3, 11), tag(4, 10), tag(5, 11), tag(6, 11), tag(7, 10)]), 11, "sechs Monate reichen zurück")
+        XCTAssertNil(erkannt([]))
+        // Ein gewählter Tag bis zu fünf Tage daneben meint dasselbe Gehalt.
+        XCTAssertEqual([(15, 12), (15, 9), (1, 31), (28, nil)].map { Faelligkeit.gehaltstag(gewaehlt: $0.0, erkannt: $0.1) }, [12, 15, 31, 28])
     }
 
-    /// Für die Kurve: Wer in zwei Monaten gezahlt hat, zahlt vermutlich wieder. Alles andere war einmalig oder hat einen Termin.
-    func test_sonstigeEinnahmen() {
-        let heute = tag(11, 10)
-        let miete = [8, 9, 10].map { Eingaenge.Eingang(name: "Untermieter", datum: tag($0, 12), cent: 40000) }
-        let e = miete + [.init(name: "Flohmarkt", datum: tag(9, 2), cent: 3000), .init(name: "Flohmarkt", datum: tag(10, 30), cent: 8000),
-                         .init(name: "Tante", datum: tag(10, 1), cent: 5000), .init(name: "Tante", datum: tag(10, 20), cent: 5000),
-                         .init(name: "Verein", datum: tag(3, 1), cent: 7000), .init(name: "Verein", datum: tag(10, 5), cent: 7000),
-                         .init(name: "Werkstatt", datum: tag(9, 25), cent: 240000, gehalt: true), .init(name: "Werkstatt", datum: tag(10, 25), cent: 240000, gehalt: true)]
-        XCTAssertEqual(Eingaenge.sonstige(e, reihen(e, heute), heute: heute, kalender), [3, 4])
+    func test_gehaltKommtAmBanktagDavor() {
+        func naechstes(_ t: Int, _ heute: Date, _ letztes: Date? = nil) -> Date { Faelligkeit.gehalt(tag: t, heute: heute, letzterEingang: letztes, kalender) }
+        XCTAssertEqual(naechstes(15, tag(11, 10)), tag(11, 13), "der 15. ist ein Sonntag")
+        XCTAssertEqual(naechstes(25, tag(12, 10)), tag(12, 24), "Weihnachten")
+        XCTAssertEqual(naechstes(31, tag(2, 1, 2027)), tag(2, 26, 2027), "Monatsende am Sonntag")
+        XCTAssertEqual([tag(12, 30), tag(12, 31)].map { naechstes(1, $0) }, [tag(12, 31), tag(2, 1, 2027)], "Neujahr")
+        XCTAssertEqual(naechstes(1, tag(12, 31), tag(12, 31)), tag(2, 1, 2027))
+        // Am 13. fällig und nicht da: fünf Tage bleibt es dabei.
+        XCTAssertEqual([14, 18, 19].map { naechstes(15, tag(11, $0), tag(10, 15)) }, [tag(11, 13), tag(11, 13), tag(12, 15)])
+        // Kommt das Geld sonst um den 15. und eingestellt ist der 1., fehlt am 2. nichts.
+        XCTAssertEqual(naechstes(1, tag(12, 2), tag(11, 13)), tag(12, 31))
+        XCTAssertEqual(Faelligkeit.gehaelter(ab: tag(12, 31), tag: 1, vor: tag(3, 2, 2027), kalender), [tag(12, 31), tag(2, 1, 2027), tag(3, 1, 2027)], "keins doppelt")
     }
 }

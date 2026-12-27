@@ -9,32 +9,32 @@ import XCTest
 
 final class LeftToPayCalculatorTests: XCTestCase {
 
-    // MARK: - cycleStart / cycleEnd boundaries
+    // MARK: - cycleBounds
 
     func test_cycleBoundaries_midMonthSalary_middleOfCycle() {
         // salary day 15, today = April 20 → cycle = April 15 ... May 15
-        let today = day(2026, 4, 20)
-        let start = LeftToPayCalculator.cycleStart(salaryDay: 15, today: today)
-        let end   = LeftToPayCalculator.cycleEnd(salaryDay: 15, today: today)
-        XCTAssertEqual(start, day(2026, 4, 15))
-        XCTAssertEqual(end,   day(2026, 5, 15))
+        let b = LeftToPayCalculator.cycleBounds(salaryDay: 15, today: day(2026, 4, 20))
+        XCTAssertEqual([b.start, b.end], [day(2026, 4, 15), day(2026, 5, 15)])
     }
 
+    /// Der 25. April 2026 ist ein Samstag, da kommt das Gehalt am Freitag davor.
     func test_cycleBoundaries_beforeSalaryThisMonth_previousCycle() {
-        // salary day 25, today = April 10 → cycle = March 25 ... April 25
-        let today = day(2026, 4, 10)
-        let start = LeftToPayCalculator.cycleStart(salaryDay: 25, today: today)
-        let end   = LeftToPayCalculator.cycleEnd(salaryDay: 25, today: today)
-        XCTAssertEqual(start, day(2026, 3, 25))
-        XCTAssertEqual(end,   day(2026, 4, 25))
+        let b = LeftToPayCalculator.cycleBounds(salaryDay: 25, today: day(2026, 4, 10))
+        XCTAssertEqual([b.start, b.end], [day(2026, 3, 25), day(2026, 4, 24)])
+    }
+
+    /// Das Gehalt für den 1. Januar kommt am 31. Dezember. Am Silvestertag beginnt also schon der neue Zyklus.
+    func test_cycleBounds_gehaltstagAufEinemFeiertagImNaechstenMonat() {
+        func b(_ tag: Int) -> [Date] { let b = LeftToPayCalculator.cycleBounds(salaryDay: 1, today: day(2026, 12, tag)); return [b.start, b.end] }
+        XCTAssertEqual(b(30), [day(2026, 12, 1), day(2026, 12, 31)])
+        XCTAssertEqual(b(31), [day(2026, 12, 31), day(2027, 2, 1)])
     }
 
     /// Eingestellt ist der 1., das Geld kommt aber um den 15.: Dann fehlt am 2. nichts. Sonst zählten bis zum 6. nur die
     /// Abbuchungen bis morgen, und der freie Betrag wäre viel zu hoch.
     func test_cycleBounds_eingestellterTagPasstNichtZumEingang() {
         let b = LeftToPayCalculator.cycleBounds(salaryDay: 1, today: day(2026, 12, 2), actualSalaryArrival: day(2026, 11, 13))
-        XCTAssertEqual(b.start, day(2026, 12, 1))
-        XCTAssertEqual(b.end, day(2027, 1, 1))
+        XCTAssertEqual([b.start, b.end], [day(2026, 12, 1), day(2026, 12, 31)])
     }
 
     /// Kam das Gehalt früher, beginnt der Zyklus an diesem Tag, auch wenn der Gehaltstag inzwischen vorbei ist.
@@ -82,14 +82,10 @@ final class LeftToPayCalculatorTests: XCTestCase {
     // MARK: - Tolerance window
 
     /// Preset "beginning of month" = salary day 1, toleranceBefore=4, toleranceAfter=1.
-    /// Today = April 15 → cycle start = April 1 − 4 = March 28,
-    /// cycle end = May 1 + 1 = May 2 (salary might arrive 1 day late, asymmetric).
+    /// Today = April 15 → cycle end = May 1 + 1 = May 2 (salary might arrive 1 day late, asymmetric).
     func test_cycleBoundaries_asymmetricTolerance() {
-        let today = day(2026, 4, 15)
-        let start = LeftToPayCalculator.cycleStart(salaryDay: 1, toleranceBefore: 4, today: today)
-        let end   = LeftToPayCalculator.cycleEnd(salaryDay: 1, toleranceBefore: 4, toleranceAfter: 1, today: today)
-        XCTAssertEqual(start, day(2026, 3, 28))
-        XCTAssertEqual(end,   day(2026, 5, 2))
+        let end = LeftToPayCalculator.cycleEnd(salaryDay: 1, toleranceBefore: 4, toleranceAfter: 1, today: day(2026, 4, 15))
+        XCTAssertEqual(end, day(2026, 5, 2))
     }
 
     // MARK: - compute()

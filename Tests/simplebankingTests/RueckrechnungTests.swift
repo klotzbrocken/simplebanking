@@ -4,11 +4,11 @@ import XCTest
 /// Der Rücktest zu „Reicht mein Geld?“ an eigenen Kontoauszügen. Läuft nur, wenn eine Umgebungsvariable den Ordner nennt:
 /// `RUECKRECHNUNG=<Ordner> swift test --filter RueckrechnungTests`, mit `KONTO=bunq` nur eins davon und mit `SCHRITT=5` jeder fünfte Tag.
 /// Er legt nichts ab und gibt nur Anteile aus, nie eine Buchung.
-/// Abnahme (Lastenheft „Geldfragen“): „Reicht“ ist höchstens in 10 % der Fälle falsch, die Spanne trifft in 75 bis 95 %.
-/// Eine einmalige große Zahlung kann niemand vorhersehen, und die App rechnet sie ausdrücklich nicht ein. Darum steht sie getrennt.
+/// Abnahme: „Reicht“ ist höchstens in 10 % der Fälle falsch, „Reicht nicht“ höchstens in 25 %.
+/// Eine einmalige große Ausgabe kann niemand vorhersehen, und die App rechnet sie ausdrücklich nicht ein. Darum steht sie getrennt.
 final class RueckrechnungTests: XCTestCase {
     private struct Auszug { let name: String, buchungen: [TransactionsResponse.Transaction] }
-    private struct Tag: Sendable { let vorschau: Vorschau, fest: Int, weg: Int, einmalig: Bool }
+    private struct Fall: Sendable { let vorschau: Vorschau, weg: Int, einmalig: Bool }
 
     func test_reichtIstSeltenFalsch() throws {
         guard let ordner = ProcessInfo.processInfo.environment["RUECKRECHNUNG"] else { throw XCTSkip("nur auf Zuruf") }
@@ -19,56 +19,58 @@ final class RueckrechnungTests: XCTestCase {
         let auszuege = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: ordner), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension.lowercased() == "csv" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.flatMap(lies)
         XCTAssertFalse(auszuege.isEmpty)
-        print("RÜCKTEST Konto | Tage | geprüft | Spanne trifft | Reicht falsch | ohne Einmaliges | heutige Zahl als Ja falsch | Reicht nicht falsch | Knapp")
-        for a in auszuege where a.name.hasPrefix(ProcessInfo.processInfo.environment["KONTO"] ?? "") {
-            let zuordnung = RecurringAssignments.decode("")
-            let alle = Reichweite.Konto(buchungen: a.buchungen, gebucht: a.buchungen.compactMap(Reichweite.Buchung.init),
-                                        liste: Verpflichtungen.liste(buchungen: a.buchungen, dauerauftraege: [], zuordnung: zuordnung, jetzt: a.buchungen.compactMap(\.regelbuchung.datum).max() ?? Date()),
-                                        zuordnung: zuordnung, saldo: 0)
-            for tage in [14, 30] { try pruefe(a.name, alle, tage: tage, schritt: schritt) }
-        }
+        print("RÜCKTEST Konto | Tage | geprüft | Reicht falsch | ohne Einmaliges | Reicht nicht falsch | Knapp")
+        for a in auszuege where a.name.hasPrefix(ProcessInfo.processInfo.environment["KONTO"] ?? "") { pruefe(a, schritt: schritt) }
     }
 
-    private func pruefe(_ name: String, _ alle: Reichweite.Konto, tage: Int, schritt: Int) throws {
-        let kalender = Calendar.current, daten = alle.gebucht.map(\.datum)
-        guard let beginn = daten.min(), let ende = daten.max() else { return }
-        let von = Vorschau.mindestens(tage), bis = kalender.tage(von: beginn, bis: ende) - tage
-        guard von <= bis else { return print("RÜCKTEST \(name) | \(tage) | zu kurz") }
-        let versatz = Array(stride(from: von, through: bis, by: schritt))
-        let gemessen = Sammler<Tag>()
-        DispatchQueue.concurrentPerform(iterations: versatz.count) { i in
-            let tag = kalender.date(byAdding: .day, value: versatz[i], to: beginn)!, ziel = kalender.date(byAdding: .day, value: tage, to: tag)!
-            // Die App sieht 400 Tage.
-            let ab = kalender.date(byAdding: .day, value: -400, to: tag)!
-            var k = alle
-            k.buchungen = alle.buchungen.filter { ($0.regelbuchung.datum ?? .distantPast) >= ab }
-            k = Reichweite.damals(k, am: tag)
-            k.gehalt = (ziel, 1)
-            guard let v = Reichweite.vorschau(k) else { return }
-            let offen = LeftToPayCalculator.offen(kandidaten: k.liste, zuordnung: k.zuordnung, gehaltAm: ziel, heute: tag)
-            gemessen.dazu(Tag(vorschau: v, fest: Glatt.cents(offen.kosten + offen.sparen), weg: Reichweite.abgang(alle, von: tag, bis: ziel),
-                              einmalig: alle.gebucht.contains { !$0.eigen && $0.datum >= tag && $0.datum < ziel && -2 * $0.regel.cent > v.monat }))
+    private func pruefe(_ a: Auszug, schritt: Int) {
+        let kalender = Calendar.current, zuordnung = RecurringAssignments.decode("")
+        // Geprüft werden die Ausgaben. Einnahmen fehlen auf beiden Seiten, nur Erstattungen bleiben.
+        let gebucht = a.buchungen.compactMap(Reichweite.Buchung.init), erstattet = Set(Erstattungen.finde(gebucht.map(\.regel), kalender).paare.map(\.eingang))
+        let dabei = gebucht.indices.filter { gebucht[$0].regel.cent < 0 || erstattet.contains($0) }.map { gebucht[$0] }, schluessel = Set(dabei.map(\.schluessel))
+        guard let beginn = dabei.map(\.datum).min(), let ende = dabei.map(\.datum).max() else { return }
+        let buchungen = a.buchungen.filter { schluessel.contains($0.anreicherungsSchluessel) }
+        @Sendable func konto(_ b: [TransactionsResponse.Transaction], _ g: [Reichweite.Buchung], am tag: Date) -> Reichweite.Konto {
+            .init(buchungen: b, gebucht: g, liste: Verpflichtungen.liste(buchungen: b, dauerauftraege: [], zuordnung: zuordnung, jetzt: tag), zuordnung: zuordnung, saldo: 0, heute: tag)
         }
-        let t = gemessen.alle
-        func anteil(_ falsch: Int, _ von: Int) -> Double { von == 0 ? 0 : 100 * Double(falsch) / Double(von) }
-        var reicht = (falsch: 0, einmalig: 0, alle: 0), nicht = (falsch: 0, alle: 0), heute = (falsch: 0, alle: 0), knapp = 0
-        // Teststände sind Vielfache dessen, was damals üblich war, nicht die echten Kontostände.
-        let vielfache = [50, 75, 100, 125, 150, 200]
-        for x in t { for m in vielfache {
-            let geld = x.vorschau.bedarf[(x.vorschau.bedarf.count - 1) / 2] * m / 100, reichte = x.weg <= geld
-            switch x.vorschau.urteil(geld) {
-            case .reicht: reicht.alle += 1; if !reichte { reicht.falsch += 1; if x.einmalig { reicht.einmalig += 1 } }
-            case .reichtNicht: nicht.alle += 1; if reichte { nicht.falsch += 1 }
-            case .knapp: knapp += 1
+        // Ein Übertrag aufs eigene Konto zählt, wenn er zu einem festen Posten gehört.
+        let fest = Set(konto(buchungen, dabei, am: ende).liste.flatMap(\.matchedTransactions).map(\.anreicherungsSchluessel))
+        let ausgaben = Reichweite.ausgaben(dabei).filter { !$0.eigen || fest.contains($0.schluessel) }
+        let zeitraeume = [3, 7, 14, 30], tage = kalender.tage(von: beginn, bis: ende), versatz = Array(stride(from: Vorschau.mindestens, through: tage, by: schritt))
+        let faelle = Sammler<Fall>()
+        DispatchQueue.concurrentPerform(iterations: versatz.count) { i in
+            // Das Konto, wie es an diesem Tag aussah. Die App sieht 400 Tage.
+            let tag = kalender.date(byAdding: .day, value: versatz[i], to: beginn)!, ab = kalender.date(byAdding: .day, value: -400, to: tag)!
+            var k = konto(buchungen.filter { (ab..<tag).contains($0.regelbuchung.datum ?? .distantPast) }, dabei.filter { (ab..<tag).contains($0.datum) }, am: tag)
+            for n in zeitraeume where versatz[i] + n <= tage {
+                let ziel = kalender.date(byAdding: .day, value: n, to: tag)!
+                k.gehalt = (ziel, 1)
+                guard let v = Reichweite.vorschau(k) else { continue }
+                let danach = ausgaben.filter { (tag..<ziel).contains($0.datum) }
+                faelle.dazu(Fall(vorschau: v, weg: danach.reduce(0) { $0 - $1.regel.cent },
+                                 einmalig: danach.contains { !fest.contains($0.schluessel) && -$0.regel.cent > 7 * v.alltag.amTag }))
             }
-            if geld >= x.fest { heute.alle += 1; if !reichte { heute.falsch += 1 } }
-        } }
-        let treffer = t.count { ($0.vorschau.spanne.von...$0.vorschau.spanne.bis).contains($0.weg) }, ohne = anteil(reicht.falsch - reicht.einmalig, reicht.alle)
-        print("RÜCKTEST " + ([name, "\(tage)", "\(t.count)"] + [anteil(treffer, t.count), anteil(reicht.falsch, reicht.alle), ohne, anteil(heute.falsch, heute.alle),
-            anteil(nicht.falsch, nicht.alle), anteil(knapp, t.count * vielfache.count)].map { String(format: "%.0f %%", $0) }).joined(separator: " | "))
-        XCTAssertLessThanOrEqual(ohne, 10, "\(name), \(tage) Tage: „Reicht“ zu oft falsch")
-        // Ein Testtag mehr oder weniger sagt nichts.
-        XCTAssertTrue(anteil(treffer + 1, t.count) >= 75 && anteil(treffer - 1, t.count) <= 95, "\(name), \(tage) Tage: Die Spanne trifft in \(treffer) von \(t.count)")
+        }
+        func anteil(_ falsch: Int, _ von: Int) -> Double { von == 0 ? 0 : 100 * Double(falsch) / Double(von) }
+        for n in zeitraeume {
+            let t = faelle.alle.filter { $0.vorschau.tage == n }
+            var reicht = (falsch: 0, einmalig: 0, alle: 0), nicht = (falsch: 0, alle: 0), knapp = 0
+            // Teststände sind Vielfache dessen, was die Rechnung erwartet, nicht die echten Kontostände.
+            let vielfache = [50, 75, 100, 125, 150, 200]
+            for x in t { for m in vielfache {
+                let geld = x.vorschau.bedarf * m / 100, reichte = x.weg <= geld
+                switch x.vorschau.urteil(geld) {
+                case .reicht: reicht.alle += 1; if !reichte { reicht.falsch += 1; if x.einmalig { reicht.einmalig += 1 } }
+                case .reichtNicht: nicht.alle += 1; if reichte { nicht.falsch += 1 }
+                case .knapp: knapp += 1
+                }
+            } }
+            let ohne = anteil(reicht.falsch - reicht.einmalig, reicht.alle)
+            print("RÜCKTEST " + ([a.name, "\(n)", "\(t.count)"] + [anteil(reicht.falsch, reicht.alle), ohne, anteil(nicht.falsch, nicht.alle), anteil(knapp, t.count * vielfache.count)]
+                .map { String(format: "%.0f %%", $0) }).joined(separator: " | "))
+            XCTAssertLessThanOrEqual(ohne, 10, "\(a.name), \(n) Tage: „Reicht“ zu oft falsch")
+            XCTAssertLessThanOrEqual(anteil(nicht.falsch, nicht.alle), 25, "\(a.name), \(n) Tage: „Reicht nicht“ zu oft falsch")
+        }
     }
 
     // MARK: - Lesen

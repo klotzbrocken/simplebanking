@@ -4132,7 +4132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 let offen = LeftToPayCalculator.offen(kandidaten: liste, zuordnung: zuordnung, gehaltAm: zyklus.end)
                 lagen[slot] = ohneUrteil.contains(slot) ? nil
                     : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
-                                            zyklusende: zyklus.end, letztesGehalt: eingang), behalten: profil == activeIdx)
+                                            zyklusende: zyklus.end, letztesGehalt: eingang))
                 if isUnified || profil == activeIdx {
                     einAusBuchungen += tief
                     sparKennungen.formUnion(EinAusDaten.sparKennungen(liste: liste, zuordnung: zuordnung))
@@ -4242,7 +4242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     if Task.isCancelled { return }
                     lagen[slot] = ohneUrteil.contains(slot) ? nil
                         : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
-                                                zyklusende: cycE, letztesGehalt: salaryArrival), behalten: slot == activeSlot)
+                                                zyklusende: cycE, letztesGehalt: salaryArrival))
                     if Task.isCancelled { return }
                     aufgaben += AttentionInboxDetector.aufgaben(tief, vertraege: liste, erwartet: erwartet, stand: Reichweite.abgerufenBis)
 

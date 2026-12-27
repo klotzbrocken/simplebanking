@@ -7,10 +7,9 @@ final class RechenfaelleTests: XCTestCase {
         struct Buchung: Decodable { let name: String, betrag: Double, datum: String, vorgemerkt: Bool?, zweck: String? }
         /// Alltag: immer derselbe Betrag, alle paar Tage bis gestern.
         struct Reihe: Decodable { let name: String, betrag: Double, ab: String, alleTage: Int }
-        /// „Reicht mein Geld?“, ohne `urteil` gibt es keins. `grenze`: So viel braucht der erwartete Verlauf.
-        struct Vorhersage: Decodable { let urteil: String?, von: Double?, bis: Double?, grenze: Double? }
-        /// `monat`: die nächsten 30 Tage.
-        struct Erwartet: Decodable { let offen: Double, termine: [String], gehaltAm: String, proTag: Double, vorschau, monat: Vorhersage? }
+        /// „Reicht mein Geld?“, ohne `urteil` gibt es keins. Ab `grenze` ist es knapp, ab `genug` reicht es.
+        struct Vorhersage: Decodable { let urteil: String?, amTag: Double?, grenze: Double?, genug: Double? }
+        struct Erwartet: Decodable { let offen: Double, termine: [String], gehaltAm: String, proTag: Double, vorschau: Vorhersage? }
         let name, heute: String, gehaltstag: Int, saldo: Double, puffer: Double?, reihen: [Reihe]?, buchungen: [Buchung], letztesGehalt: String?, erwartet: Erwartet
     }
 
@@ -47,13 +46,10 @@ final class RechenfaelleTests: XCTestCase {
             XCTAssertEqual(m.dailyBudget, fall.erwartet.proTag, accuracy: 0.001, fall.name)
             let konto = Reichweite.Konto(buchungen: buchungen, gebucht: buchungen.compactMap(Reichweite.Buchung.init), liste: liste, zuordnung: zuordnung,
                                          saldo: fall.saldo, pufferCent: Int((fall.puffer ?? 0) * 100), gehalt: (gehaltAm, fall.gehaltstag), heute: heute)
-            for (soll, monat) in [(fall.erwartet.vorschau, false), (fall.erwartet.monat, true)] {
-                guard let soll else { continue }
-                let v = Reichweite.vorschau(konto, monat: monat)
-                XCTAssertEqual(v?.urteil.rawValue, soll.urteil, fall.name)
-                XCTAssertEqual(v.map { [$0.spanne.von, $0.spanne.bis].map { Double($0) / 100 } }, soll.von.flatMap { von in soll.bis.map { [von, $0] } }, fall.name)
-                if let grenze = soll.grenze { XCTAssertEqual(v.map { Double($0.grenze) / 100 }, grenze, fall.name) }
-            }
+            guard let soll = fall.erwartet.vorschau else { continue }
+            let v = Reichweite.vorschau(konto)
+            XCTAssertEqual(v?.urteil.rawValue, soll.urteil, fall.name)
+            XCTAssertEqual(v.map { [$0.alltag.amTag, $0.grenze, $0.genug].map { Double($0) / 100 } } ?? [], [soll.amTag, soll.grenze, soll.genug].compactMap(\.self), fall.name)
         }
     }
 }
