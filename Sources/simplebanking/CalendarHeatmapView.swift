@@ -379,26 +379,11 @@ struct CalendarHeatmapView: View {
 
             // ── Kalender-Block (Wochentage + Grid) mit Rahmen ───────────
             VStack(spacing: 0) {
-            // Wochentagsbezeichnungen
-            HStack(spacing: 0) {
-                ForEach(weekdayLabels, id: \.self) { label in
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 4)
-
             // Kalender-Grid
             // Immer 6 Reihen (42 Zellen) → gleiche Zellhöhe in jedem Monat.
             // GeometryReader bestimmt die verfügbare Höhe; kein Spacer nötig.
             if isLoading {
-                Spacer()
-                ProgressView().controlSize(.regular).padding()
-                Spacer()
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let subMode  = (mode == .subscriptions)
                 let data     = subMode ? [:] : dataByDay
@@ -408,23 +393,28 @@ struct CalendarHeatmapView: View {
                 let charges  = subMode ? chargesByDay : [:]
                 let offset   = firstWeekdayOffset
                 let days     = daysInMonth
+                let schmal   = subMode ? Self.schmalesWochenende(subscriptionCharges.map(\.date)) : ladung.schmalesWochenende
 
                 GeometryReader { geo in
-                    let spacing: CGFloat = 4
-                    // cellH = exakt 1/6 der verfügbaren Höhe minus Abstände
+                    let spacing: CGFloat = 4, kopf: CGFloat = 14
+                    let breiten = Self.spalten(geo.size.width - 6 * spacing, schmalesWochenende: schmal)
+                    // cellH = exakt 1/6 der Höhe unter den Wochentagen, minus Abstände
                     // Kein zusätzliches vertikales Padding auf den Zellen!
-                    let cellH = (geo.size.height - 5 * spacing) / 6
+                    let cellH = (geo.size.height - kopf - 6 * spacing) / 6
                     // Ziffer oben links, Logos rechts daneben über die volle Höhe: Die Zelle ist
                     // breit, aber niedrig. Übereinander ragte alles in die nächste Reihe.
-                    let iconKante = max(12, min(28, cellH - 12))
-                    let zellBreite = (geo.size.width - 6 * spacing) / 7
-                    // Platz rechts der Ziffer (≈ 24 pt) und vor dem Rand (5 pt).
-                    let maxIcons = max(1, min(3, Int((zellBreite - 29 + 3) / (iconKante + 3))))
+                    let hoechstens = max(12, min(28, cellH - 12))
 
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: 7),
-                        spacing: spacing
-                    ) {
+                    VStack(spacing: spacing) {
+                    HStack(spacing: spacing) {
+                        ForEach(0..<7, id: \.self) { spalte in
+                            Text(weekdayLabels[spalte])
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.secondary)
+                                .frame(width: breiten[spalte], height: kopf)
+                        }
+                    }
+                    LazyVGrid(columns: breiten.map { GridItem(.fixed($0), spacing: spacing) }, spacing: spacing) {
                         // 42 Zellen = 6 × 7; Zellen außerhalb des Monats sind leer
                         ForEach(0..<42, id: \.self) { index in
                             let day = index - offset + 1
@@ -463,7 +453,10 @@ struct CalendarHeatmapView: View {
                                     return heatColor.opacity(0.18)
                                 }()
 
-                                let logos = subMode ? (hasSub ? subMerchants : []) : dayAbos
+                                // Platz rechts der Ziffer (≈ 24 pt) und vor dem Rand (5 pt).
+                                let platz = breiten[index % 7] - 29, iconKante = min(hoechstens, platz)
+                                let maxIcons = max(1, min(3, Int((platz + 3) / (iconKante + 3))))
+                                let logos = iconKante < 12 ? [] : subMode ? (hasSub ? subMerchants : []) : dayAbos
                                 ZStack(alignment: .topLeading) {
                                     Text("\(day)")
                                         .font(.system(size: 12, weight: .medium))
@@ -558,9 +551,10 @@ struct CalendarHeatmapView: View {
                             }
                         }
                     }
+                    }
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 10)
+                .padding(.vertical, 10)
             }
             } // end calendar VStack
             .background(
@@ -783,6 +777,20 @@ struct CalendarHeatmapView: View {
         /// txIDs der Fixkosten: dieselben Posten wie „Monatl. Fixkosten" in „Abos & Verträge", also ohne Mögliches,
         /// Ausgeblendetes und Sparen.
         var fixkosten: Set<String> = []
+        var schmalesWochenende = false
+    }
+
+    /// Banken buchen fast nur an Bankarbeitstagen. Liegt höchstens jede zwanzigste Buchung am Wochenende, bekommt es den halben
+    /// Platz. Gezählt über alle Monate, sonst springen die Spalten beim Blättern.
+    nonisolated static func schmalesWochenende(_ tage: [Date]) -> Bool {
+        let kalender = Calendar(identifier: .gregorian)
+        return 20 * tage.filter { [1, 7].contains(kalender.component(.weekday, from: $0)) }.count <= tage.count
+    }
+
+    /// Breite der Spalten Montag bis Sonntag. `platz`: die ganze Breite ohne Abstände.
+    nonisolated static func spalten(_ platz: CGFloat, schmalesWochenende schmal: Bool) -> [CGFloat] {
+        let tag = platz / (schmal ? 6 : 7)
+        return Array(repeating: tag, count: 5) + Array(repeating: schmal ? tag / 2 : tag, count: 2)
     }
 
     nonisolated static func ladung(_ buchungen: [TransactionsResponse.Transaction], ohneUmbuchungen: Bool) -> Ladung {
@@ -803,6 +811,7 @@ struct CalendarHeatmapView: View {
                 l.gespart.append(rec)
             }
         }
+        l.schmalesWochenende = schmalesWochenende(l.records.compactMap { AbosForecast.parseDate($0.buchungsdatum) })
         return l
     }
 

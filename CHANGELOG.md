@@ -43,6 +43,7 @@
 
 ### Geändert
 
+- **Der Kalender macht Samstag und Sonntag schmal,** wenn dort kaum gebucht wird. Banken buchen fast nur an Banktagen. Kommt bei deiner Bank auch am Wochenende etwas an, bleiben alle Tage gleich breit.
 - **„Als Sparrate markieren“ zählt jetzt überall.** Bisher änderte die Marke keine der Summen aus Einnahmen und Ausgaben.
 - **Die Reiter der Auswertungen haben keine Symbole mehr.** So bleibt Platz für den Namen des Kontos.
 - **Der freie Betrag bis zum Gehalt rechnet ohne deinen persönlichen Puffer.** Das gilt auch für den Vorschlag, aufzurunden.

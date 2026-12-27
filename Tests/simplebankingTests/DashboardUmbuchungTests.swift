@@ -139,4 +139,21 @@ final class DashboardUmbuchungTests: XCTestCase {
         let karte = buchung("-600,00", empfaenger: "Karl Mustermann", empfaengerIban: "NO4893579123456")
         XCTAssertEqual(DashboardModel(transactions: [karte]).auswertbareTransaktionen.count, 1)
     }
+
+    // MARK: Wochenende im Kalender
+
+    func test_schmalesWochenende_nurWennDortKaumGebuchtWird() {
+        // Der 2.11.2026 ist ein Montag, der 7. ein Samstag, der 8. ein Sonntag.
+        func tage(_ werktage: Int, _ wochenende: String...) -> [Date] {
+            (Array(repeating: "2026-11-02", count: werktage) + wochenende).compactMap(AbosForecast.parseDate)
+        }
+        XCTAssertTrue(CalendarHeatmapView.schmalesWochenende(tage(19, "2026-11-07")))
+        XCTAssertFalse(CalendarHeatmapView.schmalesWochenende(tage(18, "2026-11-07", "2026-11-08")))
+
+        for schmal in [true, false] {
+            let s = CalendarHeatmapView.spalten(840, schmalesWochenende: schmal)
+            XCTAssertEqual(s.reduce(0, +), 840, accuracy: 0.01)
+            XCTAssertEqual(s[5] / s[0], schmal ? 0.5 : 1, accuracy: 0.001)
+        }
+    }
 }
