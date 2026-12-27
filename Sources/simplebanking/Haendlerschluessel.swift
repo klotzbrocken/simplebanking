@@ -42,7 +42,7 @@ struct Haendlerschluessel: Equatable, Sendable {
 
     /// So nennen die Apps eine Zahlung, deren Händler die Bank nicht verrät.
     private static let namenlos = Set([Zahlungsart.nameKarte, Zahlungsart.nameKarte + " (Intermediaer)"].map { $0.lowercased() })
-    private static func istDienst(_ name: String) -> Bool { dienste.trifft(Regeltext.klein(name)) }
+    static func istDienst(_ name: String) -> Bool { dienste.trifft(Regeltext.klein(name)) }
     private static let dienste = Muster("^(paypal|klarna|adyen|stripe|mollie|sumup)\\b")
 }
 

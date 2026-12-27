@@ -21,6 +21,8 @@ struct Vorschau: Equatable, Sendable {
     struct Alltag: Equatable, Sendable {
         /// In ganzen Euro, hier als Cent.
         let amTag: Int
+        /// Aus so vielen Tagen Umsätzen, höchstens 180.
+        var tage = 180
         /// Einmalige Ausgaben, die darin fehlen. Neueste zuerst.
         var einmalige: [Zahlung] = []
     }
@@ -135,7 +137,7 @@ extension Vorschau.Alltag {
                 .sorted { (alle[$0].zahlung.cent, alle[$0].zahlung.datum) > (alle[$1].zahlung.cent, alle[$1].zahlung.datum) }
                 .prefix(max(1, n / 30) - einmalig.count)
             guard !neu.isEmpty else {
-                self.init(amTag: amTag, einmalige: einmalig.map { alle[$0].zahlung }.sorted { ($0.datum, $0.cent) > ($1.datum, $1.cent) })
+                self.init(amTag: amTag, tage: n, einmalige: einmalig.map { alle[$0].zahlung }.sorted { ($0.datum, $0.cent) > ($1.datum, $1.cent) })
                 return
             }
             einmalig.formUnion(neu)

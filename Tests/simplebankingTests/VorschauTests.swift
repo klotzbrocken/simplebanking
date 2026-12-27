@@ -65,6 +65,7 @@ final class VorschauTests: XCTestCase {
         XCTAssertEqual(a.einmalige.map(\.cent), [Int](repeating: 60000, count: 6))
         XCTAssertEqual(a.amTag, 4000, "702 € und 500 €, durch 30")
         XCTAssertEqual(alltag(gross, tage: 95)?.einmalige.count, 3)
+        XCTAssertEqual([alltag(gross, tage: 95)?.tage, alltag(gross, tage: 200)?.tage], [95, 180], "so viele Tage nennt der Satz dazu")
     }
 
     func test_wenigUmsaetze() {

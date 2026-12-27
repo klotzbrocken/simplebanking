@@ -221,7 +221,7 @@ final class ReichweiteTests: XCTestCase {
                                                                              "The balance is probably lowest on \(BalanceSubMetricsLabel.kurzdatum(tag(9, 12))), at 140 €. Your buffer of 50 € should stay untouched. That would leave less than a week of everyday spending."))
         // Sagt die Bank nicht, was im Stand steckt, steht das dabei: Sonst sähe es nach „Reicht“ aus.
         XCTAssertEqual(try satz(560, unsicher: true), try satz(560) + L10n.t(" Was genau im Kontostand steckt, ist unsicher. Darum nur knapp.", " It's unclear what exactly the balance includes, so this is only tight."))
-        XCTAssertEqual(v.ausgelassen.compactMap(klar), [L10n.t("Nicht im Alltag: 1 einmalige Ausgabe im letzten halben Jahr, 800 €.", "Not in everyday spending: 1 one-off expense in the last six months, 800 €."),
+        XCTAssertEqual(v.ausgelassen.compactMap(klar), [L10n.t("Nicht im Alltag: 1 einmalige Ausgabe in den letzten 180 Tagen, 800 €.", "Not in everyday spending: 1 one-off expense in the last 180 days, 800 €."),
                                                         L10n.t("Geld ohne festen Termin zählt erst, wenn es da ist.", "Money without a fixed date only counts once it's in.")])
         // Der Hinweis nennt denselben Tag und denselben Stand.
         let arm = Reichweite.lage(konto(230)), karte = try XCTUnwrap(AttentionInboxDetector.geldKnapp(arm, slot: "s1", konto: nil, seit: nil))

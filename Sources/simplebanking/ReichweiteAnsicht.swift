@@ -104,8 +104,8 @@ extension Vorschau {
     var ausgelassen: [String] {
         let n = alltag.einmalige.count, summe = Glatt.euro(alltag.einmalige.reduce(0) { $0 + $1.cent })
         return (n == 0 ? [] : [n == 1
-            ? L10n.t("Nicht im Alltag: 1 einmalige Ausgabe im letzten halben Jahr, \(summe).", "Not in everyday spending: 1 one-off expense in the last six months, \(summe).")
-            : L10n.t("Nicht im Alltag: \(n) einmalige Ausgaben im letzten halben Jahr, zusammen \(summe).", "Not in everyday spending: \(n) one-off expenses in the last six months, \(summe) in total.")])
+            ? L10n.t("Nicht im Alltag: 1 einmalige Ausgabe in den letzten \(alltag.tage) Tagen, \(summe).", "Not in everyday spending: 1 one-off expense in the last \(alltag.tage) days, \(summe).")
+            : L10n.t("Nicht im Alltag: \(n) einmalige Ausgaben in den letzten \(alltag.tage) Tagen, zusammen \(summe).", "Not in everyday spending: \(n) one-off expenses in the last \(alltag.tage) days, \(summe) in total.")])
             + [L10n.t("Geld ohne festen Termin zählt erst, wenn es da ist.", "Money without a fixed date only counts once it's in.")]
     }
 }
