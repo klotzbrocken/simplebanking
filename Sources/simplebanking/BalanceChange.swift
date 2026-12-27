@@ -132,15 +132,8 @@ enum BalanceChange {
                 seitStichtag.reduce(0, +))
     }
 
-    private static let datumsFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
     private static func buchungsdatum(_ tx: TransactionsResponse.Transaction) -> Date? {
-        (tx.bookingDate ?? tx.valueDate).flatMap { datumsFormat.date(from: String($0.prefix(10))) }
+        (tx.bookingDate ?? tx.valueDate).flatMap { AbosForecast.parseDate(String($0.prefix(10))) }
     }
 
     // MARK: - Welche Historie zählt

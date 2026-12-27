@@ -736,24 +736,28 @@ enum MerchantResolver {
 
     /// `ohneNutzer`: ohne Regeln und Einzelkorrekturen, also was die App von selbst erkennt.
     ///
-    /// Das kostet mehr als alles andere an einer Buchung, und jede Auswertung fragt wieder. Ohne Regeln und Korrekturen hängt das
-    /// Ergebnis nur an der Buchung, den eigenen Konten, dem Schalter und der Sprache, darum merkt sich die App es so lange.
+    /// Das kostet mehr als alles andere an einer Buchung, und jede Auswertung fragt wieder. Das Ergebnis hängt nur an der Buchung, den
+    /// eigenen Konten, dem Schalter, der Sprache, den Regeln und Korrekturen, darum merkt sich die App es so lange.
     static func resolve(transaction: TransactionsResponse.Transaction, ohneNutzer: Bool = false) -> MerchantResolution {
-        guard ohneNutzer || userRules().isEmpty && transactionOverrides().isEmpty else { return aufgeloest(transaction, ohneNutzer: false) }
-        let lage = (OwnPartyRegistry.stand, isPipelineEnabled, AppLanguage.selected())
+        let regeln = UserDefaults.standard.data(forKey: rulesStorageKey), korrekturen = UserDefaults.standard.data(forKey: overridesStorageKey)
+        let ohne = ohneNutzer || eigeneRegeln.wert(regeln).isEmpty && eigeneKorrekturen.wert(korrekturen).isEmpty
+        let lage = (OwnPartyRegistry.stand, isPipelineEnabled, AppLanguage.selected(), regeln, korrekturen)
         let (von, an) = (transaction.debtor, transaction.creditor)
-        let schluessel = [transaction.slotId ?? TransactionsDatabase.activeSlotId, transaction.amount?.amount, transaction.additionalInformation,
+        // Korrekturen gelten für eine Buchung, und eine Regel kann nach der Ende-zu-Ende-Kennung fragen.
+        let schluessel = [ohne ? nil : transaction.anreicherungsSchluessel, ohne ? nil : transaction.endToEndId,
+                          transaction.slotId ?? TransactionsDatabase.activeSlotId, transaction.amount?.amount, transaction.additionalInformation,
                           an?.name, an?.fullName, an?.ultimate, an?.iban, an?.bic, von?.name, von?.fullName, von?.iban, von?.bic]
             + (transaction.remittanceInformation ?? [])
         if let r = gemerkte.withLock({ $0.lage == lage ? $0.namen[schluessel] : nil }) { return r }
-        let r = aufgeloest(transaction, ohneNutzer: true)
+        let r = aufgeloest(transaction, ohneNutzer: ohne)
         gemerkte.withLock {
             if $0.lage != lage || $0.namen.count > 20_000 { $0 = (lage, [:]) }
             $0.namen[schluessel] = r
         }
         return r
     }
-    private static let gemerkte = OSAllocatedUnfairLock(initialState: (lage: (0, true, AppLanguage.system), namen: [[String?]: MerchantResolution]()))
+    private static let gemerkte = OSAllocatedUnfairLock(
+        initialState: (lage: (0, true, AppLanguage.system, Data?.none, Data?.none), namen: [[String?]: MerchantResolution]()))
 
     private static func aufgeloest(_ transaction: TransactionsResponse.Transaction, ohneNutzer: Bool) -> MerchantResolution {
         let remittance = (transaction.remittanceInformation ?? []).joined(separator: " ")
@@ -1093,13 +1097,9 @@ enum MerchantResolver {
         }
     }
 
-    private static func loadRules() -> [MerchantUserRule] {
-        let defaults = UserDefaults.standard
-        guard let data = defaults.data(forKey: rulesStorageKey),
-              let decoded = try? JSONDecoder().decode([MerchantUserRule].self, from: data)
-        else {
-            return []
-        }
+    private static func loadRules() -> [MerchantUserRule] { eigeneRegeln.wert(UserDefaults.standard.data(forKey: rulesStorageKey)) }
+    private static let eigeneRegeln = Einstellungsstand { daten in
+        let decoded = daten.flatMap { try? JSONDecoder().decode([MerchantUserRule].self, from: $0) } ?? []
         // Bestandsregeln auf den Platzhalter aussortieren (siehe `saveRule`). Sie
         // können nichts anderes sein als ein Versehen, und sie verdecken die
         // richtige Regel zum selben Muster.
@@ -1126,15 +1126,8 @@ enum MerchantResolver {
             regel.merchant.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
     }
 
-    private static func loadOverrides() -> [String: String] {
-        let defaults = UserDefaults.standard
-        guard let data = defaults.data(forKey: overridesStorageKey),
-              let decoded = try? JSONDecoder().decode([String: String].self, from: data)
-        else {
-            return [:]
-        }
-        return decoded
-    }
+    private static func loadOverrides() -> [String: String] { eigeneKorrekturen.wert(UserDefaults.standard.data(forKey: overridesStorageKey)) }
+    private static let eigeneKorrekturen = Einstellungsstand { $0.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
 
     private static func firstMatchingEnabledUserRule(
         empfaenger: String?,

@@ -29,6 +29,13 @@ final class BuchungsidentitaetTests: XCTestCase {
         return tx
     }
 
+    /// Unter diesem Wert liegen Notizen, Belege und Korrekturen. Ändert er sich, findet die App nichts davon wieder. Der Sollwert
+    /// ist außerhalb der App gerechnet (SHA-256 über die Felder, mit „|“ verbunden und klein geschrieben).
+    func test_fingerprintBleibtWieErIst() {
+        XCTAssertEqual(TransactionRecord.fingerprint(for: buchung(endToEndId: "RF-4711-08", betrag: "-12.34", empfaenger: "Beispielladen GmbH")),
+                       "e5c76c1b3d6177b57847fa2345d1ff8927052f62afb1359460bf58c37492e76e")
+    }
+
     // MARK: - Der Kern: der Datenbankschlüssel gewinnt
 
     func test_anreicherungsSchluessel_nimmtDenDatenbankschluessel() {

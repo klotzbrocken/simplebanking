@@ -58,4 +58,19 @@ final class AbosForecastTests: XCTestCase {
         let netz = vertrag("Netz", 20, ["2026-09-07", "2026-10-07", "2026-11-09"])
         XCTAssertEqual(tage([[netz], [netz]], erwartet: true).filter { $0 == "2026-12-07" }.count, 2)
     }
+
+    /// Von Hand zerlegt statt mit einem `DateFormatter`: für jeden Tag dasselbe Ergebnis, und was es nicht gibt, bleibt `nil`.
+    func test_parseDateWieEinFormatierer() {
+        let f = DateFormatter()
+        (f.locale, f.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyy-MM-dd")
+        let kalender = Calendar(identifier: .gregorian), start = f.date(from: "2023-12-30")!
+        for n in 0..<1100 {
+            let tag = f.string(from: kalender.date(byAdding: .day, value: n, to: start)!)
+            XCTAssertEqual(AbosForecast.parseDate(tag), f.date(from: tag), tag)
+        }
+        for falsch in ["", "2026-11", "2026-02-30", "2026-02-29", "2026-13-01", "2026-00-10", "2026-11-00", "14.11.2026", "2026-11-14T10:00:00Z", "2026-11-14-1"] {
+            XCTAssertNil(AbosForecast.parseDate(falsch), falsch)
+            XCTAssertNil(f.date(from: falsch), falsch)
+        }
+    }
 }

@@ -134,7 +134,9 @@ struct TransactionRecord: Codable, FetchableRecord, PersistableRecord {
         ]
         let base = parts.joined(separator: "|").lowercased()
         let digest = SHA256.hash(data: Data(base.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        // Von Hand: Der Schlüssel wird für jede Buchung mehrmals gebraucht, `String(format:)` braucht dafür 37-mal so lange.
+        let ziffern = Array("0123456789abcdef".utf8)
+        return String(decoding: digest.flatMap { [ziffern[Int($0 >> 4)], ziffern[Int($0 & 15)]] }, as: UTF8.self)
     }
 
     private static func clean(_ value: String?) -> String? {

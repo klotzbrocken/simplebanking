@@ -69,4 +69,35 @@ final class HaendlerRegelTests: XCTestCase {
         XCTAssertNotEqual(MerchantResolver.resolve(transaction: buchung(empfaenger: m)).effectiveMerchant,
                           "Unbekannt", "die Buchung trägt ihren Empfängernamen wieder selbst")
     }
+
+    /// Die App merkt sich die Namen, seit dem 27.12.2026 auch mit eigenen Regeln. Jede Änderung muss trotzdem sofort gelten.
+    func testGemerkteNamenFolgenRegelnUndKorrekturen() throws {
+        let m = muster()
+        func tx(_ id: String, _ referenz: String) -> TransactionsResponse.Transaction {
+            var t = TransactionsResponse.Transaction(
+                bookingDate: "2026-11-14", valueDate: "2026-11-14", status: "booked", endToEndId: referenz,
+                amount: .init(currency: "EUR", amount: "-10.00"), creditor: .init(name: m, iban: nil, bic: nil), debtor: nil,
+                remittanceInformation: [m], additionalInformation: nil, purposeCode: nil)
+            (t.slotId, t.dbTxId) = ("regeltest", id)
+            return t
+        }
+        // Zwei gleiche Buchungen, die sich nur im Schlüssel und in der Referenz unterscheiden.
+        let eins = tx("fp", "\(m)-A"), zwei = tx("fp#2", "\(m)-B")
+        func namen() -> [String] { [eins, zwei].map { MerchantResolver.resolve(transaction: $0).effectiveMerchant } }
+        let vorher = namen()
+        let regel = try XCTUnwrap(MerchantResolver.saveRule(pattern: m, merchant: "Musterladen", scope: .empfaenger))
+        angelegt.append(regel.id)
+        XCTAssertEqual(namen(), ["Musterladen", "Musterladen"])
+        XCTAssertEqual(MerchantResolver.resolve(transaction: eins, ohneNutzer: true).effectiveMerchant, vorher[0])
+
+        MerchantResolver.saveOverride(txID: "fp#2", slotId: "regeltest", merchant: "Beispielhof")
+        XCTAssertEqual(namen(), ["Musterladen", "Beispielhof"], "die Korrektur gilt nur für ihre Buchung")
+        MerchantResolver.removeOverride(txID: "fp#2", slotId: "regeltest")
+        XCTAssertEqual(namen(), ["Musterladen", "Musterladen"])
+
+        MerchantResolver.removeRule(id: regel.id)
+        XCTAssertEqual(namen(), vorher)
+        angelegt.append(try XCTUnwrap(MerchantResolver.saveRule(pattern: "\(m)-B", merchant: "Zweitladen", scope: .endToEndId)).id)
+        XCTAssertEqual(namen(), [vorher[0], "Zweitladen"])
+    }
 }

@@ -473,13 +473,6 @@ enum AttentionInboxDetector {
 
     // MARK: - Helpers
 
-    private static let isoFmt: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
     private static let eurFmt: NumberFormatter = {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "de_DE")
@@ -498,8 +491,7 @@ enum AttentionInboxDetector {
     }
 
     private static func txDateOpt(_ tx: TransactionsResponse.Transaction) -> Date? {
-        guard let s = tx.bookingDate ?? tx.valueDate else { return nil }
-        return isoFmt.date(from: s)
+        (tx.bookingDate ?? tx.valueDate).flatMap(AbosForecast.parseDate)
     }
 
     static func canonicalMerchant(_ tx: TransactionsResponse.Transaction) -> String {

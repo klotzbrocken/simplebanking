@@ -125,13 +125,6 @@ enum SubscriptionDetector {
         "google payment", "apple pay",
     ]
 
-    private static let isoFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = TimeZone.current
-        return f
-    }()
-
     /// Extracts a stable customer/contract reference from remittance info.
     /// Abos über einen Zahlungsdienst, zwischen Einzelkäufen beim selben Anbieter.
     ///
@@ -190,7 +183,7 @@ enum SubscriptionDetector {
         _ buchungen: [TransactionsResponse.Transaction],
         einzelkaeufe: Bool = true
     ) -> [(kennung: String, buchungen: [TransactionsResponse.Transaction])] {
-        let tage = buchungen.map { isoFormatter.date(from: $0.bookingDate ?? $0.valueDate ?? "") }
+        let tage = buchungen.map { AbosForecast.parseDate($0.bookingDate ?? $0.valueDate ?? "") }
         let cents = buchungen.map { Int((abs($0.parsedAmount) * 100).rounded()) }
 
         func imMonatsrhythmus(_ daten: [Date]) -> Bool {
@@ -547,7 +540,7 @@ enum SubscriptionDetector {
     /// Älteste zuerst.
     static func raten(_ buchungen: [TransactionsResponse.Transaction]) -> [Hinweisregeln.Rate] {
         buchungen.compactMap { tx in
-            (tx.bookingDate ?? tx.valueDate).flatMap(isoFormatter.date).map { .init(datum: $0, cent: Glatt.cents(abs(tx.parsedAmount))) }
+            (tx.bookingDate ?? tx.valueDate).flatMap(AbosForecast.parseDate).map { .init(datum: $0, cent: Glatt.cents(abs(tx.parsedAmount))) }
         }.sorted { $0.datum < $1.datum }
     }
 
@@ -655,12 +648,7 @@ enum SubscriptionDetector {
 
         let cal = Calendar(identifier: .gregorian)
         let amounts = transactions.map { abs($0.parsedAmount) }
-        let dates: [Date] = transactions
-            .compactMap { tx -> Date? in
-                guard let s = tx.bookingDate ?? tx.valueDate else { return nil }
-                return isoFormatter.date(from: s)
-            }
-            .sorted()
+        let dates = transactions.compactMap { ($0.bookingDate ?? $0.valueDate).flatMap(AbosForecast.parseDate) }.sorted()
 
         guard !dates.isEmpty else { return nil }
 

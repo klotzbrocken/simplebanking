@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 // MARK: - Conditions
 
@@ -267,14 +266,8 @@ enum AssignmentRules {
     }
 
     /// Gefragt wird für jede Buchung, gelesen nur, wenn sich etwas geändert hat.
-    private static func einzeln() -> [Einzeln] {
-        let daten = UserDefaults.standard.data(forKey: storageKey)
-        return gelesen.withLock {
-            if $0.daten != daten { $0 = (daten, daten.flatMap { try? JSONDecoder().decode([Einzeln].self, from: $0) } ?? []) }
-            return $0.regeln
-        }
-    }
-    private static let gelesen = OSAllocatedUnfairLock(initialState: (daten: Data?.none, regeln: [Einzeln]()))
+    private static func einzeln() -> [Einzeln] { gelesen.wert(UserDefaults.standard.data(forKey: storageKey)) }
+    private static let gelesen = Einstellungsstand { $0.flatMap { try? JSONDecoder().decode([Einzeln].self, from: $0) } ?? [] }
 
     static func save(_ rules: [AssignmentRule]) {
         guard var data = try? JSONEncoder().encode(rules) else { return }

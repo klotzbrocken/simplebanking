@@ -4238,9 +4238,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                     totalSparen += offen.sparen + LeftToPayCalculator.vorgemerkt(
                         history, ohne: offen, bis: cycE, enthalten: enthalten)
 
+                    // Hat ein neuerer Lauf diesen ersetzt, rechneten sonst beide zu Ende und bremsten sich gegenseitig.
+                    if Task.isCancelled { return }
                     lagen[slot] = ohneUrteil.contains(slot) ? nil
                         : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
                                                 zyklusende: cycE, letztesGehalt: salaryArrival), behalten: slot == activeSlot)
+                    if Task.isCancelled { return }
                     aufgaben += AttentionInboxDetector.aufgaben(tief, vertraege: liste, erwartet: erwartet, stand: Reichweite.abgerufenBis)
 
                     // Stand für die MCP-Werkzeuge ablegen. Hier und nirgends sonst:
@@ -4293,10 +4296,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                         buchungen: tief,
                         dauerauftraege: Verpflichtungen.gespeicherteDauerauftraege(slotId: slot),
                         zuordnung: zuordnung)
+                    if Task.isCancelled { return }
                     // Auch für „Auf dem anderen Konto liegt genug“.
                     lagen[slot] = ohneUrteil.contains(slot) ? nil
                         : Reichweite.lage(.init(slotId: slot, cfg: cfg, buchungen: tief, liste: liste, zuordnung: zuordnung,
                                                 zyklusende: cycE, letztesGehalt: salaryArrival))
+                    if Task.isCancelled { return }
                     aufgaben += AttentionInboxDetector.aufgaben(tief, vertraege: liste, erwartet: erwartet, stand: Reichweite.abgerufenBis)
                     MCPSchnappschuss.schreibe(
                         slotId: slot, bankName: slotNamen[slot],

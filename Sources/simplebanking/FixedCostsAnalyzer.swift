@@ -19,14 +19,6 @@ private enum FixedCostsFormatters {
         formatter.maximumFractionDigits = 0
         return formatter
     }()
-
-    static let isoDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone.current
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
 }
 
 // MARK: - Fixed Costs Analyzer
@@ -417,9 +409,7 @@ enum FixedCostsAnalyzer {
     }
     
     private static func date(_ t: TransactionsResponse.Transaction) -> Date? {
-        let s = t.bookingDate ?? t.valueDate
-        guard let s else { return nil }
-        return FixedCostsFormatters.isoDateFormatter.date(from: s)
+        (t.bookingDate ?? t.valueDate).flatMap(AbosForecast.parseDate)
     }
     
     // MARK: - Recurrence Analysis

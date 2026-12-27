@@ -8,12 +8,16 @@ import Foundation
 enum Erstattungen {
     /// Paare als Stellen in `buchungen`. `offen`: Gutschriften mit Hinweis, zu denen keine oder mehr als eine Zahlung passt.
     static func finde(_ buchungen: [Regelbuchung], _ kalender: Calendar) -> (paare: [(zahlung: Int, eingang: Int)], offen: [Int]) {
+        let gutschriften = buchungen.indices.filter { istGutschrift(buchungen[$0]) }
+        // Nummern im Zweck zählen nur beim selben Händler. Sie bei allen anderen zu suchen kostete fast die ganze Zeit.
+        let haendler = Set(gutschriften.map { buchungen[$0].name ?? "" })
         var jeReferenz: [String: Set<Int>] = [:]
         for (i, z) in buchungen.enumerated() where z.abgang && z.datum != nil {
-            for r in referenzen(z) { jeReferenz[r, default: []].insert(i) }
+            for r in referenzen(z, nummern: haendler.contains(z.name ?? "")) { jeReferenz[r, default: []].insert(i) }
         }
         var ziele: [(eingang: Int, zahlungen: Set<Int>)] = [], jeZahlung: [Int: Int] = [:]
-        for (i, g) in buchungen.enumerated() where istGutschrift(g) {
+        for i in gutschriften {
+            let g = buchungen[i]
             // Steht eine Nummer bei mehreren Zahlungen, ist es eine Kundennummer und zeigt auf keine davon.
             let genannt = referenzen(g).compactMap { r in jeReferenz[r].flatMap { $0.count == 1 ? $0.first : nil } }
             let passt = Set(genannt).filter { j in
@@ -35,7 +39,8 @@ enum Erstattungen {
     }
 
     /// Die End-to-End-Referenz, und Bestellnummern im Zweck zusammen mit dem Händler.
-    private static func referenzen(_ b: Regelbuchung) -> Set<String> {
+    private static func referenzen(_ b: Regelbuchung, nummern: Bool = true) -> Set<String> {
+        guard nummern else { return Set([kennung(b.referenz)].compactMap { $0.map { "E2E|\($0)" } }) }
         let mandat = "\(b.glaeubigerID ?? "")/\(b.mandat ?? "")".uppercased()
         let worte = (b.zweck ?? "").split { $0.isWhitespace || ",;:/()#\"".contains($0) }.map { $0.trimmingCharacters(in: .punctuationCharacters) }
         // Eine IBAN, ein Datum oder ein Betrag ist keine Bestellnummer.

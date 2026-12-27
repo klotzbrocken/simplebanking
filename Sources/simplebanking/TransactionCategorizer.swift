@@ -592,15 +592,8 @@ enum TransactionCategorizer {
         }
     }
 
-    private static func transactionOverrides() -> [String: String] {
-        let defaults = Self.defaults
-        guard let data = defaults.data(forKey: overridesStorageKey),
-              let decoded = try? JSONDecoder().decode([String: String].self, from: data)
-        else {
-            return [:]
-        }
-        return decoded
-    }
+    private static func transactionOverrides() -> [String: String] { gewaehlt.wert(defaults.data(forKey: overridesStorageKey)) }
+    private static let gewaehlt = Einstellungsstand { $0.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
 }
 
 extension TransactionsResponse.Transaction {

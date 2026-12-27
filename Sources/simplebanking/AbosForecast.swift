@@ -48,9 +48,14 @@ enum AbosForecast {
         }
     }
 
-    /// Parse a `RecurringPayment.lastDate` ("yyyy-MM-dd") into a start-of-day `Date`.
+    /// Parse a booking day ("yyyy-MM-dd") into a start-of-day `Date`; `nil` for days that don't exist (30 February).
+    /// By hand, because this runs several times for every booking and a `DateFormatter` takes 50 times as long.
     static func parseDate(_ s: String) -> Date? {
-        dateParser.date(from: s).map { calendar.startOfDay(for: $0) }
+        let t = s.split(separator: "-", omittingEmptySubsequences: false)
+        guard t.count == 3, let year = Int(t[0]), let month = Int(t[1]), let day = Int(t[2]), (1...12).contains(month),
+              let date = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+              calendar.component(.day, from: date) == day else { return nil }
+        return calendar.startOfDay(for: date)
     }
 
     static func dayKey(_ date: Date) -> String {
