@@ -292,8 +292,8 @@ private struct Prognoseblatt: View {
     private var warum: String {
         var s: [String] = []
         if let dsr = e.rate.dsr, dsr > 0 {
-            s.append(L10n.t("Wir rechnen mit etwa \(Glatt.euro(dsr)) Alltagsausgaben am Tag. So viel war es in einem mittleren Monat des letzten halben Jahres, soweit Umsätze da sind. Seltene große Zahlungen zählen nicht mit. Dazu kommen deine erwarteten regelmäßigen Zahlungen.",
-                            "We assume about \(Glatt.euro(dsr)) of everyday spending per day. That's what a typical month of the last six months came to, as far as there are transactions. Rare large payments don't count. Plus your expected regular payments."))
+            s.append(L10n.t("Wir rechnen mit etwa \(Glatt.euro(dsr)) Alltagsausgaben am Tag. Das ist alles außer den festen Posten, auch PayPal und einzelne Überweisungen. So viel war es in einem mittleren Monat des letzten halben Jahres, soweit Umsätze da sind. Seltene große Zahlungen zählen nicht mit. Dazu kommen deine erwarteten regelmäßigen Zahlungen.",
+                            "We assume about \(Glatt.euro(dsr)) of everyday spending per day. That's everything except the fixed costs, including PayPal and single transfers. That's what a typical month of the last six months came to, as far as there are transactions. Rare large payments don't count. Plus your expected regular payments."))
         } else {
             s.append(L10n.t("Wir rechnen nur mit deinen erwarteten regelmäßigen Zahlungen.", "We only count your expected regular payments."))
         }

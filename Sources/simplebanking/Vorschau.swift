@@ -146,7 +146,8 @@ struct Vorschau: Equatable, Sendable {
     /// So viel fehlt zu einem „Reicht“, auf 10 € aufgerundet. 0, wenn es reicht.
     var luecke: Int { Self.auf10(max(0, genug - verfuegbar)) }
 
-    /// So viel braucht es üblicherweise: ohne die teuersten und billigsten Zeiträume, der übliche Alltag immer mit drin.
+    /// So viel brauchte es zuletzt, von einem billigen bis zu einem teuren Zeitraum, der mittlere Alltag immer mit drin. Ab einem Neuntel
+    /// des Rückblicks (19 von 180 Tagen) sind das der billigste und der teuerste, vorher fallen die äußersten weg.
     var spanne: (von: Int, bis: Int) {
         let n = bedarf.count, r = 10 * rueckblick
         let oben = min(n - 1, (9 * (rueckblick + tage) * n + r - 1) / r - 1)
@@ -165,13 +166,13 @@ struct Vorschau: Equatable, Sendable {
     /// Was nach allem Festen bleibt. Bis zum Gehalt ist es die Zahl, die in der App „frei“ heißt.
     var frei: Int { verfuegbar - fest }
 
-    /// Was im Alltag bis zum Gehalt üblich weggeht, auf 10 € nach außen gerundet.
+    /// Was der Alltag in so einem billigen und so einem teuren Zeitraum kostete, auf 10 € nach außen gerundet.
     var alltag: (von: Int, bis: Int) { (-Self.auf10(fest - spanne.von), Self.auf10(spanne.bis - fest)) }
 
     /// Was der Alltag im Mittel kostet. Damit rechnet auch die Kurve.
     var mittel: Int { monat * tage / 30 }
 
-    /// Der Tiefpunkt der Kurve und die Stände, zwischen denen er üblich liegt, auf 10 € nach außen gerundet. Der Puffer liegt mit auf
+    /// Der Tiefpunkt der Kurve und die Stände, zwischen denen er wohl liegt, auf 10 € nach außen gerundet. Der Puffer liegt mit auf
     /// dem Konto. Es reicht, wenn `von` nicht darunter fällt.
     func tief(puffer: Int) -> (stand: Int, von: Int, bis: Int) {
         (puffer + verfuegbar - grenze, puffer - Self.auf10(genug - verfuegbar), puffer + Self.auf10(verfuegbar - min(spanne.von, grenze)))

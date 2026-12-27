@@ -79,10 +79,12 @@ struct BankingTools {
                 `forecast_30_days` say whether the money lasts (enough, tight or not_enough), \
                 judged by what comparable past periods on this account really cost. Until the \
                 salary, compare `free_eur` (balance minus pending, fixed costs, savings and \
-                buffer) with the usual everyday spending. Beyond it, `lowest_balance_eur` is the \
-                expected low point. Quote the range and never as a promise. With the salary 30 \
-                or more days away, only `forecast_until_salary` is there. Both are missing \
-                when the app has too little history or no usable balance.
+                buffer) with the everyday spending: `expected_spending_eur` is the average, \
+                `low_spending_eur` and `high_spending_eur` are a cheap and an expensive period of \
+                the same length. Beyond it, `lowest_balance_eur` is the expected low point. Quote \
+                the average first and never as a promise. With the salary 30 or more days away, \
+                only `forecast_until_salary` is there. Both are missing when the app has too \
+                little history or no usable balance.
                 """,
                 properties: [
                     "account_id": prop("string", "Filter by account slot ID (optional)")

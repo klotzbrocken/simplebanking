@@ -79,11 +79,14 @@ extension Vorschau {
             s.append(ueblicherTiefpunkt(puffer: pufferCent))
             if pufferCent > 0 { s.append(L10n.t("Dein Puffer von \(Glatt.euro(pufferCent)) soll dabei liegen bleiben.", "Your buffer of \(Glatt.euro(pufferCent)) should stay untouched.")) }
         } else {
-            let (von, bis) = alltag
-            s.append(frei <= 0 ? L10n.t("Frei ist bis dahin nichts.", "Nothing is free until then.") : L10n.t("Frei sind \(Glatt.euro(frei)).", "\(Glatt.euro(frei)) is free."))
-            s.append(bis == 0 ? L10n.t("Im Alltag geht bis dahin üblich nichts weg.", "Until then, there is usually no everyday spending.")
-                     : L10n.t("Im Alltag gehen bis dahin üblich \(Glatt.euro(von)) bis \(Glatt.euro(bis)) weg, im Mittel \(Glatt.euro(mittel)).",
-                              "Until then, everyday spending is usually \(Glatt.euro(von)) to \(Glatt.euro(bis)), typically \(Glatt.euro(mittel))."))
+            // Wie „Es fehlen …“ im Flyout: Der Puffer ist noch da, er fehlt nicht.
+            let (von, bis) = alltag, fehlt = -(frei + pufferCent)
+            s.append(fehlt >= 100 ? L10n.t("Schon für die festen Posten fehlen \(Glatt.euro(fehlt)).", "You're \(Glatt.euro(fehlt)) short for the fixed costs alone.")
+                     : frei <= 0 ? L10n.t("Frei ist bis dahin nichts.", "Nothing is free until then.")
+                     : L10n.t("Frei sind \(Glatt.euro(frei)), wenn nur noch Festes abgeht.", "\(Glatt.euro(frei)) is free if only fixed costs go out."))
+            s.append(bis == 0 ? L10n.t("Andere Ausgaben gab es zuletzt in gleich langer Zeit meist nicht.", "Over the same number of days, there has mostly been no other spending lately.")
+                     : L10n.t("Der Alltag, also alles andere, kostete zuletzt in gleich langer Zeit im Mittel \(Glatt.euro(mittel)), mal \(Glatt.euro(von)), mal \(Glatt.euro(bis)).",
+                              "Everyday spending, meaning everything else, has lately come to about \(Glatt.euro(mittel)) over the same number of days, sometimes \(Glatt.euro(von)), sometimes \(Glatt.euro(bis))."))
             if kommt >= 100 {
                 s.append(L10n.t("Geschätzt kommen noch \(Glatt.euro(kommt)) herein.", "An estimated \(Glatt.euro(kommt)) should still come in."))
                 // Kommt zwischendurch Geld, zählt der Tag davor. Das Datum bringt seinen Punkt mit.
@@ -99,7 +102,7 @@ extension Vorschau {
     /// Zwischen diesen Ständen liegt der Tiefpunkt, wenn es teurer oder günstiger wird als im Mittel.
     func ueblicherTiefpunkt(puffer: Int) -> String {
         let t = tief(puffer: puffer)
-        return L10n.t("Üblich sind \(Glatt.euro(t.von)) bis \(Glatt.euro(t.bis)).", "Usually that is between \(Glatt.euro(t.von)) and \(Glatt.euro(t.bis)).")
+        return L10n.t("Je nach Ausgaben und Einnahmen liegt der Tiefpunkt wohl zwischen \(Glatt.euro(t.von)) und \(Glatt.euro(t.bis)).", "Depending on spending and income, the low point will probably be between \(Glatt.euro(t.von)) and \(Glatt.euro(t.bis)).")
     }
 
     /// Nur über Vergangenes, darum im Konjunktiv.

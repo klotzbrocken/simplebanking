@@ -95,7 +95,7 @@ enum Auswertung {
         return "vor \(s / 86_400) Tagen"
     }
 
-    /// „Reicht bis 2026-11-24  frei 450 €, im Alltag üblich 260 bis 420 €“, über das Gehalt hinaus „tiefster Stand 120 €, üblich -50 bis 480 €“
+    /// „Reicht bis 2026-11-24  frei 450 €, Alltag im Mittel 328 €, mal 260 €, mal 420 €“, danach „tiefster Stand 120 €, je nach Ausgaben -50 bis 480 €“
     static func urteilszeile(_ u: [String: Any]) -> String {
         func euro(_ feld: String) -> Int { Int(((u[feld] as? NSNumber)?.doubleValue ?? 0).rounded()) }
         let wort = switch u["verdict"] as? String {
@@ -105,8 +105,8 @@ enum Auswertung {
         }
         return "\(wort) bis \(u["until"] as? String ?? "?")"
             + ANSIColor.dim(u["free_eur"] == nil
-                ? "  tiefster Stand \(euro("lowest_balance_eur")) €, üblich \(euro("lowest_balance_from_eur")) bis \(euro("lowest_balance_to_eur")) €"
-                : "  frei \(euro("free_eur")) €, im Alltag üblich \(euro("usual_spending_from_eur")) bis \(euro("usual_spending_to_eur")) €")
+                ? "  tiefster Stand \(euro("lowest_balance_eur")) €, je nach Ausgaben \(euro("lowest_balance_from_eur")) bis \(euro("lowest_balance_to_eur")) €"
+                : "  frei \(euro("free_eur")) €, Alltag im Mittel \(euro("expected_spending_eur")) €, mal \(euro("low_spending_eur")) €, mal \(euro("high_spending_eur")) €")
     }
 
     private static func betrag(_ e: [String: Any]) -> Double {

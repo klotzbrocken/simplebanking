@@ -210,8 +210,16 @@ final class ReichweiteTests: XCTestCase {
         XCTAssertEqual(l.kurz?.text, v.titel(bis: l.termin))
         XCTAssertEqual(l.kurz?.bis, tag(24, 11))
         XCTAssertEqual(klar(v.satz(bis: l.termin, pufferCent: 0, heute: l.heute)),
-                       L10n.t("Frei sind 450 €. Im Alltag gehen bis dahin üblich 260 € bis 420 € weg, im Mittel 328 €.",
-                              "450 € is free. Until then, everyday spending is usually 260 € to 420 €, typically 328 €."))
+                       L10n.t("Frei sind 450 €, wenn nur noch Festes abgeht. Der Alltag, also alles andere, kostete zuletzt in gleich langer Zeit im Mittel 328 €, mal 260 €, mal 420 €.",
+                              "450 € is free if only fixed costs go out. Everyday spending, meaning everything else, has lately come to about 328 € over the same number of days, sometimes 260 €, sometimes 420 €."))
+        // Reicht es nicht einmal für das Feste, steht da, was fehlt. Liegt nur der Puffer darunter, fehlt nichts.
+        for (saldo, puffer, anfang) in [(-20.0, 0, L10n.t("Schon für die festen Posten fehlen 90 €. ", "You're 90 € short for the fixed costs alone. ")),
+                                        (100, 5000, L10n.t("Frei ist bis dahin nichts. ", "Nothing is free until then. "))] {
+            var k = konto(saldo)
+            k.pufferCent = puffer
+            let satz = try XCTUnwrap(Reichweite.vorschau(k)).satz(bis: l.termin, pufferCent: puffer, heute: l.heute)
+            XCTAssertTrue(klar(satz)?.hasPrefix(anfang) == true, satz)
+        }
         XCTAssertEqual(v.frueher, L10n.t("In 10 von 10 vergleichbaren Zeiträumen hätte es gereicht.", "It would have been enough in 10 out of 10 comparable periods."))
         // Mit dem Gehalt dazwischen zählt der tiefste Stand, und der liegt am Tag davor. Sein Datum bringt den Punkt schon mit.
         let m = try XCTUnwrap(l.monat).satz(bis: nil, pufferCent: 5000, heute: l.heute), davor = BalanceSubMetricsLabel.kurzdatum(tag(23, 11))
@@ -268,6 +276,18 @@ final class ReichweiteTests: XCTestCase {
         XCTAssertEqual(eigen.effectiveSalaryDay, 28)
     }
 
+    /// „Anfang“ und „Mitte“ heißen „um den 1.“ und „um den 15. herum“. Kommt das Gehalt um den 10., rechnete die App sonst fünf Tage zu weit.
+    func test_ungefaehrerGehaltstagNimmtDenErkannten() {
+        func tag(_ wahl: Int, eigener: Int = 1, _ erkannt: Int?) -> Int {
+            var s = BankSlotSettings(salaryDay: eigener, salaryDayPreset: wahl)
+            s.erkannterGehaltstag = erkannt
+            return s.effectiveSalaryDay
+        }
+        XCTAssertEqual([10, 15, 20, 9, 21, nil].map { tag(1, $0) }, [10, 15, 20, 15, 15, 15])
+        XCTAssertEqual([27, 31, 1, 6, 26, 7, nil].map { tag(0, $0) }, [27, 31, 1, 6, 1, 1, 1])
+        XCTAssertEqual([tag(2, 23), tag(2, eigener: 28, 27), tag(2, nil)], [23, 28, 1], "ein genauer Tag gilt genau")
+    }
+
     /// CLI und MCP-Server lassen sich von hier nicht importieren, darum am Quelltext: Sie lesen, was die App schreibt.
     func test_schnappschussTraegtDasUrteil() throws {
         let gesichert = try? Data(contentsOf: MCPSchnappschuss.dateiURL)
@@ -283,7 +303,7 @@ final class ReichweiteTests: XCTestCase {
         }
         let k = try geschrieben(konto(520)), bis = try XCTUnwrap(k["forecast_until_salary"] as? [String: Any])
         XCTAssertEqual([bis["verdict"], bis["until"]].map { $0 as? String }, ["enough", "2026-11-24"])
-        XCTAssertEqual(["days", "free_eur", "usual_spending_from_eur", "usual_spending_to_eur"].map { (bis[$0] as? NSNumber)?.intValue }, [14, 450, 260, 420])
+        XCTAssertEqual(["days", "free_eur", "low_spending_eur", "expected_spending_eur", "high_spending_eur"].map { (bis[$0] as? NSNumber)?.doubleValue.rounded() }, [14, 450, 260, 328, 420])
         let monat = try XCTUnwrap(k["forecast_30_days"] as? [String: Any])
         XCTAssertEqual([monat["until"], monat["lowest_on"]].map { $0 as? String }, ["2026-12-10", "2026-11-23"])
         XCTAssertEqual((monat["lowest_balance_eur"] as? NSNumber)?.doubleValue, 122.4)
@@ -292,7 +312,7 @@ final class ReichweiteTests: XCTestCase {
 
         let cli = try Quelltext.quelle("Sources/simplebanking-cli/Auswertung.swift"), mcp = try Quelltext.quelle("Sources/simplebanking-mcp/BankingTools.swift")
         for feld in ["forecast_until_salary", "forecast_30_days"] { XCTAssertTrue(cli.contains("\"\(feld)\"") && mcp.contains("\"\(feld)\""), feld) }
-        for feld in ["verdict", "until", "free_eur", "usual_spending_from_eur", "usual_spending_to_eur"] { XCTAssertTrue(bis[feld] != nil && cli.contains("\"\(feld)\""), feld) }
+        for feld in ["verdict", "until", "free_eur", "low_spending_eur", "expected_spending_eur", "high_spending_eur"] { XCTAssertTrue(bis[feld] != nil && cli.contains("\"\(feld)\""), feld) }
         for feld in ["lowest_balance_eur", "lowest_balance_from_eur", "lowest_balance_to_eur"] { XCTAssertTrue(monat[feld] != nil && cli.contains("\"\(feld)\""), feld) }
         for wort in ["enough", "tight"] { XCTAssertTrue(cli.contains("\"\(wort)\""), wort) }
     }

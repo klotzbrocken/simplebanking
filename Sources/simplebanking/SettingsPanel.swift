@@ -1812,11 +1812,13 @@ struct SettingsView: View {
                                         .buttonStyle(.plain)
                                     }
                                 }
+                                // Kennt die App den Tag genauer, rechnet sie mit ihm (`effectiveSalaryDay`).
+                                let genutzt = currentSlotSettings.effectiveSalaryDay, erkannt = t("Erkannt und genutzt: der \(genutzt).", "Detected and used: day \(genutzt)")
                                 if currentSlotSettings.salaryDayPreset == 0 {
-                                    Text(t("Tag 1, ±4 Tage Toleranz", "Day 1, ±4 days tolerance"))
+                                    Text(genutzt == 1 ? t("Tag 1, ±4 Tage Toleranz", "Day 1, ±4 days tolerance") : erkannt)
                                         .font(ThemeFonts.body(size: 11)).foregroundColor(.secondary)
                                 } else if currentSlotSettings.salaryDayPreset == 1 {
-                                    Text(t("Tag 15, ±4 Tage Toleranz", "Day 15, ±4 days tolerance"))
+                                    Text(genutzt == 15 ? t("Tag 15, ±4 Tage Toleranz", "Day 15, ±4 days tolerance") : erkannt)
                                         .font(ThemeFonts.body(size: 11)).foregroundColor(.secondary)
                                 } else {
                                     HStack(spacing: 6) {
@@ -1834,11 +1836,7 @@ struct SettingsView: View {
                                             ),
                                             width: _settingsGehaltsPickerWidth
                                         )
-                                        // Auf der Vorgabe gilt der Tag aus den Umsätzen (`effectiveSalaryDay`).
-                                        Text(currentSlotSettings.effectiveSalaryDay == currentSlotSettings.salaryDay
-                                             ? t("Genau dieser Tag", "Exact day")
-                                             : t("Erkannt und genutzt: der \(currentSlotSettings.effectiveSalaryDay).",
-                                                 "Detected and used: day \(currentSlotSettings.effectiveSalaryDay)"))
+                                        Text(genutzt == currentSlotSettings.salaryDay ? t("Genau dieser Tag", "Exact day") : erkannt)
                                             .font(ThemeFonts.body(size: 11)).foregroundColor(.secondary)
                                     }
                                 }

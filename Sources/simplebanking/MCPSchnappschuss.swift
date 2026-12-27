@@ -117,7 +117,7 @@ enum MCPSchnappschuss {
             e["enough_in_10_periods"] = v.vonZehn
             let zahlen: [String: Any]
             if gehalt {
-                zahlen = ["free_eur": euro(v.frei), "usual_spending_from_eur": euro(v.alltag.von), "usual_spending_to_eur": euro(v.alltag.bis),
+                zahlen = ["free_eur": euro(v.frei), "low_spending_eur": euro(v.alltag.von), "high_spending_eur": euro(v.alltag.bis),
                           "expected_spending_eur": euro(v.mittel), "expected_income_eur": euro(v.kommt)]
             } else {
                 let t = v.tief(puffer: lage.pufferCent)

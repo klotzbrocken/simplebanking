@@ -82,14 +82,13 @@ struct BankSlotSettings: Codable {
     /// Der Tag, an dem das Gehalt zuletzt kam. Lernt die App aus den Umsätzen (`Reichweite.erkannterTag`).
     var erkannterGehaltstag: Int?
 
-    /// Effective center day for the salary period, derived from preset.
-    /// Steht der Tag noch auf der Vorgabe 1, gilt der erkannte.
+    /// Der Gehaltstag, mit dem die App rechnet. „Anfang“ und „Mitte“ heißen „um den 1.“ und „um den 15. herum“: Kam das Gehalt
+    /// zuletzt bis zu fünf Tage daneben (wie in `LeftToPayCalculator.cycleBounds`), gilt der erkannte Tag. Auf der Vorgabe 1 gilt er immer.
     var effectiveSalaryDay: Int {
-        switch salaryDayPreset {
-        case 0: return 1
-        case 1: return 15
-        default: return salaryDay == 1 ? erkannterGehaltstag ?? 1 : salaryDay
-        }
+        let tag = salaryDayPreset == 0 ? 1 : salaryDayPreset == 1 ? 15 : salaryDay
+        guard let erkannt = erkannterGehaltstag else { return tag }
+        let daneben = abs(erkannt - tag)
+        return salaryDayPreset == 2 ? (tag == 1 ? erkannt : tag) : min(daneben, 31 - daneben) <= 5 ? erkannt : tag
     }
 
     /// Legacy: symmetrisches Toleranz-Fenster. Nutze für neue Logik besser die
