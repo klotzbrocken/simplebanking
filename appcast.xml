@@ -49,6 +49,53 @@
             Gültig für: simplebanking-20260726-100455.dmg (Build 20260726541).
         -->
         <item>
+            <title>2.6.1</title>
+            <pubDate>Mon, 28 Dec 2026 08:53:05 +0100</pubDate>
+            <sparkle:version>20261228882</sparkle:version>
+            <sparkle:shortVersionString>2.6.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:informationalUpdate>
+                <sparkle:belowVersion>20260725535</sparkle:belowVersion>
+            </sparkle:informationalUpdate>
+            <enclosure url="https://github.com/klotzbrocken/simplebanking/releases/download/v2.6.1/simplebanking-2.6.1.dmg" length="39731322" type="application/octet-stream" sparkle:edSignature="chp+kZ/wt5nBHsdbiiZxObviW8cxeCTVJREvlisqWSsqBKW/Eor56zdNYAMFn053X+FZAZvsFn9Cl60MdHbrDQ=="/>
+            <link>https://github.com/klotzbrocken/simplebanking/releases/latest</link>
+            <description><![CDATA[
+                <h2>simplebanking 2.6.1</h2>
+                <p>Wer 2.6.0 schon hat: Neu ist nur, dass das Kontowetter ab Werk an ist. F&#252;r alle anderen steht hier, was 2.6 bringt.</p>
+                <h3>Neu</h3>
+                <ul>
+                    <li><strong>Kontowetter statt Kontoring.</strong> Neben dem Kontostand steht jetzt das Wetter, von Sonne bis Gewitter, im Flyout und in der Umsatzliste. Ein Klick &#246;ffnet die Prognose. Den Ring holst du in den Einstellungen unter &#8222;Finanzen&#8220; zur&#252;ck.</li>
+                    <li><strong>Reicht mein Geld bis zum Gehalt?</strong> Vor dem freien Betrag steht jetzt ein Zeichen: &#8222;Reicht&#8220;, &#8222;Knapp&#8220; oder &#8222;Reicht wohl nicht&#8220;. Gerechnet wird mit allem Festen und einem normalen Alltag, einmalige gro&#223;e Ausgaben stehen extra daneben. Ein Klick zeigt die Rechnung, was in den n&#228;chsten zw&#246;lf Monaten f&#228;llig wird, und beantwortet &#8222;Kann ich mir das leisten?&#8220;.</li>
+                    <li><strong>Prognose in den Auswertungen.</strong> Die Kurve zeigt den Kontostand der n&#228;chsten 30 Tage, den Tiefpunkt und die erwarteten Zahlungen.</li>
+                    <li><strong>Finanzstatus statt Financial Health Score.</strong> Ein Wort sagt, wie es steht, darunter stehen die vier Gr&#252;nde mit ihren Grenzen.</li>
+                    <li><strong>Wo zahle ich zu viel?</strong> &#8222;Abos &amp; Vertr&#228;ge&#8220; zeigt teurere Vertr&#228;ge mit den Mehrkosten im Jahr, Geb&#252;hren und Zinsen, wohl doppelt Abgebuchtes und Tage im Minus. Verglichen wird nur mit deinen eigenen Buchungen.</li>
+                    <li><strong>Die Glocke sagt, was zu tun ist.</strong> Neu sind Hinweise, wenn eine Zahlung zur&#252;ckging, ein regelm&#228;&#223;iger Eingang fehlt, eine erwartete Erstattung ausbleibt oder das Geld wohl nicht bis zum Gehalt reicht. Wichtiges kommt auch als Mitteilung, h&#246;chstens eine am Tag.</li>
+                    <li><strong>Eine Kategorie gilt f&#252;r den H&#228;ndler.</strong> &#196;nderst du sie bei einer Buchung, bekommen sie alle Buchungen dieses H&#228;ndlers, auch k&#252;nftige. Ein Fragezeichen hei&#223;t: nur vermutet.</li>
+                    <li><strong>H&#228;ndlernamen selbst &#228;ndern.</strong> Bei Kartenzahlungen steht in den Buchungsdetails ein Stift neben dem Namen.</li>
+                    <li><strong>simplesend sagt, was danach bleibt,</strong> und warnt, wenn es unter deinen Puffer oder in den Dispo geht. Aus einer Rechnung liest es auch, ob sie schon bezahlt ist oder abgebucht wird.</li>
+                    <li><strong>Aufrunden zeigt glatte Betr&#228;ge.</strong> Der Kontostand steht abgerundet da, der Rest liegt im Senden-Men&#252; als &#220;bertrag aufs Sparkonto bereit.</li>
+                    <li><strong>Suche in den Einstellungen.</strong> Sie findet jeden Schalter in allen Bereichen.</li>
+                </ul>
+                <h3>Ge&#228;ndert</h3>
+                <ul>
+                    <li><strong>Flyout und Umsatzliste sind ruhiger.</strong> Die Farbe des Kontostands f&#252;llt das ganze Flyout, die Liste kommt ohne Trennlinien aus. In der schwebenden Leiste bleiben f&#252;nf Symbole, &#8222;Aktualisieren&#8220; steht jetzt hinter &#8222;Mehr&#8220;.</li>
+                    <li><strong>Beim Einrichten holt die App ein halbes Jahr Ums&#228;tze,</strong> wenn du das bei deiner Bank freigibst. Sonst sind es 90 Tage.</li>
+                    <li><strong>OpenAI antwortet mit GPT-6 Luna.</strong> Das bisherige Modell GPT-4o mini schaltet OpenAI am 14. Januar 2027 ab.</li>
+                </ul>
+                <h3>Behoben</h3>
+                <ul>
+                    <li><strong>Dieselbe Frage bekommt &#252;berall dieselbe Antwort.</strong> Gehaltstag, Fixkosten und Monatssummen rechnen in allen Ansichten, im Bericht, im Chat und in <code>sb</code> gleich. Betr&#228;ge k&#246;nnen sich dadurch etwas &#228;ndern.</li>
+                    <li><strong>Vorgemerkte Kartenzahlungen der ING stehen am Tag des Kaufs</strong> statt 14 Tage sp&#228;ter.</li>
+                    <li><strong>Auch w&#246;chentliche, zweiw&#246;chentliche, zweimonatliche und halbj&#228;hrliche Dauerauftr&#228;ge</strong> z&#228;hlen zu den Fixkosten.</li>
+                    <li><strong>Regeln &#228;ndern und l&#246;schen wirkt sofort,</strong> und eine unlesbare Regel rei&#223;t die anderen nicht mehr mit.</li>
+                    <li><strong>Zur&#252;cksetzen l&#228;sst keine Ums&#228;tze mehr zur&#252;ck.</strong> Sicherungskopien der Datenbank blieben bisher liegen.</li>
+                    <li><strong>Bankzeichen und Widget sind im Dunkelmodus lesbar.</strong></li>
+                </ul>
+                <p>Wer simplesend nutzt und noch eine Version vor 2.5.2 hat, sollte vor dem Jahreswechsel aktualisieren: &#196;ltere Versionen k&#246;nnen ab dem 1. Januar 2027 keine &#220;berweisungen mehr senden.</p>
+                <p>Die ganze Liste steht im <a href="https://github.com/klotzbrocken/simplebanking/blob/v2.6.1/CHANGELOG.md">Changelog</a>.</p>
+            ]]></description>
+        </item>
+        <item>
             <title>2.5.2</title>
             <pubDate>Sat, 19 Dec 2026 04:00:46 +0100</pubDate>
             <sparkle:version>20261219861</sparkle:version>
