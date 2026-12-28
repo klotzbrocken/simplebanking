@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-28
+
+### Geändert
+
+- **Das Kontowetter ist ab Werk an.** Im Flyout und in der Umsatzliste steht neben dem Kontostand jetzt das Wetter statt des Kontorings, von Sonne bis Gewitter. Ein Klick darauf öffnet die Prognose. Den Ring holst du in den Einstellungen unter „Finanzen“ zurück, dafür „Kontowetter statt Kontoring“ ausschalten. Hattest du den Ring ausgeblendet, bleibt der Platz leer.
+
 ## [2.6.0] - 2026-12-28
 
 ### Neu

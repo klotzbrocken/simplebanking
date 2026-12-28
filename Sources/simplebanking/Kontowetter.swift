@@ -55,11 +55,16 @@ struct Wetterzeichen: View {
     }
 }
 
-/// Das Zeichen auf der Fläche des Kontorings, wählbar in den Einstellungen und ab Werk aus. Klick öffnet die Prognose.
+/// Das Zeichen auf der Fläche des Kontorings, ab Werk an. Klick öffnet die Prognose.
 struct Kontowetter: View {
     static let schalterKey = "kontowetterAktiv"
     /// Wer die Ringfläche belegt, umbaut oder weglässt, ist das Theme. Es geht vor, wie beim Ring.
     @MainActor static var moeglich: Bool { ThemeChrome.accountRingEnabled && !ThemeChrome.ringImageActive && !ThemeChrome.lofi }
+
+    /// Wer den Ring ausgeblendet hat, bevor das Wetter ab Werk an war (2.6.1), wollte den Platz leer. Er bleibt es.
+    static func lassLeerenPlatzLeer(_ d: UserDefaults = .standard) {
+        if d.object(forKey: schalterKey) == nil, d.object(forKey: "monthRingEnabled") as? Bool == false { d.set(false, forKey: schalterKey) }
+    }
 
     let stufe: BalanceSignalLevel
     let prognose: () -> Void

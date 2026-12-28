@@ -1445,6 +1445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         // Ripple standardmäßig an (Aufruf + neue Bewegungen) — direkte
         // UserDefaults.bool-Reads ignorieren den @AppStorage-Default, daher registrieren.
         UserDefaults.standard.register(defaults: ["rippleAlwaysOn": true])
+        Kontowetter.lassLeerenPlatzLeer()
         // Globale credentials.json in die Slot-Datei überführen — sonst dient sie
         // weiter als slot-übergreifender Fallback (siehe CredentialsStore.defaultURL).
         CredentialsStore.migrateLegacyFileIfNeeded()
@@ -8834,7 +8835,7 @@ private struct StatusBalanceFlyoutCardView: View {
     /// 4b-Umbau ohnehin niemand mehr las.
     @AppStorage("monthRingEnabled") private var monthRingEnabled: Bool = true
     @AppStorage("greenZoneShowDispo") private var greenZoneShowDispo: Bool = true
-    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = false
+    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = true
     var onPrognose: (() -> Void)? = nil
     // Dot indicators — all slots regardless of mode
     var allSlots: [FlyoutSlotItem]? = nil

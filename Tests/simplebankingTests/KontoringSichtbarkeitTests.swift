@@ -108,4 +108,30 @@ final class KontoringSichtbarkeitTests: XCTestCase {
             XCTAssertTrue(try parse(cfg).accountRingEnabled, "\(datei)")
         }
     }
+
+    // MARK: Kontowetter, ab Werk an
+
+    /// Wer den Ring vorher ausgeblendet hat, bekommt das Wetter nicht ungefragt auf den leeren Platz.
+    @MainActor
+    func test_ausgeblendeterRing_bleibtOhneWetter() throws {
+        let faelle: [(ring: Bool?, wetter: Bool?, danach: Bool?)] = [(nil, nil, nil), (true, nil, nil), (false, nil, false), (false, true, true), (false, false, false)]
+        for f in faelle {
+            let name = "kontowetter-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { d.removePersistentDomain(forName: name) }
+            if let r = f.ring { d.set(r, forKey: "monthRingEnabled") }
+            if let w = f.wetter { d.set(w, forKey: Kontowetter.schalterKey) }
+            Kontowetter.lassLeerenPlatzLeer(d)
+            XCTAssertEqual(d.object(forKey: Kontowetter.schalterKey) as? Bool, f.danach, "\(f)")
+        }
+    }
+
+    /// Sonst zeigt der Schalter in den Einstellungen etwas anderes als Flyout, Umsatzliste und Prognose.
+    @MainActor
+    func test_wetterVorgabeIstUeberallGleich() throws {
+        let stellen = try ["BalanceBar.swift", "TransactionsPanelView.swift", "SettingsPanel.swift", "PrognoseView.swift"].flatMap {
+            try Quelltext.datei($0).split(separator: "\n").filter { $0.contains("@AppStorage(Kontowetter.schalterKey)") }
+        }
+        XCTAssertEqual(stellen.count, 4)
+        for s in stellen { XCTAssertTrue(s.hasSuffix("= true"), String(s)) }
+    }
 }

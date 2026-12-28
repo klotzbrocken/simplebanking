@@ -232,7 +232,7 @@ struct SettingsView: View {
     @AppStorage("balanceMoodEmojiEnabled") private var balanceMoodEmojiEnabled: Bool = false
     @AppStorage(Kontostandwidget.schalterKey) private var kontostandWidgetAktiv: Bool = false
     @AppStorage("monthRingEnabled") private var monthRingEnabled: Bool = true
-    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = false
+    @AppStorage(Kontowetter.schalterKey) private var kontowetter: Bool = true
     @AppStorage("pendingAsPill") private var pendingAsPill: Bool = true
     @AppStorage(BankTintProvider.globalKey) private var bankTintEnabled: Bool = BankTintProvider.globalDefault
     @AppStorage(BankTintProvider.intensityKey) private var bankTintIntensity: Double = BankTintProvider.defaultIntensity
@@ -836,7 +836,7 @@ struct SettingsView: View {
     private var bereiche: [(nummer: Int, titel: String, inhalt: String, symbol: String)] {
         [(0, t("Allgemein", "General"), t("Start, Mitteilungen, Kurzbefehle und Updates", "Startup, notifications, shortcuts and updates"), "gearshape"),
          (1, t("Konten", "Accounts"), t("Verbundene Konten, Abruf, Dispo, Puffer und Sicherung", "Connected accounts, refresh, overdraft, buffer and backup"), "building.columns"),
-         (2, t("Finanzen", "Finance"), t("Kontoring, Kontowetter und Kategorien", "Account Ring, account weather and categories"), "chart.pie"),
+         (2, t("Finanzen", "Finance"), t("Kontowetter, Kontoring und Kategorien", "Account weather, Account Ring and categories"), "chart.pie"),
          (3, t("Verhalten", "Behavior"), t("Hinweise, Menüleiste, Dock, Sprache und Aussehen", "Hints, menu bar, Dock, language and appearance"), "cursorarrow.click.2"),
          (4, t("Sicherheit", "Security"), t("Touch ID, App-Passwort und Zurücksetzen", "Touch ID, app password and reset"), "lock.shield"),
          (7, t("Erweiterungen", "Extensions"), t("KI-Programme, Kommandozeile, simplesend und Raycast", "AI apps, command line, simplesend and Raycast"), "puzzlepiece.extension"),
@@ -2531,8 +2531,20 @@ struct SettingsView: View {
     private var financeSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
 
-            // ── Kontoring ───────────────────────────────────────
-            SettingsSectionHeader(title: t("Kontoring", "Account Ring"), icon: "circle.dotted")
+            // ── Kontowetter und Kontoring ───────────────────────
+            SettingsSectionHeader(title: t("Kontowetter und Kontoring", "Account weather and ring"), icon: "circle.dotted")
+
+            SettingsToggleRow(
+                title: t("Kontowetter statt Kontoring", "Account weather instead of the ring"),
+                subtitle: Kontowetter.moeglich
+                    ? t("Zeigt den Kontostand im Flyout und in der Umsatzliste als Wetter, von Sonne bis Gewitter. Es wechselt an denselben Grenzen wie die Farbe des Kontostands. Ein Klick darauf öffnet die Prognose.",
+                        "Shows the balance in the flyout and transaction list as weather, from sun to thunderstorm. It changes at the same thresholds as the balance color. Click it to open the forecast.")
+                    : t("Das aktive Theme bestimmt selbst, was auf diesem Platz steht. Wähle ein anderes Theme, um das Kontowetter zu sehen.",
+                        "The active theme decides what appears in this spot. Pick another theme to see the account weather."),
+                isOn: $kontowetter
+            )
+            .disabled(!Kontowetter.moeglich)
+            .opacity(Kontowetter.moeglich ? 1 : 0.55)
 
             // Zwei Fälle, in denen das Theme entscheidet und der Schalter nichts mehr
             // zu sagen hat — beide werden benannt, statt den Schalter stumm zu sperren.
@@ -2558,18 +2570,6 @@ struct SettingsView: View {
             // ist schlimmer als keiner — der Nutzer klickt und nichts passiert.
             .disabled(themeBestimmtDenRing || wetterStattRing)
             .opacity(themeBestimmtDenRing || wetterStattRing ? 0.55 : 1)
-
-            SettingsToggleRow(
-                title: t("Kontowetter statt Kontoring", "Account weather instead of the ring"),
-                subtitle: Kontowetter.moeglich
-                    ? t("Zeigt den Kontostand im Flyout und in der Umsatzliste als Wetter, von Sonne bis Gewitter. Es wechselt an denselben Grenzen wie die Farbe des Kontostands. Ein Klick darauf öffnet die Prognose.",
-                        "Shows the balance in the flyout and transaction list as weather, from sun to thunderstorm. It changes at the same thresholds as the balance color. Click it to open the forecast.")
-                    : t("Das aktive Theme bestimmt selbst, was auf diesem Platz steht. Wähle ein anderes Theme, um das Kontowetter zu sehen.",
-                        "The active theme decides what appears in this spot. Pick another theme to see the account weather."),
-                isOn: $kontowetter
-            )
-            .disabled(!Kontowetter.moeglich)
-            .opacity(Kontowetter.moeglich ? 1 : 0.55)
 
             SettingsToggleRow(
                 title: t("Weitere Einnahmen berücksichtigen", "Include other income"),

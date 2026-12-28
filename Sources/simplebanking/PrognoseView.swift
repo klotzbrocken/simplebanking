@@ -46,7 +46,7 @@ private struct Prognoseblatt: View {
     let e: Prognose.Ergebnis
     let lage: Reichweite.Lage
     let slotId: String
-    @AppStorage(Kontowetter.schalterKey) private var wetter = false
+    @AppStorage(Kontowetter.schalterKey) private var wetter = true
     @State private var gewaehlt: Int?
 
     var body: some View {
