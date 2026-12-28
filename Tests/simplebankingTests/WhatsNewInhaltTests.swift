@@ -89,7 +89,7 @@ final class WhatsNewInhaltTests: XCTestCase {
     /// Update auf und wird gelesen, nicht studiert. Die älteren Einträge stammen aus der
     /// Zeit davor und bleiben, wie sie sind.
     func test_neueTexteBleibenKurz() throws {
-        for version in ["2.3.0", "2.4.0", "2.5.0", "2.6.0"] {
+        for version in ["2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.6.1"] {
             let items = try XCTUnwrap(WhatsNewContent.highlights(for: version))
             XCTAssertFalse(items.isEmpty)
             for item in items {
@@ -133,6 +133,14 @@ final class WhatsNewInhaltTests: XCTestCase {
         for item in items.prefix(2) {
             XCTAssertLessThanOrEqual(item.description.count, 300, item.title)
         }
+    }
+
+    /// Wer 2.6.0 von Hand geladen hat, muss das Fenster für das Kontowetter wieder sehen.
+    func test_261_wetterVorneweg() throws {
+        let items = try XCTUnwrap(WhatsNewContent.highlights(for: "2.6.1"))
+        XCTAssertEqual(items.count, try XCTUnwrap(WhatsNewContent.highlights(for: "2.6.0")).count + 1)
+        XCTAssertFalse(WhatsNewContent.gleicherInhalt("2.6.0", "2.6.1"))
+        XCTAssertTrue(items[0].description.contains("Finanzen"), "der Weg zurück zum Ring fehlt")
     }
 
     /// Versionen ohne kuratierte Highlights zeigen bewusst kein Fenster.

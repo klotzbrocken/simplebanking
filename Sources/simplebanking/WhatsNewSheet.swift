@@ -284,6 +284,9 @@ enum WhatsNewContent {
 
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
+        case "2.6.1":
+            // Das Wetter vorneweg. 2.6.0 gab es nur von Hand, fast alle kommen von 2.5.2 und sehen darunter das Übrige.
+            return [kontowetter] + v260
         case "2.6.0":
             return v260
         case "2.5.2":
@@ -324,6 +327,17 @@ enum WhatsNewContent {
             return nil
         }
     }
+
+    private static let kontowetter = WhatsNewItem(
+        icon: "cloud.sun.fill",
+        tint: .sbOrangeStrong,
+        title: L10n.t("Das Kontowetter löst den Ring ab",
+                      "Account weather takes over from the ring"),
+        description: L10n.t(
+            "Neben dem Kontostand steht jetzt das Wetter, von Sonne bis Gewitter, im Flyout und in der Umsatzliste. Es wechselt mit der Farbe des Kontostands, ein Klick öffnet die Prognose. Den Ring holst du in den Einstellungen unter \u{201E}Finanzen\u{201C} zurück.",
+            "Next to your balance you now see the weather, from sun to thunderstorm, in the flyout and the transaction list. It changes with the color of the balance, and a click opens the forecast. To get the ring back, go to \u{201C}Finance\u{201D} in Settings."
+        )
+    )
 
     private static let v260: [WhatsNewItem] = [
         WhatsNewItem(
