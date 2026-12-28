@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-28
+
 ### Neu
 
 - **„Finanzstatus“ in den Auswertungen, statt des Financial Health Score.** Ein Wort sagt, wie es steht: „Solide“, „In Ordnung“, „Angespannt“ oder „Kritisch“. Darunter stehen die vier Gründe mit ihren Grenzen: was im Monat übrig bleibt, wie lange die Reserve reicht, Tage im Minus und was fest verplant ist. Es zählen nur volle Monate. Der alte Wert hing am Kontostand von heute und sprang mit jedem Gehaltseingang.
@@ -85,7 +87,7 @@
 - **Weggeklickte Hinweise belegen keinen der fünf Plätze mehr.**
 - **Der Kategorie-Hinweis nennt „das 1,7-Fache des Üblichen“** statt „1,7× mehr als üblich“.
 - **Die Rückgabefrist steht nur noch an Lastschriften, für die sie gilt,** nicht mehr an Kartenzahlungen und Firmenlastschriften.
-- **Netflix zählt im MMI nicht mehr als Sparen** (in dem Namen steckt „etf“), ein Einkauf im Laden „Depot“ auch nicht. Ein Eingang ist nicht mehr nur deshalb eine Erstattung, weil er unter 5 € liegt oder die Bank ihn „Gutschrift“ nennt.
+- **Netflix zählt nicht mehr als Sparen** (in dem Namen steckt „etf“), ein Einkauf im Laden „Depot“ auch nicht. Ein Eingang ist nicht mehr nur deshalb eine Erstattung, weil er unter 5 € liegt oder die Bank ihn „Gutschrift“ nennt.
 - **Der Monatsbericht vergleicht einen laufenden Monat mit denselben Tagen des Vormonats.** Bei „Alle Konten“ zählen Überträge zwischen eigenen Konten nicht mehr mit, und der Vormonat ist immer ganz dabei.
 - **Buchungen mit dem Bankcode 888 zählen nicht mehr als Gebühr,** und der Code RINP heißt „Dauerauftrag“ statt „Eingehende Zahlung“.
 - **Die Empfängersuche zeigt zuerst, wohin du von Hand überweist.** Bisher zählte nur die Zahl der Buchungen, dadurch standen Daueraufträge und Lastschriften vorn und verdrängten eigene Überweisungen. Derselbe Empfänger in verschiedener Schreibweise ist jetzt ein Eintrag, und das Quellkonto wird nicht mehr vorgeschlagen.

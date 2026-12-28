@@ -284,6 +284,8 @@ enum WhatsNewContent {
 
     static func highlights(for version: String) -> [WhatsNewItem]? {
         switch version {
+        case "2.6.0":
+            return v260
         case "2.5.2":
             // Nur zwei Neuerungen; darunter 2.5.1, das am selben Tag erschien.
             return v252 + [kontostandWidget] + v250
@@ -322,6 +324,99 @@ enum WhatsNewContent {
             return nil
         }
     }
+
+    private static let v260: [WhatsNewItem] = [
+        WhatsNewItem(
+            icon: "eurosign.circle",
+            tint: .sbGreenStrong,
+            title: L10n.t("Reicht mein Geld bis zum Gehalt?",
+                          "Will my money last until payday?"),
+            description: L10n.t(
+                "Vor dem freien Betrag steht jetzt ein Zeichen: \u{201E}Reicht\u{201C}, \u{201E}Knapp\u{201C} oder \u{201E}Reicht wohl nicht\u{201C}. Gerechnet wird mit allem Festen und einem normalen Alltag, einmalige große Ausgaben stehen extra daneben. Ein Klick zeigt die Rechnung und beantwortet \u{201E}Kann ich mir das leisten?\u{201C}.",
+                "A sign in front of the free amount now says \u{201C}Enough\u{201D}, \u{201C}Tight\u{201D} or \u{201C}Probably not enough\u{201D}. It counts everything fixed plus normal everyday spending, and lists large one-off expenses separately. Click it for the calculation and for \u{201C}Can I afford it?\u{201D}."
+            )
+        ),
+        WhatsNewItem(
+            icon: "chart.xyaxis.line",
+            tint: .sbBlueStrong,
+            title: L10n.t("Prognose und Finanzstatus",
+                          "Forecast and financial health"),
+            description: L10n.t(
+                "In den Auswertungen zeigt die Prognose den Kontostand der nächsten 30 Tage, mit Tiefpunkt und erwarteten Zahlungen. Der Finanzstatus sagt in einem Wort, wie es steht, und nennt vier Gründe dafür. Er ersetzt den Financial Health Score, der mit jedem Gehaltseingang sprang.",
+                "In Reports, the forecast shows your balance for the next 30 days, with its low point and expected payments. Financial health says in one word how things stand and gives four reasons. It replaces the Financial Health Score, which jumped with every salary."
+            )
+        ),
+        WhatsNewItem(
+            icon: "exclamationmark.magnifyingglass",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Wo zahle ich zu viel?",
+                          "Where am I paying too much?"),
+            description: L10n.t(
+                "In \u{201E}Abos & Verträge\u{201C} steht, was in den letzten zwölf Monaten auffiel: teurere Verträge mit den Mehrkosten im Jahr, Gebühren und Zinsen, wohl doppelt Abgebuchtes, Tage im Minus und mehrere Verträge derselben Art. Verglichen wird nur mit deinen eigenen Buchungen.",
+                "\u{201C}Subscriptions & contracts\u{201D} shows what stood out over the past twelve months: contracts that went up and the extra cost per year, fees and interest, likely double charges, days overdrawn and several contracts of the same kind. It only looks at your own transactions."
+            )
+        ),
+        WhatsNewItem(
+            icon: "bell.badge",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Die Glocke sagt, was zu tun ist",
+                          "The bell says what needs doing"),
+            description: L10n.t(
+                "Sie meldet jetzt auch, wenn eine Zahlung zurückging, ein regelmäßiger Eingang fehlt, eine erwartete Erstattung ausbleibt oder das Geld wohl nicht bis zum Gehalt reicht. Wichtiges kommt als Mitteilung, höchstens einmal am Tag. Jeder Hinweis lässt sich stumm schalten.",
+                "It now also tells you when a payment bounced, a regular income is missing, an expected refund has not arrived or your money probably won\u{2019}t last until payday. Important hints come as a notification, once a day at most. Every hint can be muted."
+            )
+        ),
+        WhatsNewItem(
+            icon: "tag",
+            tint: .sbGreenStrong,
+            title: L10n.t("Eine Kategorie gilt für den Händler",
+                          "A category applies to the merchant"),
+            description: L10n.t(
+                "Änderst du bei einer Buchung die Kategorie, bekommen sie alle Buchungen dieses Händlers, auch künftige. Ohne den Haken gilt sie nur für diese eine. Ein Fragezeichen heißt: nur vermutet. \u{201E}Händler einordnen\u{201C} hinter der Glocke fragt nach den häufigsten davon.",
+                "Change the category of a transaction and every transaction from that merchant follows, future ones too. Untick the box to change just this one. A question mark means it is only a guess. \u{201C}Sort merchants\u{201D} behind the bell asks about the most common ones."
+            )
+        ),
+        WhatsNewItem(
+            icon: "paperplane",
+            tint: .sbGreenStrong,
+            title: L10n.t("simplesend sagt, was danach bleibt",
+                          "simplesend shows what is left afterwards"),
+            description: L10n.t(
+                "Vor dem Senden siehst du den Stand danach und eine Warnung, wenn es unter deinen Puffer oder in den Dispo geht. Aus einer Rechnung liest simplesend auch, ob sie schon bezahlt ist oder abgebucht wird. Echtzeit ist ein einfacher Schalter, \u{201E}Nur Echtzeit\u{201C} entfällt.",
+                "Before sending you see the balance afterwards, with a warning if it drops below your buffer or into the overdraft. From an invoice, simplesend also reads whether it is already paid or will be debited. Instant is now a simple switch, insisting on instant is gone."
+            )
+        ),
+        WhatsNewItem(
+            icon: "rectangle.3.group",
+            tint: .sbBlueStrong,
+            title: L10n.t("Flyout, Liste und Einstellungen aufgeräumt",
+                          "Flyout, list and settings tidied up"),
+            description: L10n.t(
+                "Die Farbe des Kontostands füllt das ganze Flyout, die Liste kommt ohne Trennlinien aus. In der Leiste bleiben fünf Symbole, \u{201E}Aktualisieren\u{201C} steht jetzt hinter \u{201E}Mehr\u{201C}. Die Einstellungen sind so groß wie die Auswertungen und haben eine Suche.",
+                "The color of your balance fills the whole flyout, and the list no longer needs divider lines. The bar keeps five icons, and \u{201C}Refresh\u{201D} is now behind \u{201C}More\u{201D}. Settings are as large as the reports and come with a search."
+            )
+        ),
+        WhatsNewItem(
+            icon: "arrow.down.to.line",
+            tint: .sbBlueStrong,
+            title: L10n.t("Aufrunden zeigt glatte Beträge",
+                          "Round-up shows even amounts"),
+            description: L10n.t(
+                "Ist es an, steht der Kontostand abgerundet da. Im Senden-Menü liegt der Rest als Übertrag aufs Sparkonto bereit, nach dem Gehalt auch das Glätten auf volle 50 €. ⌥ gedrückt halten zeigt alles exakt. Einschalten in den Einstellungen unter \u{201E}Konten\u{201C}.",
+                "When it is on, your balance is shown rounded down. The send menu offers the rest as a transfer to your savings account and, after payday, evens out to a full €50. Hold ⌥ to see exact amounts. Turn it on in Settings under \u{201C}Accounts\u{201D}."
+            )
+        ),
+        WhatsNewItem(
+            icon: "wrench.and.screwdriver",
+            tint: .sbOrangeStrong,
+            title: L10n.t("Dieselbe Frage, dieselbe Antwort",
+                          "Same question, same answer"),
+            description: L10n.t(
+                "Gehaltstag, Fixkosten und Monatssummen rechnen jetzt überall gleich, darum können sich Beträge etwas ändern. Vorgemerkte Kartenzahlungen der ING stehen am Tag des Kaufs. Im Dunkelmodus sind Bankzeichen einfarbig und gut lesbar. Alles Weitere steht im Changelog auf GitHub.",
+                "Payday, fixed costs and monthly totals are now calculated the same way everywhere, so some amounts may shift a little. Pending ING card payments sit on the day of purchase. In dark mode, bank icons are one color and easy to read. The rest is in the changelog on GitHub."
+            )
+        )
+    ]
 
     private static let v252: [WhatsNewItem] = [
         WhatsNewItem(
