@@ -47,7 +47,7 @@ private struct TransactionsPanelView: View {
     @AppStorage(MerchantResolver.pipelineEnabledKey) private var effectiveMerchantPipelineEnabled: Bool = true
     @AppStorage(ThemeManager.storageKey) private var themeId: String = ThemeManager.defaultThemeID
     @AppStorage(Himmel.einfarbigKey) private var einfarbig: Bool = false
-    // Ab Werk an: Die Kategorie steht seit 2.2.0 als farbige Kapsel in der Zeile und
+    // Ab Werk an: Die Kategorie steht seit 2.2.0 in der Zeile und
     // ist der Grund, aus dem überhaupt kategorisiert wird. Ausgeschaltet war sie der
     // Zustand, in dem niemand sie je zu sehen bekam.
     @AppStorage("showTransactionCategories") private var showCategories: Bool = true
@@ -246,12 +246,10 @@ private struct TransactionsPanelView: View {
         Button {
             paypalSubtitleRange = paypalSubtitleRange == 0 ? 1 : 0
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold))
-                Text(paypalSubtitleRange == 0 ? paypalLastBookingText : paypalMonthSpendText)
-                    .font(.system(size: 12)).lineLimit(1)
-            }
-            .foregroundColor(detail)
+            Text(paypalSubtitleRange == 0 ? paypalLastBookingText : paypalMonthSpendText)
+                .font(.system(size: 12)).lineLimit(1)
+                .foregroundColor(detail)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .beschriftet(L10n.t("Anzeige wechseln", "Switch display"),
@@ -1064,9 +1062,6 @@ private struct TransactionsPanelView: View {
                 .frame(height: lofi ? 58 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
             Button { cycleReweRange() } label: {
                 HStack(spacing: 6) {
-                    if ThemeChrome.glyphControls {
-                        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold))
-                    }
                     Text("\(L10n.t("Einkäufe", "Purchases")) \(reweRangeLabel): \(reweRangeAmount)")
                         .font(ThemeFonts.rowBody(size: 12, lofiSize: 14))
                         .textCase(ThemeChrome.textCase)
@@ -1141,19 +1136,18 @@ private struct TransactionsPanelView: View {
                 } else {
                     ForEach(reweReceiptDayGroups, id: \.day) { group in
                         Text(formatDateDE(group.day))
-                            .font(ThemeFonts.rowHeading(size: 13, lofiSize: 17))
+                            .font(ThemeFonts.rowHeading(size: 12, weight: .medium, lofiSize: 17, lofiWeight: .semibold))
                             .textCase(ThemeChrome.textCase)
                             .foregroundColor(themed ? .themedExpense : .secondary)
-                            .padding(.top, 8).padding(.bottom, 4).padding(.horizontal, 12)
-                        ForEach(group.items) { r in
-                            reweRow(r)
-                            Divider()
-                        }
+                            .padding(.top, 12).padding(.horizontal, 12)
+                        ForEach(group.items) { reweRow($0) }
                     }
                 }
             }
             .padding(.horizontal, 4)
+            .padding(.bottom, listenfuss)
         }
+        .scrollIndicators(.never)
     }
 
     /// Kategorie → Ring-Farbe (nur die Top-4 des letzten Bons sind im Ring gefärbt).
@@ -1236,13 +1230,14 @@ private struct TransactionsPanelView: View {
                             }
                             .frame(height: lofi ? 7 : 5)
                         }
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        Divider()
+                        .padding(.horizontal, 12).padding(.vertical, 9)
                     }
                 }
             }
             .padding(.horizontal, 4)
+            .padding(.bottom, listenfuss)
         }
+        .scrollIndicators(.never)
     }
 
     @ViewBuilder
@@ -1368,11 +1363,9 @@ private struct TransactionsPanelView: View {
 
     private func amountColor(_ t: TransactionsResponse.Transaction) -> Color {
         let v = amountDouble(t)
-        // Nur im Lo-Fi-Modus (BTX) tragen die Theme-Farben die Zeilenbeträge —
-        // Farb-Themes (Game Boy/Sunrise) behalten die Default-Tokens wie zuvor.
-        let hell = himmelStufe != nil && activeColorScheme == .dark
-        if v < 0 { return themed ? .themedExpense : hell ? Himmel.ausgabe : .expenseRed }
-        if v > 0 { return themed ? .themedIncome : hell ? Himmel.eingang : .incomeGreen }
+        // Farbe trägt nur, was hereinkommt. Eine Ausgabe ist der Normalfall und steht in Textfarbe.
+        if v < 0 { return themed ? .themedExpense : .primary }
+        if v > 0 { return themed ? .themedIncome : himmelStufe != nil && activeColorScheme == .dark ? Himmel.eingang : .incomeGreen }
         return themed ? Color.themedInk.opacity(0.5) : Color(NSColor.tertiaryLabelColor)
     }
 
@@ -1991,10 +1984,11 @@ private struct TransactionsPanelView: View {
     //
     // Alle Aktionen in einer Leiste. Schmal schwebt sie unten über der Liste, breit steht
     // sie senkrecht am rechten Rand. Titelleiste, Symbolzeile unter dem Saldo und Footer
-    // entfallen.
+    // entfallen. Schmal stehen nur die fünf Wege darin, die man oft geht, alle gleich leise;
+    // der Rest steckt in „Mehr" (gewünscht 27.12.2026).
     //
     // shortcut: Die Leiste zeigt auch im BTX-Theme Symbole statt Textkommandos; „SUCHE",
-    // „FILTER" … passen weder in 44 pt Breite noch zu acht in 348 pt. Ändern, wenn das
+    // „FILTER" … passen weder in 44 pt Breite noch nebeneinander in 348 pt. Ändern, wenn das
     // BTX-Theme eigene Kurzwörter bekommt.
 
     static let leistenBreite: CGFloat = 44
@@ -2021,26 +2015,36 @@ private struct TransactionsPanelView: View {
         .beschriftet(titel, hinweis: hinweis, aktiv: aktiv)
     }
 
+    /// Ein Punkt am Symbol: Hier ist etwas. Wie viel, sagt der Klick und VoiceOver.
+    private func leistenPunkt(_ farbe: Color) -> some View {
+        Circle().fill(farbe).frame(width: 6, height: 6).offset(x: -3, y: 4).allowsHitTesting(false)
+    }
+
     @ViewBuilder
-    private func leistenGruppeListe(mitAufrunden: Bool) -> some View {
+    private var suchKnopf: some View {
         if listenSteuerungSichtbar {
             leistenKnopf("magnifyingglass", L10n.t("Suche und Filter", "Search and filter"),
                          hinweis: sucheOffen ? L10n.t("Suche schließen", "Close search") : nil,
                          aktiv: sucheOffen || vm.isSearchActive || vm.activeFilter != .all) { sucheOeffnenOderSchliessen() }
                 // Auch ohne Farbe zu sehen: Es ist gefiltert, obwohl die Filter zu sind.
                 .overlay(alignment: .topTrailing) {
-                    if vm.activeFilter != .all && !sucheOffen {
-                        Circle().fill(themed ? Color.themedAccent : Color.accentColor)
-                            .frame(width: 6, height: 6).offset(x: -2, y: 3).allowsHitTesting(false)
-                    }
+                    if vm.activeFilter != .all && !sucheOffen { leistenPunkt(themed ? Color.themedAccent : Color.accentColor) }
                 }
                 .accessibilityValue(vm.activeFilter != .all ? vm.activeFilter.label : "")
+        }
+    }
+
+    /// Nur breit. Schmal stehen Kategorien und Aufrunden in „Mehr".
+    @ViewBuilder
+    private var leistenGruppeListe: some View {
+        suchKnopf
+        if listenSteuerungSichtbar {
             leistenKnopf(ThemeChrome.symbol(for: .categories, active: showCategories), L10n.t("Kategorien", "Categories"),
                          hinweis: showCategories ? L10n.t("Kategorien ausblenden", "Hide categories")
                                                  : L10n.t("Kategorien anzeigen", "Show categories"),
                          aktiv: showCategories) { showCategories.toggle() }
         }
-        if mitAufrunden && aufrundenMoeglich {
+        if aufrundenMoeglich {
             leistenKnopf(ThemeChrome.symbol(for: .savings, active: glatt.schrittCents != nil),
                          L10n.t("Aufrunden", "Round up"),
                          hinweis: L10n.t("Aufrunden – Kontostand abgerundet, Übertrag aufs Sparkonto über Senden",
@@ -2063,34 +2067,14 @@ private struct TransactionsPanelView: View {
     private var leistenGruppeWege: some View {
         leistenKnopf(ThemeChrome.symbol(for: .dashboard), L10n.t("Dashboard", "Dashboard")) { zeigeAuswertung(.overview) }
         if attentionInboxEnabled {
-            Button(action: {
+            leistenKnopf(ThemeChrome.symbol(for: .inbox), L10n.t("Posteingang", "Attention Inbox")) {
                 recomputeAttentionInbox()
                 showAttentionInbox = true
-            }) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: attentionCards.isEmpty ? "bell" : "bell.fill")
-                        .font(.system(size: 15))
-                        .foregroundColor(attentionCards.isEmpty
-                                         ? (themed ? Color.themedControlInk : Color.secondary)
-                                         : (themed ? Color.themedInk : Color.primary))
-                        .frame(width: 28, height: 28)
-                    if !attentionCards.isEmpty {
-                        ZStack {
-                            Circle().fill(Color.sbOrangeStrong).frame(width: 14, height: 14)
-                            Text("\(min(attentionCards.count, 9))")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundColor(.white)
-                        }
-                        .offset(x: 2, y: -1)
-                    }
-                }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .beschriftet(L10n.t("Posteingang", "Attention Inbox"),
-                         wert: attentionCards.isEmpty
-                             ? ""
-                             : L10n.t("\(attentionCards.count) offen", "\(attentionCards.count) open"))
+            .overlay(alignment: .topTrailing) { if !attentionCards.isEmpty { leistenPunkt(.sbOrangeStrong) } }
+            .accessibilityValue(attentionCards.isEmpty
+                                ? ""
+                                : L10n.t("\(attentionCards.count) offen", "\(attentionCards.count) open"))
         }
     }
 
@@ -2113,12 +2097,13 @@ private struct TransactionsPanelView: View {
                                                                                   userInfo: ["zahltag": true]) },
                                       sparkonto: { onSettings?() })
                 } label: {
-                    Image(systemName: ThemeChrome.symbol(for: .send))
+                    Image(systemName: ThemeChrome.symbol(for: .send)).font(.system(size: 15))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .frame(width: 28, height: 28)
+                .tint(themed ? Color.themedControlInk : .secondary)
                 .beschriftet(L10n.t("simplesend: Geld senden", "simplesend: Send Money"))
             } else {
                 leistenKnopf(ThemeChrome.symbol(for: .send), L10n.t("simplesend: Geld senden", "simplesend: Send Money")) {
@@ -2172,11 +2157,19 @@ private struct TransactionsPanelView: View {
         leistenKnopf(ThemeChrome.symbol(for: .settings), L10n.t("Einstellungen", "Settings")) { onSettings?() }
     }
 
-    /// Mehr-Menü. Schmal stehen Aufrunden, Oben halten und Einstellungen mit drin, breit
-    /// haben sie eigene Knöpfe in der Leiste.
+    /// Mehr-Menü. Schmal steht mit drin, was breit einen eigenen Knopf in der Leiste hat.
     private func mehrMenue(kompakt: Bool) -> some View {
         Menu {
             if kompakt {
+                Button(action: { Task { await onRefresh() } }) {
+                    Label(L10n.t("Aktualisieren", "Refresh"), systemImage: ThemeChrome.symbol(for: .refresh))
+                }
+                .disabled(vm.isLoading)
+                if listenSteuerungSichtbar {
+                    Toggle(isOn: $showCategories) {
+                        Label(L10n.t("Kategorien anzeigen", "Show categories"), systemImage: ThemeChrome.symbol(for: .categories))
+                    }
+                }
                 if aufrundenMoeglich {
                     Toggle(isOn: Binding(get: { glatt.schrittCents != nil }, set: { _ in toggleGlatt() })) {
                         Label(L10n.t("Aufrunden", "Round up"),
@@ -2233,10 +2226,9 @@ private struct TransactionsPanelView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .frame(width: 28, height: 28)
-        // Menu-Item-Icons monochrom statt Accent-Blau. Der Tint überstimmt
-        // auch die Label-Farbe — im Dark-Mode wäre `.primary` Weiß und
-        // damit auf der hellen BTX-Fläche unlesbar; Themes tinten in Ink.
-        .tint(themed ? Color.themedInk : .primary)
+        // Menu-Item-Icons monochrom statt Accent-Blau. Der Tint überstimmt auch die
+        // Label-Farbe, darum dieselbe wie bei den Nachbarn in der Leiste.
+        .tint(themed ? Color.themedControlInk : .secondary)
         .beschriftet(L10n.t("Mehr", "More"))
     }
 
@@ -2255,14 +2247,19 @@ private struct TransactionsPanelView: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
             }
-            HStack(spacing: 2) {
-                leistenGruppeListe(mitAufrunden: false)
-                if listenSteuerungSichtbar { Divider().frame(height: 18).padding(.horizontal, 4) }
+            HStack(spacing: 12) {
+                suchKnopf
                 leistenGruppeWege
-                Divider().frame(height: 18).padding(.horizontal, 4)
                 sendenKnopf
-                aktualisierenKnopf
                 mehrMenue(kompakt: true)
+            }
+            .padding(.horizontal, 6)
+            // Neben der Reihe statt darin: So bleibt die Leiste beim Laden gleich breit.
+            .overlay(alignment: .trailing) {
+                if vm.isLoading {
+                    ProgressView().controlSize(.small).offset(x: 32)
+                        .accessibilityLabel(Text(L10n.t("Wird aktualisiert", "Refreshing")))
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -2271,7 +2268,7 @@ private struct TransactionsPanelView: View {
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(.regularMaterial)
-                .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -2286,7 +2283,7 @@ private struct TransactionsPanelView: View {
     /// Breit: rechter Fensterrand, volle Höhe, 44 pt, grau abgesetzt. Mehr ganz unten.
     private var senkrechteLeiste: some View {
         VStack(spacing: 6) {
-            leistenGruppeListe(mitAufrunden: true)
+            leistenGruppeListe
             if listenSteuerungSichtbar || aufrundenMoeglich {
                 Divider().frame(width: 20).padding(.vertical, 4)
             }
@@ -2307,18 +2304,26 @@ private struct TransactionsPanelView: View {
         .focusEffectDisabled()
     }
 
+    /// Schmal läuft die Liste vor der schwebenden Leiste weich aus, statt hinter ihr durchzuscheinen.
+    private var listenausschnitt: some View {
+        VStack(spacing: 0) {
+            Color.black
+            if !panelIsWide {
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 34)
+                Color.clear.frame(height: 50)
+            }
+        }
+    }
+
+    /// Platz unter der letzten Zeile: schmal so viel, dass sie über den Auslauf hinaus scrollt.
+    private var listenfuss: CGFloat { panelIsWide ? 8 : 84 }
+
     private var accountDotsBar: some View {
         // Bei aktivem Theme folgen Pillen + Text der Theme-Fläche (statt Weiß, das auf
         // der flachen Theme-Farbe fremd wirkt) — analog zum Flyout.
         let themed = !isDefaultTheme
         let tint = themed ? Color.themedInk : headerTint
-        // Keine eigene Fläche für das aktive Konto: `clear` lässt den Hintergrund durch,
-        // auf dem die Pille sitzt. Eine weiße Pille lag darauf wie ein aufgeklebtes
-        // Bedienelement; unterschieden wird über Größe und volle Sättigung.
-        let activeFill = Color.clear
-        let inactiveFill = themed
-            ? Color.themedInk.opacity(0.08)
-            : (activeColorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+        // Keine Kachel bekommt eine eigene Fläche, siehe `FlyoutSlotSegmentedControl`.
         // BTX-Variante: reine Text-Umschalter ohne Pillen-Chrome und ohne Bank-Icon.
         // Aktiv = Leitfarbe + Unterstreichung, inaktiv gedämpft — „Blättern" per Klick.
         if !ThemeChrome.glyphControls {
@@ -2375,7 +2380,6 @@ private struct TransactionsPanelView: View {
                     Button { } label: {
                         slotLogoTile(slot, size: KontoKachel.aktivLogo)
                             .frame(width: aktivKante, height: aktivKante)
-                            .background(Capsule(style: .continuous).fill(activeFill))
                     }
                     .buttonStyle(.plain)
                     .beschriftet(beschriftung, aktiv: true)
@@ -2388,7 +2392,6 @@ private struct TransactionsPanelView: View {
                         slotLogoTile(slot, size: KontoKachel.inaktivLogo)
                             .opacity(KontoKachel.inaktivDeckkraft(dunkel: activeColorScheme == .dark))
                             .frame(width: inaktivKante, height: inaktivKante)
-                            .background(Capsule(style: .continuous).fill(inactiveFill))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -2403,8 +2406,6 @@ private struct TransactionsPanelView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(unifiedActive ? tint : (themed ? Color.themedControlInk : Color(NSColor.secondaryLabelColor)))
                         .frame(width: inaktivKante, height: inaktivKante)
-                        .background(Capsule(style: .continuous)
-                            .fill(unifiedActive ? activeFill : inactiveFill))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -2480,7 +2481,9 @@ private struct TransactionsPanelView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 16)
+                // Um die Logos liegen 5 pt Klickfläche: So stehen sie auf derselben Kante wie Kopf und Liste.
+                .padding(.leading, seitenleisteOffen || !ThemeChrome.glyphControls ? 16 : 11)
+                .padding(.trailing, 16)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
             }
@@ -2680,7 +2683,8 @@ private struct TransactionsPanelView: View {
                 } else {
                 ScrollViewReader { scrollProxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
+                    // Nicht 0: Mit zwei unsichtbaren Elementen am Anfang zeichnet `LazyVStack` dann gar nichts.
+                    LazyVStack(alignment: .leading, spacing: lofi ? 6 : 2) {
                         // Erzwingt Overlay-Scroller mit Autohide (on-demand) auf der
                         // umschließenden NSScrollView — unabhängig von System-Pref/Maus.
                         OverlayScrollerConfigurator()
@@ -2701,48 +2705,24 @@ private struct TransactionsPanelView: View {
                                 let currentMonthKey = monthKey(for: group.date)
                                 let previousMonthKey = index > 0 ? monthKey(for: groupedTransactions[index - 1].date) : nil
                                 if index > 0 && previousMonthKey != currentMonthKey {
-                                    HStack(spacing: 8) {
-                                        Rectangle()
-                                            .frame(height: 0.5)
-                                            .foregroundColor(.secondary.opacity(0.3))
-                                        Text(monthLabel(for: group.date))
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(.secondary)
-                                            .fixedSize()
-                                        Rectangle()
-                                            .frame(height: 0.5)
-                                            .foregroundColor(.secondary.opacity(0.3))
-                                    }
-                                    .padding(.top, 12)
-                                    .padding(.bottom, 3)
+                                    Text(monthLabel(for: group.date))
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(.secondary)
+                                        .padding(.leading, lofi ? 14 : 10)
+                                        .padding(.top, 20)
                                 }
                             }
 
-                            // Date Section Header — Datum + Trennlinie am Tageswechsel.
-                            // Bei aktivem Theme in Theme-Schrift und -Farbe; BTX setzt
-                            // seine Datumsköpfe rot und unterstrichen, was exakt dieser
-                            // vorhandenen Kombination aus Text und Linie entspricht.
-                            HStack(spacing: 10) {
-                                Text(formatDateDE(group.date))
-                                    .font(ThemeFonts.rowHeading(size: 13, lofiSize: 17))
-                                    .textCase(ThemeChrome.textCase)
-                                    .foregroundColor(themed ? .themedExpense : .secondary)
-                                    .fixedSize()
-                                // Lo-Fi (BTX): KEINE Trennlinie nach dem Datum — nur der Text.
-                                if lofi {
-                                    Spacer(minLength: 0)
-                                } else {
-                                    Rectangle()
-                                        .fill(Color.secondary.opacity(0.18))
-                                        .frame(height: 1)
-                                }
-                            }
-                            // Linksbündig mit den Zeilen (deren Gutter bei Themes 0 ist):
-                            // Datumskopf und Transaktion beginnen auf gleicher Höhe.
-                            .padding(.leading, lofi ? 14 : 16)
-                            .padding(.trailing, 16)
-                            .padding(.top, 10)
-                            .padding(.bottom, 6)
+                            // Datum am Tageswechsel, ohne Linie: Der Abstand trennt schon.
+                            // Linksbündig mit den Logos der Zeilen, bei aktivem Theme in
+                            // dessen Schrift und Farbe.
+                            Text(formatDateDE(group.date))
+                                .font(ThemeFonts.rowHeading(size: 12, weight: .medium, lofiSize: 17, lofiWeight: .semibold))
+                                .textCase(ThemeChrome.textCase)
+                                .foregroundColor(themed ? .themedExpense : .secondary)
+                                .padding(.leading, lofi ? 14 : 10)
+                                .padding(.top, lofi ? 10 : 12)
+                                .padding(.bottom, lofi ? 6 : 0)
 
                             // Transactions for this date
                             ForEach(group.transactions, id: \.stableIdentifier) { t in
@@ -2758,110 +2738,84 @@ private struct TransactionsPanelView: View {
                                 let txIsUnread = enrichment?.isUnread ?? false
                                 let txHasReminder = enrichment?.reminderId != nil
                                 let txReminderId = enrichment?.reminderId
-                                HStack(spacing: 0) {
-                                    // Left gutter — unread dot. Bei Themes (BTX) auf 0,
-                                    // damit die Zeile linksbündig mit dem Datumskopf sitzt
-                                    // (Demo: alle Einträge auf einer Höhe, kein Einzug).
-                                    // Der Ungelesen-Marker wandert dann als eckiger Block
-                                    // in ein Overlay AUF der Zeile — sonst läge der Kreis
-                                    // mit Gutter-Breite 0 auf dem gelben Zierrahmen.
-                                    // Punkt 6 pt vom Rand, 6 pt vor dem Logo: Er sitzt im
-                                    // Innenrand der Karte, der Text gewinnt 10 pt.
-                                    ZStack(alignment: .leading) {
-                                        if txIsUnread && !lofi {
-                                            Circle()
-                                                .fill(themed ? Color.themedAccent : Color.accentColor)
-                                                .frame(width: 8, height: 8)
-                                                .offset(x: 6)
+                                SwipeableTransactionRow(
+                                    txID: txID,
+                                    isUnread: txIsUnread,
+                                    hasReminder: txHasReminder,
+                                    activeSwipedID: $activeSwipedTxID,
+                                    onToggleUnread: { toggleUnread(txID: txID, slotId: txSlotId, bankId: activeBankId) },
+                                    onReminderAction: {
+                                        if txHasReminder {
+                                            removeReminder(txID: txID, slotId: txSlotId, reminderId: txReminderId, bankId: activeBankId)
+                                        } else {
+                                            reminderPickerTxID = txID
+                                            reminderPickerBankId = activeBankId
+                                            reminderPickerSlotId = txSlotId
                                         }
                                     }
-                                    .frame(width: lofi ? 0 : 14, alignment: .leading)
-                                    // Acht Punkt Farbe waren die **einzige** Auskunft
-                                    // darüber, dass eine Buchung neu ist.
-                                    .accessibilityLabel(Text(txIsUnread
-                                                             ? L10n.t("ungelesen", "unread")
-                                                             : ""))
-
-                                    // Transaction card
-                                    SwipeableTransactionRow(
-                                        txID: txID,
+                                ) {
+                                    TransactionRowNew(
+                                        transaction: t,
+                                        category: category(for: t),
+                                        name: recipientName(t),
+                                        normalizedMerchant: resolution.normalizedMerchant,
+                                        amount: amountText(t),
+                                        amountColor: amountColor(t),
+                                        matchBadges: vm.searchMatchBadges(for: t),
+                                        userNote: enrichment?.note,
+                                        attachmentCount: enrichment?.attachmentCount ?? 0,
+                                        bankId: activeBankId,
+                                        onEnrichmentChanged: { vm.loadEnrichmentData(bankId: activeBankId) },
+                                        isWide: panelIsWide,
+                                        isInternalTransfer: isTransfer,
+                                        showCategories: showCategories,
                                         isUnread: txIsUnread,
                                         hasReminder: txHasReminder,
-                                        activeSwipedID: $activeSwipedTxID,
-                                        onToggleUnread: { toggleUnread(txID: txID, slotId: txSlotId, bankId: activeBankId) },
+                                        reminderId: txReminderId,
+                                        isSelected: selectedTxID == txID,
                                         onReminderAction: {
-                                            if txHasReminder {
-                                                removeReminder(txID: txID, slotId: txSlotId, reminderId: txReminderId, bankId: activeBankId)
-                                            } else {
-                                                reminderPickerTxID = txID
-                                                reminderPickerBankId = activeBankId
-                                                reminderPickerSlotId = txSlotId
-                                            }
-                                        }
-                                    ) {
-                                        TransactionRowNew(
-                                            transaction: t,
-                                            category: category(for: t),
-                                            name: recipientName(t),
-                                            normalizedMerchant: resolution.normalizedMerchant,
-                                            amount: amountText(t),
-                                            amountColor: amountColor(t),
-                                            matchBadges: vm.searchMatchBadges(for: t),
-                                            userNote: enrichment?.note,
-                                            attachmentCount: enrichment?.attachmentCount ?? 0,
-                                            bankId: activeBankId,
-                                            onEnrichmentChanged: { vm.loadEnrichmentData(bankId: activeBankId) },
-                                            isWide: panelIsWide,
-                                            slotColor: rowSlotColor,
-                                            isInternalTransfer: isTransfer,
-                                            showCategories: showCategories,
-                                            isUnread: txIsUnread,
-                                            hasReminder: txHasReminder,
-                                            reminderId: txReminderId,
-                                            isSelected: selectedTxID == txID,
-                                            onReminderAction: {
-                                                reminderPickerTxID = txID
-                                                reminderPickerBankId = activeBankId
-                                                reminderPickerSlotId = txSlotId
-                                            },
-                                            onEnrichmentChangedWithRemover: { vm.loadEnrichmentData(bankId: activeBankId) },
-                                            onSelect: {
-                                                if activeSwipedTxID != nil {
-                                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                                                        activeSwipedTxID = nil
-                                                    }
-                                                } else {
-                                                    selectedTxID = selectedTxID == txID ? nil : txID
+                                            reminderPickerTxID = txID
+                                            reminderPickerBankId = activeBankId
+                                            reminderPickerSlotId = txSlotId
+                                        },
+                                        onEnrichmentChangedWithRemover: { vm.loadEnrichmentData(bankId: activeBankId) },
+                                        onSelect: {
+                                            if activeSwipedTxID != nil {
+                                                withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                                                    activeSwipedTxID = nil
                                                 }
+                                            } else {
+                                                selectedTxID = selectedTxID == txID ? nil : txID
                                             }
-                                        )
-                                    }
-
-                                    // Right gutter — reminder bell. Bei Themes 0, damit
-                                    // die Beträge weiter nach rechts rücken (wie Demo).
-                                    ZStack {
-                                        if txHasReminder {
-                                            Image(systemName: ThemeChrome.symbol(for: .inbox, active: true))
-                                                .font(.system(size: 10))
-                                                .foregroundColor(.orange)
                                         }
-                                    }
-                                    .frame(width: lofi ? 0 : 16)
-                                    .accessibilityLabel(Text(txHasReminder
-                                                             ? L10n.t("Erinnerung gesetzt", "reminder set")
-                                                             : ""))
+                                    )
                                 }
                                 .opacity(t.status == "pending" ? 0.65 : 1.0)
-                                // BTX-Ungelesen-Marker: eckiger Block in Leitfarbe am
-                                // linken Zeilenrand — innerhalb der Zeile, nicht auf dem
-                                // Zierrahmen (Overlay verbraucht keinen Layout-Platz).
+                                // „Alle Konten": die Farbe der Bank als Streifen. Er sitzt hier und
+                                // nicht in der Zeile, weil die Wischzeile an ihrem Rand abschneidet.
                                 .overlay(alignment: .leading) {
-                                    if lofi && txIsUnread {
-                                        Rectangle()
-                                            .fill(Color.themedAccent)
-                                            .frame(width: 6, height: 6)
-                                            .offset(x: 4)
+                                    if let rowSlotColor {
+                                        RoundedRectangle(cornerRadius: 1.5).fill(rowSlotColor)
+                                            .frame(width: 3).padding(.vertical, 4)
+                                            .offset(x: lofi ? 0 : -4)
                                             .allowsHitTesting(false)
+                                    }
+                                }
+                                // Ungelesen: ein Punkt im Innenrand der Zeile, im BTX-Raster ein
+                                // Block. Als Overlay kostet er keinen Platz.
+                                .overlay(alignment: .leading) {
+                                    if txIsUnread {
+                                        Group {
+                                            if lofi {
+                                                Rectangle().fill(Color.themedAccent).frame(width: 6, height: 6).offset(x: 4)
+                                            } else {
+                                                Circle().fill(themed ? Color.themedAccent : Color.accentColor)
+                                                    .frame(width: 5, height: 5).offset(x: 1)
+                                            }
+                                        }
+                                        .allowsHitTesting(false)
+                                        // Die Farbe war einmal die **einzige** Auskunft darüber, dass eine Buchung neu ist.
+                                        .accessibilityLabel(Text(L10n.t("ungelesen", "unread")))
                                     }
                                 }
                                 .overlay(
@@ -2907,8 +2861,7 @@ private struct TransactionsPanelView: View {
                     }
                     .id(vm.page) // Erzwingt komplette Neuzeichnung der Liste pro Seite
                     .padding(.horizontal, 6)
-                    // Schmal schwebt die Bedienleiste über dem Listenende.
-                    .padding(.bottom, panelIsWide ? 8 : 64)
+                    .padding(.bottom, listenfuss)
                 }
                 .coordinateSpace(name: "transactionsScroll")
                 .offset(y: pullListOffset)
@@ -2947,7 +2900,8 @@ private struct TransactionsPanelView: View {
                 pullRefreshIndicator
                 } // end else (Bank-Liste)
             }
-            
+            .mask { listenausschnitt }
+
             Spacer(minLength: 0)
 
             }   // VStack: Umsatzspalte
@@ -3879,7 +3833,6 @@ private struct TransactionRowNew: View {
     let bankId: String
     let onEnrichmentChanged: () -> Void
     var isWide: Bool = false
-    var slotColor: Color? = nil
     var isInternalTransfer: Bool = false
     var showCategories: Bool = false
     var isUnread: Bool = false
@@ -3890,36 +3843,25 @@ private struct TransactionRowNew: View {
     var onEnrichmentChangedWithRemover: (() -> Void)? = nil
     var onSelect: (() -> Void)? = nil
 
-    /// Die Kategorie als farbig getönte Kapsel.
+    /// Die Kategorie als Text, ohne Kapsel. Schmal grau unter dem Namen. Breit in ihrer
+    /// Farbe neben ihm: Dort folgt gleich der graue Verwendungszweck, und die beiden
+    /// liefen sonst ineinander.
     ///
     /// `displayName` und nicht `rawValue`: Dort stand „Mobilitaet" statt „Mobilität",
     /// und eine in den Einstellungen umbenannte Kategorie zeigte weiter ihren alten,
     /// internen Namen. Der `rawValue` ist die Speicherform, nicht der Text für
     /// Menschen.
     ///
-    /// Drei Theme-Fälle, dieselbe Unterscheidung wie bei der „Vorgemerkt"-Kapsel:
-    /// Lo-Fi (BTX) bekommt nur Text — die Semigrafik führt ihre eigenen Farben und
-    /// eine zweite Palette daneben wäre Bruch; ein Farb-Theme behält den Ton, aber
-    /// schwächer, damit er auf der Theme-Fläche nicht als Fremdkörper sitzt.
-    @ViewBuilder
-    private func kategoriePille() -> some View {
-        let ton = Kategoriefarbe.ton(fuer: category)
-        let dunkel = colorScheme == .dark
+    /// Ein Theme zeigt sie in seiner Schriftfarbe: Eine zweite Palette daneben wäre Bruch.
+    private var kategorieText: some View {
         Text(category.displayName + (fraglich ? " ?" : ""))
-            .font(ThemeFonts.rowBody(size: 10, weight: .semibold, lofiSize: 12))
+            .font(ThemeFonts.rowBody(size: 11, weight: isWide ? .medium : .regular, lofiSize: 12, lofiWeight: .semibold))
             .textCase(ThemeChrome.textCase)
             .lineLimit(1)
             .truncationMode(.tail)
-            .foregroundColor(lofi ? Color.themedInk.opacity(0.85)
-                             : themed ? Color.themedInk
-                             : ton.schrift(dunkel: dunkel))
-            .padding(.horizontal, lofi ? 0 : 7)
-            .padding(.vertical, lofi ? 0 : 2)
-            .background(
-                lofi ? nil
-                     : Capsule().fill(ton.grundfarbe.opacity(themed ? 0.12
-                                                             : dunkel ? 0.24 : 0.14))
-            )
+            .foregroundColor(themed ? Color.themedInk.opacity(0.85)
+                             : isWide ? Kategoriefarbe.ton(fuer: category).schrift(dunkel: colorScheme == .dark)
+                             : .secondary)
             .accessibilityLabel(Text(fraglich ? L10n.t("Kategorie \(category.displayName), nicht sicher", "Category \(category.displayName), not sure")
                                               : L10n.t("Kategorie \(category.displayName)", "Category \(category.displayName)")))
             .task(id: category) {
@@ -4072,16 +4014,15 @@ private struct TransactionRowNew: View {
                             .textCase(ThemeChrome.textCase)
                             .lineLimit(1)
                             .foregroundColor(themed ? .themedInk : .primary)
-                        // Im schmalen Flyout bleibt die Kapsel unter dem Namen —
-                        // inline wäre dort kein Platz. Im breiten Fenster steht sie
-                        // in der Zeile, siehe unten.
-                        if showCategories, !isWide { kategoriePille() }
+                        // Schmal steht sie unter dem Namen, inline wäre kein Platz.
+                        // Im breiten Fenster steht sie in der Zeile, siehe unten.
+                        if showCategories, !isWide { kategorieText }
                     }
                 }
                 if isWide, showCategories {
                     // `fixedSize`: Gekürzt wird der Verwendungszweck, nie die
                     // Kategorie — eine halbe Kategorie sagt nichts.
-                    kategoriePille()
+                    kategorieText
                         .fixedSize()
                         .padding(.leading, 8)
                 }
@@ -4119,6 +4060,12 @@ private struct TransactionRowNew: View {
                             .font(.system(size: 10))
                             .foregroundColor(Color(NSColor.tertiaryLabelColor))
                             .accessibilityLabel(Text(L10n.t("Notiz", "note")))
+                    }
+                    if hasReminder {
+                        Image(systemName: ThemeChrome.symbol(for: .inbox, active: true))
+                            .font(.system(size: 10))
+                            .foregroundColor(.orange)
+                            .accessibilityLabel(Text(L10n.t("Erinnerung gesetzt", "reminder set")))
                     }
                 }
                 VStack(alignment: .trailing, spacing: 2) {
@@ -4183,24 +4130,15 @@ private struct TransactionRowNew: View {
                 fristZeile(frist)
             }
         }
-        .padding(.leading, lofi ? 14 : 6)
-        .padding(.trailing, 14)
-        .padding(.vertical, 12)
+        // Mit den 6 pt der Liste steht alles auf 16 pt, wie der Kopf darüber.
+        .padding(.horizontal, lofi ? 14 : 10)
+        .padding(.vertical, lofi ? 12 : 9)
         .background(
             RoundedRectangle(cornerRadius: 10)
                 .fill(rowFillColor)
                 .shadow(color: Color.black.opacity(rowShadowRadius > 0 ? 0.08 : 0),
                         radius: rowShadowRadius, x: 0, y: 1)
         )
-        // 3px leading color bar for bank attribution in unified mode
-        .overlay(alignment: .leading) {
-            if let color = slotColor {
-                color
-                    .frame(width: 3)
-                    .padding(.vertical, 4)
-                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
-            }
-        }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             showDetail = true

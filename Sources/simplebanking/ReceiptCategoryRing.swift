@@ -14,6 +14,9 @@ struct ReceiptRingSegment: Equatable {
 struct ReceiptCategoryRing: View {
     let segments: [ReceiptRingSegment]
     let date: Date?
+    /// Wie `GreenZoneRing.durchmesser`.
+    var durchmesser: CGFloat = 72
+    private var linie: CGFloat { durchmesser < 72 ? 3 : 4 }
 
     /// 4er-Palette (Tableau-artig, gut unterscheidbar).
     static let palette: [String] = ["4E79A7", "F28E2B", "59A14F", "B07AA1"]
@@ -85,19 +88,20 @@ struct ReceiptCategoryRing: View {
                 btxSegmentBar
             } else {
                 ZStack {
-                    Circle().stroke(Color.secondary.opacity(0.12), lineWidth: 7)
+                    Circle().stroke(Color.secondary.opacity(0.12), lineWidth: linie)
                     ForEach(Array(arcs.enumerated()), id: \.offset) { _, arc in
                         Circle()
                             .trim(from: arc.start, to: arc.end)
                             .stroke(Color(hex: arc.hex) ?? .gray,
-                                    style: StrokeStyle(lineWidth: 7, lineCap: .butt))
+                                    style: StrokeStyle(lineWidth: linie, lineCap: .butt))
                             .rotationEffect(.degrees(-90))
                     }
                     center
                 }
+                .frame(width: durchmesser, height: durchmesser)
             }
         }
-        .frame(width: 72, height: 72)
+        .frame(height: 72)
         .help(helpText)
     }
 
@@ -114,12 +118,11 @@ struct ReceiptCategoryRing: View {
         if let date {
             VStack(spacing: 1) {
                 Text(String(format: "%02d", Calendar.current.component(.day, from: date)))
-                    .font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
-                    .foregroundColor(.primary)
+                    .font(.system(size: durchmesser < 72 ? 16 : 20, weight: .semibold, design: .rounded)).monospacedDigit()
                 Text(monthAbbrev(date).uppercased())
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(.secondary)
             }
+            .foregroundColor(.secondary)
         } else {
             Image(systemName: "cart.fill").font(.system(size: 18)).foregroundColor(.secondary)
         }

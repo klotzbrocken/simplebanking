@@ -2353,7 +2353,7 @@ struct SettingsView: View {
     private func kategorieZeile(_ kategorie: TransactionCategory) -> some View {
         HStack(spacing: 8) {
             // Das Symbol trägt die Farbe der Kategorie: So steht in der Übersicht
-            // neben jedem Namen, wie die Kapsel in der Umsatzzeile aussehen wird —
+            // neben jedem Namen, wie sie in der breiten Umsatzliste aussehen wird —
             // und nicht nur im Menü, das man dafür erst öffnen müsste.
             if kategorie.istEigene {
                 symbolMenue(auswahl: kategorie.icon,

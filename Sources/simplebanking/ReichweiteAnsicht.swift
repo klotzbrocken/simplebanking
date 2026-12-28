@@ -143,25 +143,20 @@ extension Reichweite.Lage.Grund {
 
 // MARK: - Marke vor „Fixkosten offen“ und „frei bis“
 
-/// Das Urteil als Zeichen, wo Platz ist mit Wort. Klick: warum, und „Kann ich mir das leisten?“.
+/// Das Urteil als Zeichen. Klick: warum, und „Kann ich mir das leisten?“.
 struct Urteilsmarke: View {
     let lage: Reichweite.Lage
     let slotId: String
-    let mitWort: Bool
     @Binding var offen: Bool
 
     var body: some View {
         let urteil = lage.vorschau?.urteil, titel = lage.vorschau?.titel(bis: lage.termin) ?? L10n.t("Noch kein Urteil", "No verdict yet")
         Button { offen.toggle() } label: {
-            HStack(spacing: 3) {
-                Image(systemName: urteil?.zeichen ?? "questionmark.circle").font(.system(size: 12, weight: .semibold))
-                if mitWort, let urteil {
-                    Text(urteil.wort).font(ThemeFonts.flyoutBody(size: 13)).textCase(ThemeChrome.textCase).lineLimit(1)
-                }
-            }
-            .foregroundColor(urteil?.farbe ?? .secondary)
-            .frame(height: 16)
-            .contentShape(Rectangle())
+            Image(systemName: urteil?.zeichen ?? "questionmark.circle")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(urteil?.farbe ?? .secondary)
+                .frame(height: 16)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .beschriftet(titel, wert: lage.vorschau?.satz(bis: lage.termin, pufferCent: lage.pufferCent, heute: lage.heute) ?? lage.grund?.text,

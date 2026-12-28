@@ -11,6 +11,8 @@ struct GreenZoneRing: View {
     var balance: Double? = nil    // current account balance for dispo detection
     var dispoLimit: Int = 0       // overdraft limit in € for dispo-mode display
     var showDispo: Bool = true    // false = hide dispo-mode rendering
+    /// Nur der runde Ring wird kleiner (Flyout: 54). Die Zeile bleibt 72 hoch, damit beim Kontowechsel nichts springt.
+    var durchmesser: CGFloat = 72
 
     @State private var displayedFraction: Double = 0
 
@@ -115,6 +117,7 @@ struct GreenZoneRing: View {
 
     var body: some View {
         let color = ringColor(for: displayedFraction)
+        let linie: CGFloat = durchmesser < 72 ? 3 : 4
         ZStack {
             if let grafik = ThemeChrome.ringImage {
                 // Grafik statt Ring: Das Theme belegt diese Fläche, der Schalter in den
@@ -129,25 +132,28 @@ struct GreenZoneRing: View {
                 // Blockleiste statt Ring: eine Darstellungsform, kein Bedienelement.
                 btxBlockGauge
             } else {
-            Circle()
-                .stroke(color.opacity(0.12), lineWidth: 7)
-            Circle()
-                .trim(from: 0, to: displayedFraction)
-                .stroke(color, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 1.0), value: displayedFraction)
-            VStack(spacing: 1) {
-                Text(String(format: "%02d", day))
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(color)
-                Text(monthAbbrev.uppercased())
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(color.opacity(0.70))
-            }
+                Group {
+                    Circle()
+                        .stroke(color.opacity(0.12), lineWidth: linie)
+                    Circle()
+                        .trim(from: 0, to: displayedFraction)
+                        .stroke(color.opacity(0.8), style: StrokeStyle(lineWidth: linie, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 1.0), value: displayedFraction)
+                    // Das Datum ist keine Ampel: Nur der Ring trägt die Farbe.
+                    VStack(spacing: 1) {
+                        Text(String(format: "%02d", day))
+                            .font(.system(size: durchmesser < 72 ? 16 : 20, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text(monthAbbrev.uppercased())
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .foregroundColor(themed ? color : .secondary)
+                }
+                .frame(width: durchmesser, height: durchmesser)
             }
         }
-        .frame(width: 72, height: 72)
+        .frame(height: 72)
         .onAppear {
             displayedFraction = 0
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {

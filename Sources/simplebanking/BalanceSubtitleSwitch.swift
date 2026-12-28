@@ -8,7 +8,8 @@ import SwiftUI
 ///   wurden.** Ohne Gebühren wird die Position übersprungen; „Bankgebühren 0,00 €" wäre
 ///   keine Auskunft, sondern eine Behauptung.
 ///
-/// Davor steht das Urteil „Reicht mein Geld?“ (`Urteilsmarke`), mit Wort, wenn es daneben passt.
+/// Umgeschaltet wird per Klick auf die Zeile selbst. Davor steht das Urteil „Reicht mein Geld?“ als Zeichen
+/// (`Urteilsmarke`).
 ///
 /// Der Toggle-Style wird außen via `@Binding` gehalten, damit Caller
 /// (Flyout vs. Umsatzpanel) eigene `@AppStorage`-Keys nutzen können und
@@ -32,8 +33,8 @@ struct BalanceSubtitleSwitch: View {
     /// des Gehalts einen Monat zu weit.
     var cycleEndOverride: Date? = nil
     @Binding var style: Int
-    /// Wenn `true`, wird zwingend der Classic-Mode angezeigt und der Toggle-Button
-    /// ausgeblendet. Nutzung: im Unified-Mode, wo Sub-Metrics mit aggregiertem
+    /// Wenn `true`, wird zwingend der Classic-Mode angezeigt und nicht umgeschaltet.
+    /// Nutzung: im Unified-Mode, wo Sub-Metrics mit aggregiertem
     /// `leftToPayAmount` gegen einen einzelnen Slot-Gehaltstag rechnen würden
     /// und damit fachlich inkonsistent wären.
     var forceClassic: Bool = false
@@ -41,7 +42,7 @@ struct BalanceSubtitleSwitch: View {
     /// Flyout-Container kein Truncation-Wording zeigt. Default: false (breite Container).
     var compact: Bool = false
     /// Temperaturabhängige Detailfarbe (Prototyp §4: #5f8974 / #8a7d5f / #9a6060) für die
-    /// „Fixkosten offen"-Zeile + Toggle-Icon auf der Money-Heat. Nil → Standard-Sekundärgrau.
+    /// „Fixkosten offen"-Zeile auf der Money-Heat. Nil → Standard-Sekundärgrau.
     var detailColor: Color? = nil
     /// Wiederkehrende Bankgebühr, falls erkannt. `nil` blendet die Position aus.
     var bankgebuehr: Double? = nil
@@ -145,53 +146,31 @@ struct BalanceSubtitleSwitch: View {
         }
     }
 
-    private var currentModeIcon: String {
-        switch style {
-        case 1: return "chart.bar.fill"
-        case 2: return "sun.max.fill"
-        case 3: return "building.columns.fill"
-        case 4: return "hourglass"
-        default: return "text.alignleft"
-        }
-    }
-
     private var themed: Bool { !ThemeManager.shared.currentTheme.isDefault }
     private var lofi: Bool { themed && ThemeChrome.lofi }
 
     var body: some View {
         HStack(spacing: 6) {
-            if !forceClassic {
-                // Als kleine Pille darstellen, damit klar ist: das ist ein Umschalter.
-                Button(action: toggle) {
-                    if lofi {
-                        // BTX: kleiner Block statt SF-Symbol (README: „grüner Mosaik-Punkt").
-                        Rectangle()
-                            .fill(Color.themedIncome)
-                            .frame(width: 8, height: 8)
-                            .frame(width: 16, height: 16)
-                            .contentShape(Rectangle())
-                    } else {
-                        // Prototyp: transparenter Umschalter (nur Icon, kein Kasten/Rahmen).
-                        Image(systemName: currentModeIcon)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(detailColor ?? .secondary)
-                            .frame(width: 18, height: 16)
-                            .contentShape(Rectangle())
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t(
-                    "Aktuell: \(currentModeLabel)\nKlick → \(nextModeLabel)",
-                    "Current: \(currentModeLabel)\nClick → \(nextModeLabel)"
-                ))
+            if lofi, !forceClassic {
+                // BTX: der grüne Mosaik-Punkt vor der Zeile (README).
+                Rectangle()
+                    .fill(Color.themedIncome)
+                    .frame(width: 8, height: 8)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: toggle)
+                    .accessibilityHidden(true)
             }
-            if let lage, let slotId {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { Urteilsmarke(lage: lage, slotId: slotId, mitWort: true, offen: $blattOffen); subtitleContent }
-                    HStack(spacing: 6) { Urteilsmarke(lage: lage, slotId: slotId, mitWort: false, offen: $blattOffen); subtitleContent }
-                }
-            } else {
+            if let lage, let slotId { Urteilsmarke(lage: lage, slotId: slotId, offen: $blattOffen) }
+            if forceClassic {
                 subtitleContent
+            } else {
+                Button(action: toggle) { subtitleContent.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .hinweis(L10n.t(
+                        "Aktuell: \(currentModeLabel)\nKlick → \(nextModeLabel)",
+                        "Current: \(currentModeLabel)\nClick → \(nextModeLabel)"
+                    ))
             }
         }
     }

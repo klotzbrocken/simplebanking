@@ -8635,18 +8635,9 @@ private struct FlyoutSlotSegmentedControl: View {
     /// (kein Konto-Wechsel mitten im Transfer, kein „Alle Konten").
     var soloActiveOnly: Bool = false
 
-    /// Das aktive Konto bekommt **keine** eigene Fläche: `clear` lässt exakt den
-    /// Hintergrund durch, auf dem die Pille sitzt — und das ist auf der Money-Heat wie
-    /// unter jedem Theme automatisch der richtige Ton. Eine weiße Pille lag darauf wie ein
-    /// aufgeklebtes Bedienelement. Unterschieden wird über Größe und volle Sättigung; die
-    /// übrigen Konten bleiben gedämpft.
-    private var activeFill: Color { .clear }
-    private var inactiveFill: Color {
-        if !ThemeManager.shared.currentTheme.isDefault {
-            return Color.themedInk.opacity(0.08)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
-    }
+    // Keine Kachel bekommt eine eigene Fläche, weder die aktive noch die übrigen: Eine
+    // Scheibe darunter liegt auf der Money-Heat wie ein aufgeklebtes Bedienelement.
+    // Unterschieden wird über Größe und volle Sättigung, die übrigen Konten sind gedämpft.
 
     /// Welche Kachel die Reihe in den Blick holen soll, wenn sie scrollt.
     private var aktiveKennung: Kachelkennung {
@@ -8704,8 +8695,6 @@ private struct FlyoutSlotSegmentedControl: View {
                         // Aktiv so groß wie eine aktive Konto-Kachel, sonst springt die Reihe.
                         .frame(width: isUnifiedMode ? KontoKachel.aktivKante : KontoKachel.inaktivKante,
                                height: isUnifiedMode ? KontoKachel.aktivKante : KontoKachel.inaktivKante)
-                        .background(Capsule(style: .continuous)
-                            .fill(isUnifiedMode ? activeFill : inactiveFill))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -8740,7 +8729,6 @@ private struct FlyoutSlotSegmentedControl: View {
         Button { } label: {
             logoTile(item, size: KontoKachel.aktivLogo)
                 .frame(width: KontoKachel.aktivKante, height: KontoKachel.aktivKante)
-                .background(Capsule(style: .continuous).fill(activeFill))
         }
         .buttonStyle(.plain)
         .beschriftet(item.nickname?.isEmpty == false ? item.nickname! : item.name, aktiv: true)
@@ -8751,7 +8739,6 @@ private struct FlyoutSlotSegmentedControl: View {
         logoTile(item, size: KontoKachel.inaktivLogo)
             .opacity(KontoKachel.inaktivDeckkraft(dunkel: colorScheme == .dark))
             .frame(width: KontoKachel.inaktivKante, height: KontoKachel.inaktivKante)
-            .background(Capsule(style: .continuous).fill(inactiveFill))
     }
 
     @ViewBuilder
@@ -8786,7 +8773,7 @@ enum Flyoutmasse {
     static let updateBandHoehe: CGFloat = 44
 
     /// Karten-Bereich. Einzelkonto = reiner Wash-Block (140); Multibanking =
-    /// Wash-Block + weißer Abstand + Segmented-Control (~178).
+    /// Wash-Block + Abstand + Segmented-Control (~178).
     static func kartenbereich(hasDots: Bool) -> CGFloat { hasDots ? 178 : 140 }
 
     /// Fensterhöhe: Karten-Bereich, darüber das Update-Band (nur wenn eine Fassung
@@ -9078,7 +9065,7 @@ private struct StatusBalanceFlyoutCardView: View {
     /// Basis-Höhe, die der Host (BalanceBar.flyoutContentSize) als Popover-Größe
     /// im eingeklappten Zustand setzt.
     // Prototyp 4b (ringlos): kompaktere Karte. Einzelkonto = reiner Wash-Block (140);
-    // Multibanking = Wash-Block + weißer Abstand + Segmented-Control (~178).
+    // Multibanking = Wash-Block + Abstand + Segmented-Control (~178).
     private var cardRegionHeight: CGFloat { Flyoutmasse.kartenbereich(hasDots: hasDots) }
 
     /// Sichtbarer Weg vom Saldo zur Umsatzliste. Bis 2.4.0 ging das nur per Doppelklick
@@ -9100,13 +9087,14 @@ private struct StatusBalanceFlyoutCardView: View {
                         .foregroundColor(Color.sbTextSecondary)
                         .frame(width: 26, height: 26)
                 } else {
-                    Label(L10n.t("Umsätze", "Transactions"), systemImage: "list.bullet")
+                    Text(L10n.t("Umsätze", "Transactions"))
                         .font(.system(size: 12, weight: .medium))
-                        .labelStyle(.titleAndIcon)
                         .foregroundColor(Color.sbTextSecondary)
                         .lineLimit(1)
                         .fixedSize()
                         .frame(height: 26)
+                        // Ohne Senden-Knopf daneben auf der 16-pt-Kante der Karte.
+                        .padding(.trailing, quickSendActive ? 0 : 4)
                 }
             }
             .buttonStyle(.plain)
@@ -9194,17 +9182,13 @@ private struct StatusBalanceFlyoutCardView: View {
         Button {
             paypalSubtitleRange = paypalSubtitleRange == 0 ? 1 : 0
         } label: {
-            HStack(spacing: 5) {
-                if ThemeChrome.glyphControls {
-                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold))
-                }
-                Text(text)
-                    .font(isDefaultTheme ? .system(size: 12)
-                          : ThemeFonts.flyoutBody(size: ThemeChrome.lofi ? 14 : 12))
-                    .textCase(ThemeChrome.textCase)
-                    .lineLimit(1)
-            }
-            .foregroundColor(detail)
+            Text(text)
+                .font(isDefaultTheme ? .system(size: 12)
+                      : ThemeFonts.flyoutBody(size: ThemeChrome.lofi ? 14 : 12))
+                .textCase(ThemeChrome.textCase)
+                .lineLimit(1)
+                .foregroundColor(detail)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .beschriftet(L10n.t("Anzeige wechseln", "Switch display"),
@@ -9215,9 +9199,7 @@ private struct StatusBalanceFlyoutCardView: View {
     private var leftToPaySubtitle: some View {
         // Unified-Mode: leftToPay ist pro-Slot aggregiert → Sub-Metrics würden gegen
         // einen einzelnen Gehaltstag rechnen und wären fachlich inkonsistent.
-        let level = BalanceSignal.classify(balance: balanceValue, thresholds: thresholds)
-        let style = BalanceSignal.style(for: level)
-        let detail = washColors(level: level, style: style, dark: activeColorScheme == .dark).detail
+        let detail = washColors(level: stufe, style: BalanceSignal.style(for: stufe), dark: activeColorScheme == .dark).detail
         // Aufrunden: Der Saldo geht abgerundet in „bis zum Gehalt" ein, „noch offen"
         // bleibt exakt (eine Verpflichtung kleiner zu zeigen wäre nicht vorsichtig).
         return BalanceSubtitleSwitch(
@@ -9399,7 +9381,7 @@ private struct StatusBalanceFlyoutCardView: View {
                     if let himmelStufe {
                         Himmel(stufe: himmelStufe, dunkel: activeColorScheme == .dark, einfarbig: einfarbig)
                     } else {
-                    isDefaultTheme ? Color.panelBackground : Color.themedSurfaceOrClear
+                        isDefaultTheme ? fussfarbe : Color.themedSurfaceOrClear
                     }
                 }
             )
@@ -9531,10 +9513,9 @@ private struct StatusBalanceFlyoutCardView: View {
         // aktives Theme = flache Theme-Fläche.
         .frame(maxWidth: .infinity, maxHeight: hasDots ? nil : .infinity, alignment: .topLeading)
         .background(
-            lofi
+            themed
             ? AnyView(Color.themedSurfaceOrClear)
-            : AnyView(LinearGradient(colors: [wash.top, wash.bottom],
-                                     startPoint: .topTrailing, endPoint: .bottomLeading))
+            : AnyView(LinearGradient(colors: [wash.top, wash.bottom], startPoint: .top, endPoint: .bottom))
         )
     }
 
@@ -9614,9 +9595,6 @@ private struct StatusBalanceFlyoutCardView: View {
                 .frame(height: lofi ? 48 : ThemeFonts.lineHeight(forSize: 38, weight: .bold), alignment: .leading)
             Button { cycleReweRange() } label: {
                 HStack(spacing: 6) {
-                    if ThemeChrome.glyphControls {
-                        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold))
-                    }
                     Text("\(L10n.t("Einkäufe", "Purchases")) \(reweRangeLabel): \(reweRangeAmount)")
                         .font(ThemeFonts.rowBody(size: 12, lofiSize: 14))
                         .textCase(ThemeChrome.textCase)
@@ -9638,15 +9616,16 @@ private struct StatusBalanceFlyoutCardView: View {
                     }
                 }
                 .foregroundColor(themed ? Color.themedInk.opacity(0.85) : toggleColor)
+                .frame(minHeight: 18)
             }
             .buttonStyle(.plain)
             .beschriftet(L10n.t("Zeitraum", "Range"),
                          hinweis: L10n.t("Tippen: Monat / Jahr / Vorjahr", "Tap: month / year / last year"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Ring als Overlay rechts, vertikal an der Betrags-Zeile ausgerichtet.
-        .overlay(alignment: .trailing) {
-            ReceiptCategoryRing(segments: reweRingSegments, date: reweLastReceiptDate)
+        // Ring als Overlay rechts, neben Betrag und Zeitraum wie auf der Bank-Karte.
+        .overlay(alignment: .bottomTrailing) {
+            ReceiptCategoryRing(segments: reweRingSegments, date: reweLastReceiptDate, durchmesser: 54)
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -9655,24 +9634,32 @@ private struct StatusBalanceFlyoutCardView: View {
         // aktives Theme = flache Theme-Fläche.
         .frame(maxWidth: .infinity, maxHeight: hasDots ? nil : .infinity, alignment: .topLeading)
         .background(
-            lofi
+            themed
             ? AnyView(Color.themedSurfaceOrClear)
-            : AnyView(LinearGradient(colors: [wash.top, wash.bottom],
-                                     startPoint: .topTrailing, endPoint: .bottomLeading))
+            : AnyView(LinearGradient(colors: [wash.top, wash.bottom], startPoint: .top, endPoint: .bottom))
         )
     }
 
-    /// Temperatur-Wash nach Kontostand (Spezifikation §4, Prototyp 4b/1c): 160°-Verlauf
-    /// hinter dem Header/Balance-Block. 3 Zustände, gemappt aus 7 Signal-Leveln.
-    /// Light-Mode = exakte Prototyp-Hexes; Dark-Mode = dezente Hue-Tönung.
-    /// Wie in der Umsatzliste: Liegt der Himmel unter dem ganzen Flyout, bleibt die Karte durchsichtig.
-    private var himmelStufe: BalanceSignalLevel? {
-        guard isDefaultTheme, !reweMode,
-              einfarbig || activeColorScheme == .dark else { return nil }
-        guard unifiedSlots == nil else { return .unknown }
-        return BalanceSignal.classify(balance: balanceValue, thresholds: thresholds)
+    /// „Alle Konten" bleibt neutral, siehe `unifiedCard`.
+    private var stufe: BalanceSignalLevel {
+        unifiedSlots == nil ? BalanceSignal.classify(balance: balanceValue, thresholds: thresholds) : .unknown
     }
 
+    /// Wie in der Umsatzliste: Liegt der Himmel unter dem ganzen Flyout, bleibt die Karte durchsichtig.
+    private var himmelStufe: BalanceSignalLevel? {
+        isDefaultTheme && !reweMode && (einfarbig || activeColorScheme == .dark) ? stufe : nil
+    }
+
+    /// Im Hellen zeichnet die Karte ihren Verlauf selbst, denn der Ripple hellt nur auf, was in seiner Ebene liegt.
+    /// Unter ihr geht es in ihrem unteren Ton weiter: Das ganze Flyout ist eine Fläche.
+    private var fussfarbe: Color {
+        reweMode ? MerchantWash.colors(for: reweSource).bottom
+                 : washColors(level: stufe, style: BalanceSignal.style(for: stufe), dark: false).bottom
+    }
+
+    /// Temperatur-Wash nach Kontostand (Spezifikation §4, Prototyp 4b/1c): Verlauf
+    /// hinter dem Header/Balance-Block. 3 Zustände, gemappt aus 7 Signal-Leveln.
+    /// Light-Mode = exakte Prototyp-Hexes; Dark-Mode = dezente Hue-Tönung.
     private func washColors(level: BalanceSignalLevel, style: BalanceSignalStyle, dark: Bool)
         -> (top: Color, bottom: Color, balance: Color, detail: Color) {
         BalanceWash.colors(level: level, style: style, dark: dark)
@@ -9830,7 +9817,8 @@ private struct StatusBalanceFlyoutCardView: View {
                     GreenZoneRing(fraction: greenZoneFraction,
                                   balance: balanceValue,
                                   dispoLimit: dispoLimit,
-                                  showDispo: greenZoneShowDispo)
+                                  showDispo: greenZoneShowDispo,
+                                  durchmesser: 54)
                 }
             }
             } links: {
@@ -9856,8 +9844,7 @@ private struct StatusBalanceFlyoutCardView: View {
         // Ecken). Im Einzelkonto-Modus füllt die Karte die gesamte Popover-Höhe.
         .frame(maxWidth: .infinity, maxHeight: hasDots ? nil : .infinity, alignment: .topLeading)
         .background(
-            LinearGradient(colors: [fillTop, fillBottom],
-                           startPoint: .topTrailing, endPoint: .bottomLeading)
+            LinearGradient(colors: [fillTop, fillBottom], startPoint: .top, endPoint: .bottom)
         )
     }
 }

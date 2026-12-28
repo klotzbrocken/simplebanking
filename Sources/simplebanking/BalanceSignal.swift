@@ -26,7 +26,7 @@ struct BalanceSignalStyle {
 
 }
 
-/// Temperatur-„Wash" nach Kontostand (Prototyp 4b/1c): 160°-Verlauf hinter dem
+/// Temperatur-„Wash" nach Kontostand (Prototyp 4b/1c): Verlauf hinter dem
 /// Header/Balance-Block. Geteilt von Flyout UND Umsatzlisten-Header, damit die
 /// Farben nicht driften. 3 Zustände, gemappt aus 7 Signal-Leveln. Light-Mode =
 /// exakte Prototyp-Hexes; Dark-Mode = dezente Hue-Tönung aus der Signal-Farbe.
